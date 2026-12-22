@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-files-path name="user_media" path="." />
+    <cache-path name="temp_cache" path="." />
+    <external-path name="public_downloads" path="Download/" />
+</paths>
