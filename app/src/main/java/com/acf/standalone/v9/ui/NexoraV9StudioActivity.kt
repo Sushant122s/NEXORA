@@ -5,6 +5,10 @@ import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.zIndex
+import com.acf.standalone.v9.engine.NexoraAudioClip
+import com.acf.standalone.v9.engine.splitClipAt
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -170,6 +174,8 @@ private fun CapCutStyleNexoraScreen(launchConfig: NexoraLaunchConfig = NexoraLau
     var selectedVideoUri by remember { mutableStateOf<Uri?>(null) }
     var attachedAudioUri by remember { mutableStateOf<Uri?>(null) }
     var attachedAudioName by remember { mutableStateOf("") }
+    var audioClips by remember { mutableStateOf<List<NexoraAudioClip>>(emptyList()) }
+    var selectedAudioClipId by remember { mutableStateOf<String?>(null) }
     var hasVideo by remember { mutableStateOf(launchConfig.mediaUris.isNotEmpty()) }
     var isPlaying by remember { mutableStateOf(false) }
     var shakeStartMs by remember { mutableLongStateOf(0L) }
@@ -773,8 +779,8 @@ private fun CapCutStyleNexoraScreen(launchConfig: NexoraLaunchConfig = NexoraLau
         }
     }
 
-    LaunchedEffect(selectedVideoUri, attachedAudioUri) {
-        val audioSrc = attachedAudioUri ?: selectedVideoUri ?: return@LaunchedEffect
+    LaunchedEffect(attachedAudioUri) {
+        val audioSrc = attachedAudioUri ?: run { waveformPeaks = emptyList(); return@LaunchedEffect }
         waveformPeaks = withContext(Dispatchers.IO) {
             NexoraV9WaveformExtractor.extractNormalizedPeaks(context, audioSrc, 72)
         }
@@ -950,8 +956,24 @@ private fun CapCutStyleNexoraScreen(launchConfig: NexoraLaunchConfig = NexoraLau
                 val displayName = context.contentResolver.query(
                     uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null
                 )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                val songName = displayName ?: uri.lastPathSegment ?: "Audio Track"
+                val songDurMs = runCatching {
+                    val mmr = android.media.MediaMetadataRetriever()
+                    mmr.setDataSource(context, uri)
+                    val d = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                    mmr.release()
+                    d
+                }.getOrNull()?.takeIf { it > 0L } ?: durationMs.coerceAtLeast(5000L)
+                val newClip = NexoraAudioClip(
+                    uri = uri,
+                    name = songName,
+                    startMs = playheadMs.coerceAtLeast(0L),
+                    endMs = playheadMs.coerceAtLeast(0L) + songDurMs
+                )
+                audioClips = (audioClips + newClip).sortedBy { it.startMs }
+                selectedAudioClipId = newClip.id
                 attachedAudioUri = uri
-                attachedAudioName = displayName ?: uri.lastPathSegment ?: "Audio Track"
+                attachedAudioName = songName
                 audioMuted = false
                 if (volume <= 0.01f) volume = 1f
                 bgAudioPlayer.setMediaItem(MediaItem.fromUri(uri))
@@ -1808,56 +1830,73 @@ private fun CapCutStyleNexoraScreen(launchConfig: NexoraLaunchConfig = NexoraLau
                     .padding(horizontal = halfW, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                // 4A. Dynamic Zoom-Aware Timecode Ruler with Sub-Ticks
-                Box(modifier = Modifier.width(totalTimelineDp.dp).height(22.dp)) {
+                // 4A. Pro Frame-Accurate Timecode Ruler (10f / 20f + Sub-Ticks)
+                Box(modifier = Modifier.width(totalTimelineDp.dp).height(24.dp)) {
                     val totalSecs = (durationMs / 1000L).toInt().coerceAtLeast(1)
-                    val step = if (pxPerSec >= 75f) 1 else if (pxPerSec >= 45f) 2 else 3
-                    val subDiv = if (pxPerSec >= 140f) 4 else if (pxPerSec >= 60f) 2 else 1
+                    val step = if (pxPerSec >= 65f) 1 else if (pxPerSec >= 40f) 2 else 3
+                    val subDiv = if (pxPerSec >= 130f) 6 else if (pxPerSec >= 75f) 3 else 2
                     val totalSteps = totalSecs * subDiv
                     for (i in 0..totalSteps) {
                         val secFloat = i.toFloat() / subDiv.toFloat()
                         val isMajor = (i % (step * subDiv) == 0)
+                        val modSec = i % subDiv
                         val xOff = (secFloat * pxPerSec).dp
                         if (isMajor) {
                             Text(
                                 text = fmtTime((secFloat * 1000f).toLong()),
-                                color = Color(0xFFCBD5E1),
+                                color = Color(0xFFE2E8F0),
                                 fontSize = 9.sp,
+                                fontWeight = FontWeight.Medium,
                                 modifier = Modifier.offset(x = xOff)
                             )
                             Box(
                                 modifier = Modifier
-                                    .offset(x = xOff, y = 13.dp)
+                                    .offset(x = xOff, y = 14.dp)
                                     .width(1.dp)
-                                    .height(8.dp)
-                                    .background(Color(0xFF94A3B8))
+                                    .height(9.dp)
+                                    .background(Color(0xFFCBD5E1))
                             )
-                        } else {
+                        } else if (subDiv >= 3 && pxPerSec >= 75f && (modSec * 30 / subDiv) in listOf(10, 20)) {
+                            val frameNum = modSec * 30 / subDiv
+                            Text(
+                                text = "${frameNum}f",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 8.sp,
+                                modifier = Modifier.offset(x = (xOff - 5.dp).coerceAtLeast(0.dp), y = 2.dp)
+                            )
                             Box(
                                 modifier = Modifier
                                     .offset(x = xOff, y = 16.dp)
                                     .width(1.dp)
-                                    .height(5.dp)
+                                    .height(7.dp)
+                                    .background(Color(0xFF64748B))
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .offset(x = xOff, y = 19.dp)
+                                    .width(1.dp)
+                                    .height(4.dp)
                                     .background(Color(0xFF475569))
                             )
                         }
                     }
                 }
 
-                // 4B. Video Filmstrip Track + Transition Box + Diamond Keyframes
+                // 4B. Video Filmstrip Track + Zero-Gap Seam + Diamond Keyframes
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     val clipsToShow = if (timelineClips.isEmpty()) listOf(null) else timelineClips
                     clipsToShow.forEachIndexed { idx, clip ->
                         val isSel = clip != null && clip.id == selectedClipId
-                        val clipW = if (clip == null) 220f else ((clip.durationMs / 1000f) * pxPerSec).coerceAtLeast(52f)
+                        val clipW = if (clip == null) 220f else ((clip.durationMs / 1000f) * pxPerSec).coerceAtLeast(24f)
                         Box(
                             modifier = Modifier
                                 .width(clipW.dp)
                                 .height(46.dp)
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(2.dp))
                                 .background(if (clip == null) Color(0xFF232530) else Color(0xFF11131A))
                                 .border(
                                     width = if (isSel && !shakeSelected) 2.dp else 1.dp,
@@ -1956,13 +1995,21 @@ private fun CapCutStyleNexoraScreen(launchConfig: NexoraLaunchConfig = NexoraLau
                                 )
                             }
                         }
-                        // CapCut white transition box between split clips
+                        // Zero-gap 1dp seam with floating transition button
                         if (clip != null && idx < clipsToShow.lastIndex) {
                             Box(
                                 modifier = Modifier
-                                    .size(20.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(if (activeTransitionId == "none") Color.White else accentCyan)
+                                    .width(1.dp)
+                                    .height(46.dp)
+                                    .background(Color.White.copy(alpha = 0.85f))
+                                    .zIndex(2f),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .requiredSize(16.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(if (activeTransitionId == "none") Color.White else accentCyan)
                                     .clickable {
                                         activeTab = StudioTab.EDIT
                                         val nextTr = when (activeTransitionId) {
@@ -1980,7 +2027,8 @@ private fun CapCutStyleNexoraScreen(launchConfig: NexoraLaunchConfig = NexoraLau
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("◫", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text("◫", color = Color.Black, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
@@ -2009,6 +2057,37 @@ private fun CapCutStyleNexoraScreen(launchConfig: NexoraLaunchConfig = NexoraLau
                     audioEngine = audioEngine,
                     attachedAudioUri = attachedAudioUri,
                     attachedAudioName = attachedAudioName,
+                    audioClips = audioClips,
+                    selectedAudioClipId = selectedAudioClipId,
+                    onSelectAudioClip = { id -> selectedAudioClipId = id },
+                    onSplitAudioClip = {
+                        val before = audioClips.size
+                        val updated = audioClips.splitClipAt(selectedAudioClipId, playheadMs)
+                        if (updated.size > before) {
+                            audioClips = updated
+                            toast("Audio split at ${fmtTime(playheadMs)}")
+                        } else {
+                            toast("Playhead ko audio clip ke beech mein rakho")
+                        }
+                    },
+                    onDeleteAudioClip = {
+                        val targetId = selectedAudioClipId
+                        if (targetId != null) {
+                            val updated = audioClips.filterNot { it.id == targetId }
+                            audioClips = updated
+                            selectedAudioClipId = null
+                            if (updated.isEmpty()) {
+                                attachedAudioUri = null
+                                attachedAudioName = ""
+                                bgAudioPlayer.stop()
+                                bgAudioPlayer.clearMediaItems()
+                            } else {
+                                attachedAudioUri = updated.first().uri
+                                attachedAudioName = updated.first().name
+                            }
+                            toast("Audio clip deleted")
+                        }
+                    },
                     customText = customText,
                     onPickAudio = { audioPicker.launch(arrayOf("audio/*", "application/ogg")) },
                     onOpenText = { activeTab = StudioTab.TEXT }
@@ -5136,6 +5215,11 @@ private fun NexoraAudioAndTextTracksRow(
     audioEngine: NexoraV9AudioEngine,
     attachedAudioUri: Uri?,
     attachedAudioName: String,
+    audioClips: List<NexoraAudioClip> = emptyList(),
+    selectedAudioClipId: String? = null,
+    onSelectAudioClip: (String?) -> Unit = {},
+    onSplitAudioClip: () -> Unit = {},
+    onDeleteAudioClip: () -> Unit = {},
     customText: String,
     onPickAudio: () -> Unit,
     onOpenText: () -> Unit
@@ -5149,7 +5233,7 @@ private fun NexoraAudioAndTextTracksRow(
             .clickable(onClick = onPickAudio),
         contentAlignment = Alignment.CenterStart
     ) {
-        if (waveformPeaks.isNotEmpty() && hasVideo) {
+        if (waveformPeaks.isNotEmpty() && attachedAudioUri != null) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -5194,16 +5278,82 @@ private fun NexoraAudioAndTextTracksRow(
                 )
             }
         }
-        Text(
-            if (attachedAudioUri != null) "♪ $attachedAudioName" else "+ Add audio",
-            color = if (attachedAudioUri != null) Color(0xFF7DD3FC) else Color(0xFFCBD5E1),
-            fontSize = 10.sp,
-            maxLines = 1,
+        if (audioClips.isNotEmpty()) {
+            audioClips.forEach { clip ->
+                val xDp = ((clip.startMs / 1000f) * pxPerSec).dp
+                val wDp = (((clip.durationMs / 1000f) * pxPerSec).coerceAtLeast(24f)).dp
+                val isSelected = clip.id == selectedAudioClipId
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .offset(x = xDp)
+                        .width(wDp)
+                        .fillMaxHeight()
+                        .padding(vertical = 2.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(
+                            if (isSelected) Color(0xFF0284C7).copy(alpha = 0.85f)
+                            else Color(0xFF0EA5E9).copy(alpha = 0.48f)
+                        )
+                        .then(
+                            if (isSelected) Modifier.border(1.5.dp, Color.White, RoundedCornerShape(4.dp))
+                            else Modifier
+                        )
+                        .clickable { onSelectAudioClip(if (isSelected) null else clip.id) },
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Text(
+                        "♪ ${clip.name}",
+                        color = Color.White,
+                        fontSize = 9.sp,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 5.dp)
+                    )
+                }
+            }
+        } else {
+            Text(
+                if (attachedAudioUri != null) "♪ $attachedAudioName" else "+ Add audio",
+                color = if (attachedAudioUri != null) Color(0xFF7DD3FC) else Color(0xFFCBD5E1),
+                fontSize = 10.sp,
+                maxLines = 1,
+                modifier = Modifier
+                    .padding(horizontal = 6.dp)
+                    .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(3.dp))
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+            )
+        }
+    }
+
+    if (selectedAudioClipId != null && audioClips.isNotEmpty()) {
+        Row(
             modifier = Modifier
-                .padding(horizontal = 6.dp)
-                .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(3.dp))
-                .padding(horizontal = 4.dp, vertical = 1.dp)
-        )
+                .padding(vertical = 3.dp)
+                .background(Color(0xFF0F172A), RoundedCornerShape(6.dp))
+                .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "✂ Split",
+                color = Color(0xFF7DD3FC),
+                fontSize = 11.sp,
+                modifier = Modifier.clickable { onSplitAudioClip() }
+            )
+            Text(
+                "🗑 Delete",
+                color = Color(0xFFF87171),
+                fontSize = 11.sp,
+                modifier = Modifier.clickable { onDeleteAudioClip() }
+            )
+            Text(
+                "✕",
+                color = Color(0xFF94A3B8),
+                fontSize = 11.sp,
+                modifier = Modifier.clickable { onSelectAudioClip(null) }
+            )
+        }
     }
 
     Box(
