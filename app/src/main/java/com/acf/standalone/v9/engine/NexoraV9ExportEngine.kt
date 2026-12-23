@@ -249,7 +249,7 @@ object NexoraV9ExportEngine {
                 // 1. Build GPU Video Effects matching live preview
                 val videoEffects = mutableListOf<Effect>()
 
-                val effBright = (snap.brightness + snap.exposure * 0.45f).coerceIn(-0.9f, 0.9f)
+                val effBright = snap.brightness.coerceIn(-0.9f, 0.9f)
                 if (abs(effBright) > 0.01f) {
                     videoEffects.add(Brightness(effBright))
                 }
@@ -297,7 +297,10 @@ object NexoraV9ExportEngine {
                     clipOpacity < 0.99f ||
                     abs(whites) > 0.01f ||
                     abs(blacks) > 0.01f ||
-                    fade > 0.01f
+                    fade > 0.01f ||
+                    abs(snap.warmth) > 0.01f ||
+                    abs(snap.tint) > 0.01f ||
+                    abs(snap.exposure) > 0.01f
                 ) {
                     videoEffects.add(
                         NexoraV9CompositeGlEffect(
@@ -336,7 +339,10 @@ object NexoraV9ExportEngine {
                             chromaSpill = chromaSpill,
                             whites = whites,
                             blacks = blacks,
-                            fade = fade
+                            fade = fade,
+                            warmth = snap.warmth,
+                            tint = snap.tint,
+                            exposure = snap.exposure
                         )
                     )
                 }
