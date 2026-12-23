@@ -1239,6 +1239,12 @@ private fun loadDeviceMedia(context: Context, videosOnly: Boolean): List<LocalMe
                 val name = cursor.getString(nameCol) ?: "Media"
                 val album = cursor.getString(albumCol) ?: "Recent"
                 val dur = if (durCol >= 0) cursor.getLong(durCol) else 0L
+                if (videosOnly) {
+                    val lowName = name.lowercase()
+                    val isCodeJunk = lowName.endsWith(".d.ts") || lowName.endsWith(".d.mts") ||
+                        lowName.endsWith(".d.cts") || lowName.endsWith(".tsx") || lowName.endsWith(".js")
+                    if (isCodeJunk || dur <= 0L) continue
+                }
                 val uri = ContentUris.withAppendedId(collection, id)
                 list.add(LocalMediaItem(id, uri, name, album, videosOnly, dur))
                 count++
