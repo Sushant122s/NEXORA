@@ -428,7 +428,7 @@ public class MainActivity extends Activity {
     private void applyBars() {
         getWindow().setStatusBarColor(ui.darkTheme ? 0xff05040F : 0xff4F35F3);
         getWindow().setNavigationBarColor(ui.darkTheme ? 0xff0C0A22 : 0xffFFFFFF);
-        boolean sensitiveScreen = (!session.isLoggedIn()) || screen == 4 || screen == 15;
+        boolean isDebug = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0; boolean sensitiveScreen = !isDebug && ((!session.isLoggedIn()) || screen == 4 || screen == 15);
         if (sensitiveScreen) {
             getWindow().setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE,
                     android.view.WindowManager.LayoutParams.FLAG_SECURE);
