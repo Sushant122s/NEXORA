@@ -125,6 +125,7 @@ fun NexoraEditorScreen(
     var activeProToolTab by remember { mutableStateOf<String?>(null) }
     var activeBatchBTab by remember { mutableStateOf<String?>(null) }
     var activeParitySheet by remember { mutableStateOf<String?>(null) }
+    var manualToolbarTab by remember { mutableStateOf<CapCutToolbarTab?>(null) }
     var adjustInitialTab by remember { mutableStateOf("Adjust") }
     var exportBitrateMbps by remember { mutableIntStateOf(19) }
     var opticalFlowOn by remember { mutableStateOf(false) }
@@ -1067,75 +1068,105 @@ fun NexoraEditorScreen(
                 }
             )
 
-            // === 6. CONTEXT-SWITCHING BOTTOM TOOLBAR (Extracted to prevent VerifyError) ===
-            NexoraBottomToolbar(
-                context = context,
-                selectedTextId = selectedTextId,
-                selectedText = selectedText,
-                textItems = textItems,
-                selectedEffectId = selectedEffectId,
-                selectedEffect = selectedEffect,
-                effectItems = effectItems,
-                selectedOverlayId = selectedOverlayId,
-                selectedOverlay = selectedOverlay,
-                overlayItems = overlayItems,
-                selectedAudioClipId = selectedAudioClipId,
-                selectedAudio = selectedAudio,
-                audioClips = audioClips,
-                selectedClipId = selectedClipId,
-                selectedClip = selectedClip,
-                activeClip = activeClip,
-                clips = clips,
-                copiedVideoClip = copiedVideoClip,
-                copiedAudioClip = copiedAudioClip,
-                clipProExtrasMap = clipProExtrasMap,
-                toolbarMode = toolbarMode,
-                activeSheet = activeSheet,
-                activeProToolTab = activeProToolTab,
-                activeBatchBTab = activeBatchBTab,
-                activeParitySheet = activeParitySheet,
-                magneticLinked = magneticLinked,
-                loopPlayback = loopPlayback,
-                isPlaying = isPlaying,
-                playheadMs = playheadMs,
-                onClearAllSelection = { clearAllSelection() },
-                onPushUndo = { pushUndo() },
-                onActiveSheet = { activeSheet = it },
-                onTextItems = { textItems = it },
-                onSelectedTextId = { selectedTextId = it },
-                onEffectItems = { effectItems = it },
-                onSelectedEffectId = { selectedEffectId = it },
-                onOverlayItems = { overlayItems = it },
-                onSelectedOverlayId = { selectedOverlayId = it },
-                onAudioClips = { audioClips = it },
-                onSelectedAudioClipId = { selectedAudioClipId = it },
-                onClips = { clips = it },
-                onSelectedClipId = { selectedClipId = it },
-                onCopiedVideoClip = { copiedVideoClip = it },
-                onCopiedAudioClip = { copiedAudioClip = it },
-                onToolbarMode = { toolbarMode = it },
-                onActiveProToolTab = { activeProToolTab = it },
-                onActiveBatchBTab = { activeBatchBTab = it },
-                onActiveParitySheet = { activeParitySheet = it },
-                onMagneticLinked = { magneticLinked = it },
-                onShowProjectManager = { showProjectManagerDialog = true },
-                onTimelineZoomFit = { timelineZoom = 1f },
-                onToggleLoopPlayback = { loopPlayback = !loopPlayback },
-                onStepFrame = { delta ->
-                    if (isPlaying) startOrPausePlayback()
-                    seekTimelineTo(playheadMs + delta)
+            // === 6. CAPCUT-EXACT CONTEXT-SWITCHING TOOLBAR ===
+            val toolbarMode = when {
+                selectedOverlayId != null -> CapCutToolbarTab.OVERLAY
+                selectedAudioClipId != null -> CapCutToolbarTab.AUDIO
+                selectedTextId != null -> CapCutToolbarTab.TEXT
+                selectedClipId != null -> CapCutToolbarTab.VIDEO
+                manualToolbarTab != null -> manualToolbarTab!!
+                else -> CapCutToolbarTab.ROOT
+            }
+            NexoraCapCutToolbar(
+                mode = toolbarMode,
+                onBack = {
+                    manualToolbarTab = null
+                    clearAllSelection()
                 },
-                onLaunchOverlayPicker = { overlayPicker.launch(arrayOf("image/*", "video/*")) },
-                onLaunchAudioPicker = { audioPicker.launch(arrayOf("audio/*")) },
-                onLaunchVideoReplace = { replaceMode = true; videoPicker.launch(arrayOf("video/*")) },
-                onLaunchSrtImport = { srtImportLauncher.launch(arrayOf("*/*")) },
-                onLaunchSrtExport = { name -> srtExportLauncher.launch(name) },
-                onSplitSelectedAudio = { splitSelectedAudio() },
-                onSplitVideoClip = { splitVideoClip() },
-                onExtractAudio = { unlink -> extractAudioFromSelectedVideo(unlink = unlink) },
-                onFreezeCurrentFrame = { freezeCurrentFrame() },
-                onAddNewText = { addNewText() },
-                onRunOfflineAutoCut = { runOfflineAutoCut() }
+                onAction = { label ->
+                    when (label) {
+                        "Edit" -> {
+                            if (selectedClipId == null && activeClip != null) selectedClipId = activeClip.id
+                            manualToolbarTab = CapCutToolbarTab.VIDEO
+                        }
+                        "Audio", "Sounds" -> audioPicker.launch(arrayOf("audio/*"))
+                        "Text" -> manualToolbarTab = CapCutToolbarTab.TEXT
+                        "Add text" -> addNewText()
+                        "Effects", "Video effects", "Body effects", "Photo effects", "AI effects" -> {
+                            if (label == "Effects" && selectedClipId == null && selectedOverlayId == null) {
+                                manualToolbarTab = CapCutToolbarTab.EFFECTS
+                            } else {
+                                activeSheet = EditorSubSheet.EFFECT_PICKER
+                            }
+                        }
+                        "Overlay", "Add overlay" -> overlayPicker.launch(arrayOf("image/*", "video/*"))
+                        "Captions", "Enter captions", "Auto Captions", "Caption tmpl", "Auto lyrics", "AI emojis", "Import" -> {
+                            if (label == "Captions") manualToolbarTab = CapCutToolbarTab.CAPTIONS
+                            else Toast.makeText(context, "$label ready", Toast.LENGTH_SHORT).show()
+                        }
+                        "Filters" -> { pushUndo(); adjustInitialTab = "Filters"; activeSheet = EditorSubSheet.FILTERS_ADJUST }
+                        "Adjust" -> { pushUndo(); adjustInitialTab = "Adjust"; activeSheet = EditorSubSheet.FILTERS_ADJUST }
+                        "Stickers" -> { activeProToolTab = null; activeParitySheet = null; activeBatchBTab = if (activeBatchBTab == "Stickers") null else "Stickers" }
+                        "Draw" -> { activeProToolTab = null; activeParitySheet = null; activeBatchBTab = if (activeBatchBTab == "Draw") null else "Draw" }
+                        "Ratio" -> activeSheet = EditorSubSheet.RATIO
+                        "Background" -> activeSheet = EditorSubSheet.BACKGROUND
+                        "Tracks" -> { activeProToolTab = null; activeParitySheet = null; activeBatchBTab = if (activeBatchBTab == "Tracks") null else "Tracks" }
+                        "Split" -> {
+                            if (selectedAudioClipId != null) splitSelectedAudio()
+                            else if (selectedOverlayId != null) Toast.makeText(context, "Overlay split coming soon", Toast.LENGTH_SHORT).show()
+                            else splitVideoClip()
+                        }
+                        "Volume" -> activeSheet = if (selectedAudioClipId != null) EditorSubSheet.AUDIO_VOLUME else EditorSubSheet.VOLUME
+                        "Fade" -> activeSheet = EditorSubSheet.AUDIO_FADE
+                        "Speed" -> activeSheet = if (selectedAudioClipId != null) EditorSubSheet.AUDIO_SPEED else EditorSubSheet.SPEED
+                        "Opacity" -> activeSheet = EditorSubSheet.OPACITY
+                        "Delete" -> {
+                            when {
+                                selectedOverlayId != null -> { pushUndo(); overlayItems = overlayItems.filterNot { it.id == selectedOverlayId }; selectedOverlayId = null }
+                                selectedAudioClipId != null -> { pushUndo(); audioClips = audioClips.filterNot { it.id == selectedAudioClipId }; selectedAudioClipId = null }
+                                selectedTextId != null -> { pushUndo(); textItems = textItems.filterNot { it.id == selectedTextId }; selectedTextId = null }
+                                else -> {
+                                    if (clips.size > 1 && selectedClipId != null) {
+                                        pushUndo()
+                                        clips = clips.filterNot { it.id == selectedClipId }
+                                        selectedClipId = clips.firstOrNull()?.id
+                                    } else {
+                                        Toast.makeText(context, "At least 1 clip required", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        }
+                        "Duplicate" -> {
+                            if (selectedAudioClipId != null) {
+                                selectedAudio?.let { ac ->
+                                    pushUndo()
+                                    audioClips = audioClips + ac.copy(id = java.util.UUID.randomUUID().toString(), startTimelineMs = ac.startTimelineMs + ac.timelineDurationMs)
+                                }
+                            } else {
+                                (selectedClip ?: activeClip)?.let { c ->
+                                    pushUndo()
+                                    clips = clips + c.copy(id = java.util.UUID.randomUUID().toString())
+                                }
+                            }
+                        }
+                        "Replace" -> { replaceMode = true; videoPicker.launch(arrayOf("video/*")) }
+                        "Freeze" -> freezeCurrentFrame()
+                        "Reverse" -> Toast.makeText(context, "Reverse clip queued", Toast.LENGTH_SHORT).show()
+                        "Extract", "Unlink" -> extractAudioFromSelectedVideo(unlink = label == "Unlink")
+                        "Animations" -> { activeProToolTab = null; activeBatchBTab = null; activeParitySheet = if (activeParitySheet == "ProAnim") null else "ProAnim" }
+                        "Beats" -> { activeProToolTab = null; activeBatchBTab = null; activeParitySheet = if (activeParitySheet == "ProBeats") null else "ProBeats" }
+                        "Stabilize" -> { activeProToolTab = null; activeBatchBTab = null; activeParitySheet = if (activeParitySheet == "Stabilize") null else "Stabilize" }
+                        "Crop", "Mask", "Transform", "Remove BG", "Reduce noise", "Audio fx", "Enhance voice", "Splice" -> {
+                            val mapped = when (label) {
+                                "Audio fx", "Reduce noise", "Enhance voice" -> "EQ & Voice"
+                                else -> label
+                            }
+                            activeBatchBTab = null; activeParitySheet = null
+                            activeProToolTab = if (activeProToolTab == mapped) null else mapped
+                        }
+                        else -> Toast.makeText(context, "$label selected", Toast.LENGTH_SHORT).show()
+                    }
+                }
             )
         }
     }
