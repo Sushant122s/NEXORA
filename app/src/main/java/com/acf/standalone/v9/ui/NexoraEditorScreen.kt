@@ -125,6 +125,7 @@ fun NexoraEditorScreen(
     var activeProToolTab by remember { mutableStateOf<String?>(null) }
     var activeBatchBTab by remember { mutableStateOf<String?>(null) }
     var activeParitySheet by remember { mutableStateOf<String?>(null) }
+    var adjustInitialTab by remember { mutableStateOf("Adjust") }
     var exportBitrateMbps by remember { mutableIntStateOf(19) }
     var opticalFlowOn by remember { mutableStateOf(false) }
     var magneticLinked by remember { mutableStateOf(true) }
@@ -980,6 +981,7 @@ fun NexoraEditorScreen(
                 cyan = cyan,
                 purple = purple,
                 activeSheet = activeSheet,
+                adjustInitialTab = adjustInitialTab,
                 activeProToolTab = activeProToolTab,
                 activeBatchBTab = activeBatchBTab,
                 activeParitySheet = activeParitySheet,
@@ -1362,6 +1364,7 @@ private fun NexoraBottomToolbar(
     onClearAllSelection: () -> Unit,
     onPushUndo: () -> Unit,
     onActiveSheet: (EditorSubSheet) -> Unit,
+    onAdjustInitialTab: (String) -> Unit = {},
     onTextItems: (List<EditorTextItem>) -> Unit,
     onSelectedTextId: (String?) -> Unit,
     onEffectItems: (List<EditorEffectItem>) -> Unit,
@@ -1510,7 +1513,8 @@ private fun NexoraBottomToolbar(
                 ToolbarBtn("✂️", "Split") { onSplitVideoClip() }
                 ToolbarBtn("🔊", "Volume") { onPushUndo(); onActiveSheet(EditorSubSheet.VOLUME) }
                 ToolbarBtn("⚡", "Speed") { onPushUndo(); onActiveSheet(EditorSubSheet.SPEED) }
-                ToolbarBtn("🎨", "Filters") { onPushUndo(); onActiveSheet(EditorSubSheet.FILTERS_ADJUST) }
+                ToolbarBtn("🎨", "Filters") { onPushUndo(); onAdjustInitialTab("Filters"); onActiveSheet(EditorSubSheet.FILTERS_ADJUST) }
+                ToolbarBtn("≡", "Adjust") { onPushUndo(); onAdjustInitialTab("Adjust"); onActiveSheet(EditorSubSheet.FILTERS_ADJUST) }
                 ToolbarBtn("◆", "KF Curve") { onPushUndo(); onActiveSheet(EditorSubSheet.KEYFRAME_CURVE) }
                 ToolbarBtn("💧", "Opacity") { onPushUndo(); onActiveSheet(EditorSubSheet.OPACITY) }
                 ToolbarBtn("🔄", "Rotate") {
@@ -1593,7 +1597,8 @@ private fun NexoraBottomToolbar(
                 ToolbarBtn("T", "Text") { onToolbarMode(ToolbarMode.TEXT_TOOLS) }
                 ToolbarBtn("✦", "Effects") { onToolbarMode(ToolbarMode.EFFECT_TOOLS); onActiveSheet(EditorSubSheet.EFFECT_PICKER) }
                 ToolbarBtn("⧉", "Overlay") { onToolbarMode(ToolbarMode.OVERLAY_TOOLS) }
-                ToolbarBtn("🎨", "Filters") { onPushUndo(); onActiveSheet(EditorSubSheet.FILTERS_ADJUST) }
+                ToolbarBtn("🎨", "Filters") { onPushUndo(); onAdjustInitialTab("Filters"); onActiveSheet(EditorSubSheet.FILTERS_ADJUST) }
+                ToolbarBtn("≡", "Adjust") { onPushUndo(); onAdjustInitialTab("Adjust"); onActiveSheet(EditorSubSheet.FILTERS_ADJUST) }
                 ToolbarBtn("🖼️", "Bg") { onPushUndo(); onActiveSheet(EditorSubSheet.BACKGROUND) }
                 ToolbarBtn("🗂️", "Tracks") { onActiveProToolTab(null); onActiveBatchBTab(if (activeBatchBTab == "Tracks") null else "Tracks") }
                 ToolbarBtn("🛠️", "NLE") { onActiveProToolTab(null); onActiveBatchBTab(if (activeBatchBTab == "NLE") null else "NLE") }
@@ -1652,6 +1657,7 @@ private fun NexoraEditorInlineSheets(
     cyan: Color,
     purple: Color,
     activeSheet: EditorSubSheet,
+    adjustInitialTab: String = "Adjust",
     activeProToolTab: String?,
     activeBatchBTab: String?,
     activeParitySheet: String?,
@@ -1790,7 +1796,7 @@ private fun NexoraEditorInlineSheets(
                     if (target != null) {
                         NexoraCapCutAdjustSheet(
                             clip = target,
-                            initialTab = "Adjust",
+                            initialTab = adjustInitialTab,
                             opticalFlowOn = opticalFlowOn,
                             onToggleOpticalFlow = onOpticalFlowOn,
                             onUpdateClip = { u -> onClips(clips.map { if (it.id == u.id) u else it }) },
