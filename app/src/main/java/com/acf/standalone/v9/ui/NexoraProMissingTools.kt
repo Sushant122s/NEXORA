@@ -303,3 +303,26 @@ fun NexoraProToolsPanel(
         }
     }
 }
+
+
+/**
+ * Live preview Chroma Key indicator overlay matching Green / Blue / Black screen selection.
+ */
+@Composable
+fun NexoraChromaPreviewOverlay(
+    enabled: Boolean,
+    chromaColor: String,
+    strength: Float,
+    modifier: Modifier = Modifier
+) {
+    if (!enabled) return
+    val k = strength.coerceIn(0.05f, 1f)
+    val tint = when (chromaColor) {
+        "Blue" -> Color(0xFF1D4ED8)
+        "Black" -> Color(0xFF0B0F17)
+        else -> Color(0xFF16A34A)
+    }
+    Canvas(modifier = modifier.fillMaxSize()) {
+        drawRect(color = tint.copy(alpha = (0.14f + 0.24f * k).coerceIn(0.12f, 0.40f)))
+    }
+}

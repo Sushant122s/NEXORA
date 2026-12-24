@@ -220,6 +220,7 @@ object NexoraV9ExportEngine {
         overlaySpliceName: String = "Normal",
         extraStickers: List<ExportStickerSpec> = emptyList(),
         drawOverlayBitmap: Bitmap? = null,
+        extraAudioUris: List<Uri> = emptyList(),
         onProgress: (Int) -> Unit = {},
         onResult: (String) -> Unit
     ) {
@@ -704,6 +705,19 @@ object NexoraV9ExportEngine {
                         .setEffects(Effects(bgAudioProcessors, emptyList()))
                         .build()
                     sequences.add(EditedMediaItemSequence(listOf(audioItem)))
+                }
+                if (!audioMuted && extraAudioUris.isNotEmpty()) {
+                    extraAudioUris.forEach { extraUri ->
+                        val extraProcessors = mutableListOf<AudioProcessor>()
+                        if (audioEq.isActive()) {
+                            extraProcessors.add(EqNoiseGateAudioProcessor(audioEq))
+                        }
+                        val extraItem = EditedMediaItem.Builder(MediaItem.fromUri(extraUri))
+                            .setRemoveVideo(true)
+                            .setEffects(Effects(extraProcessors, emptyList()))
+                            .build()
+                        sequences.add(EditedMediaItemSequence(listOf(extraItem)))
+                    }
                 }
                 if (sfxMixWav != null && sfxMixWav.exists()) {
                     val sfxItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(sfxMixWav)))

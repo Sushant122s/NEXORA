@@ -2096,8 +2096,13 @@ private fun ColumnScope.NexoraPreviewSection(
                 )
                 NexoraColorAndFilterOverlay(clip = activeClip)
                 activeClip?.let { ac ->
-                    clipProExtrasMap[ac.id]?.mask?.let { mk ->
-                        NexoraMaskPreviewOverlay(mask = mk)
+                    clipProExtrasMap[ac.id]?.let { ex ->
+                        NexoraMaskPreviewOverlay(mask = ex.mask)
+                        NexoraChromaPreviewOverlay(
+                            enabled = ex.chromaEnabled,
+                            chromaColor = ex.chromaColor,
+                            strength = ex.chromaStrength
+                        )
                     }
                 }
                 activeClip?.let { ac ->

@@ -170,7 +170,9 @@ object NexoraEditorExportEngine {
             mapped
         }
 
-        val customAudio = audioClips.firstOrNull { !it.muted }?.takeIf { !audioTrackMuted }
+        val unmutedAudios = if (audioTrackMuted) emptyList() else audioClips.filter { !it.muted }
+        val customAudio = unmutedAudios.firstOrNull()
+        val extraAudioUris = unmutedAudios.drop(1).map { it.uri }
         val videoOverlay = overlayItems.firstOrNull { !it.isImage }
         val imageOverlay = overlayItems.firstOrNull { it.isImage }
         val imagePipBitmap = imageOverlay?.let { ov ->
