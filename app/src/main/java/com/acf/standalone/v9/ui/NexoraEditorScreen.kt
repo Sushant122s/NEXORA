@@ -1070,6 +1070,7 @@ fun NexoraEditorScreen(
 
             // === 6. CAPCUT-EXACT CONTEXT-SWITCHING TOOLBAR ===
             val toolbarMode = when {
+                selectedEffectId != null -> CapCutToolbarTab.EFFECT_SELECTED
                 selectedOverlayId != null -> CapCutToolbarTab.OVERLAY
                 selectedAudioClipId != null -> CapCutToolbarTab.AUDIO
                 selectedTextId != null -> CapCutToolbarTab.TEXT
@@ -1105,7 +1106,11 @@ fun NexoraEditorScreen(
                             else Toast.makeText(context, "$label ready", Toast.LENGTH_SHORT).show()
                         }
                         "Filters" -> { pushUndo(); adjustInitialTab = "Filters"; activeSheet = EditorSubSheet.FILTERS_ADJUST }
-                        "Adjust" -> { pushUndo(); adjustInitialTab = "Adjust"; activeSheet = EditorSubSheet.FILTERS_ADJUST }
+                        "Adjust" -> {
+                            pushUndo()
+                            if (selectedEffectId != null) activeSheet = EditorSubSheet.EFFECT_ADJUST
+                            else { adjustInitialTab = "Adjust"; activeSheet = EditorSubSheet.FILTERS_ADJUST }
+                        }
                         "Stickers" -> { activeProToolTab = null; activeParitySheet = null; activeBatchBTab = if (activeBatchBTab == "Stickers") null else "Stickers" }
                         "Draw" -> { activeProToolTab = null; activeParitySheet = null; activeBatchBTab = if (activeBatchBTab == "Draw") null else "Draw" }
                         "Ratio" -> activeSheet = EditorSubSheet.RATIO
@@ -1122,6 +1127,7 @@ fun NexoraEditorScreen(
                         "Opacity" -> activeSheet = EditorSubSheet.OPACITY
                         "Delete" -> {
                             when {
+                                selectedEffectId != null -> { pushUndo(); effectItems = effectItems.filterNot { it.id == selectedEffectId }; selectedEffectId = null }
                                 selectedOverlayId != null -> { pushUndo(); overlayItems = overlayItems.filterNot { it.id == selectedOverlayId }; selectedOverlayId = null }
                                 selectedAudioClipId != null -> { pushUndo(); audioClips = audioClips.filterNot { it.id == selectedAudioClipId }; selectedAudioClipId = null }
                                 selectedTextId != null -> { pushUndo(); textItems = textItems.filterNot { it.id == selectedTextId }; selectedTextId = null }
@@ -1136,20 +1142,36 @@ fun NexoraEditorScreen(
                                 }
                             }
                         }
+                        "Object" -> {
+                            selectedEffect?.let { fx ->
+                                pushUndo()
+                                val next = if (fx.targetObject == "Main video") "All" else "Main video"
+                                effectItems = effectItems.map { if (it.id == fx.id) it.copy(targetObject = next) else it }
+                                Toast.makeText(context, "Object: $next", Toast.LENGTH_SHORT).show()
+                            }
+                        }
                         "Duplicate" -> {
-                            if (selectedAudioClipId != null) {
-                                selectedAudio?.let { ac ->
+                            when {
+                                selectedEffectId != null -> selectedEffect?.let { fx ->
+                                    pushUndo()
+                                    val copy = fx.copy(id = java.util.UUID.randomUUID().toString(), startTimelineMs = fx.endTimelineMs)
+                                    effectItems = effectItems + copy
+                                    selectedEffectId = copy.id
+                                }
+                                selectedAudioClipId != null -> selectedAudio?.let { ac ->
                                     pushUndo()
                                     audioClips = audioClips + ac.copy(id = java.util.UUID.randomUUID().toString(), startTimelineMs = ac.startTimelineMs + ac.timelineDurationMs)
                                 }
-                            } else {
-                                (selectedClip ?: activeClip)?.let { c ->
+                                else -> (selectedClip ?: activeClip)?.let { c ->
                                     pushUndo()
                                     clips = clips + c.copy(id = java.util.UUID.randomUUID().toString())
                                 }
                             }
                         }
-                        "Replace" -> { replaceMode = true; videoPicker.launch(arrayOf("video/*")) }
+                        "Replace" -> {
+                            if (selectedEffectId != null) activeSheet = EditorSubSheet.EFFECT_PICKER
+                            else { replaceMode = true; videoPicker.launch(arrayOf("video/*")) }
+                        }
                         "Freeze" -> freezeCurrentFrame()
                         "Reverse" -> {
                             val targetId = selectedClipId ?: activeClip?.id

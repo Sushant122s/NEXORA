@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 enum class CapCutToolbarTab {
-    ROOT, VIDEO, AUDIO, TEXT, EFFECTS, OVERLAY, CAPTIONS
+    ROOT, VIDEO, AUDIO, TEXT, EFFECTS, EFFECT_SELECTED, OVERLAY, CAPTIONS
 }
 
 /**
@@ -169,6 +169,13 @@ fun NexoraCapCutToolbar(
                     "♪" to "Auto lyrics",
                     "☺" to "AI emojis",
                     "⇪" to "Import"
+                )
+                CapCutToolbarTab.EFFECT_SELECTED -> listOf(
+                    "sliders" to "Adjust",
+                    "⇄" to "Replace",
+                    "◎" to "Object",
+                    "❐" to "Duplicate",
+                    "🗑" to "Delete"
                 )
             }
 
