@@ -2016,6 +2016,7 @@ private fun ColumnScope.NexoraPreviewSection(
     exoPlayer: ExoPlayer,
     clipProExtrasMap: Map<String, ClipProExtras>,
     clipComboAnimMap: Map<String, Pair<ComboAnimPreset, Long>>,
+    clipStabilizeMap: Map<String, StabilizeLevel> = emptyMap(),
     hideVideoTrack: Boolean,
     hideOverlayTrack: Boolean,
     hideFxTrack: Boolean,
@@ -2101,8 +2102,14 @@ private fun ColumnScope.NexoraPreviewSection(
 
             Box(
                 modifier = Modifier.fillMaxSize().graphicsLayer {
-                    scaleX = evaluatedTransform.scale * liveAnim.scaleMul * (if (activeClip?.flipH == true) -1f else 1f)
-                    scaleY = evaluatedTransform.scale * liveAnim.scaleMul
+                    val stabZoom = when (activeClip?.let { clipStabilizeMap[it.id] }) {
+                        StabilizeLevel.MINIMAL -> 1.04f
+                        StabilizeLevel.RECOMMENDED -> 1.08f
+                        StabilizeLevel.MOST_STABLE -> 1.14f
+                        else -> 1f
+                    }
+                    scaleX = evaluatedTransform.scale * liveAnim.scaleMul * stabZoom * (if (activeClip?.flipH == true) -1f else 1f)
+                    scaleY = evaluatedTransform.scale * liveAnim.scaleMul * stabZoom
                     translationX = evaluatedTransform.offsetX + liveAnim.offsetXPx
                     translationY = evaluatedTransform.offsetY
                     rotationZ = evaluatedTransform.rotationDeg + liveAnim.rotationDeg
