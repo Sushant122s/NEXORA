@@ -343,11 +343,17 @@ fun NexoraEditorScreen(
     val lockOverlayTrack = trackMetas.find { it.id == "overlay_main" }?.locked == true
     val activeExtras = activeClip?.let { clipProExtrasMap[it.id] } ?: ClipProExtras()
 
-    LaunchedEffect(activeClip?.volume, activeClip?.muted, activeClip?.speed, mainTrackMuted, audioTrackSolo, hideVideoTrack, activeExtras.audioPitch) {
+    LaunchedEffect(activeClip?.volume, activeClip?.muted, activeClip?.speed, mainTrackMuted, audioTrackSolo, hideVideoTrack, activeExtras.audioPitch, activeExtras.speedCurve, (activeLocalClipMs / 120L)) {
         val c = activeClip ?: return@LaunchedEffect
         exoPlayer.volume = if (mainTrackMuted || c.muted || audioTrackSolo || hideVideoTrack || c.isFreezeFrame) 0f else c.volume.coerceIn(0f, 1f)
+        val normT = (activeLocalClipMs.toFloat() / c.timelineDurationMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+        val liveSpeed = if (activeExtras.speedCurve != SpeedCurvePreset.NORMAL) {
+            evaluateSpeedCurveAt(activeExtras.speedCurve, normT)
+        } else {
+            c.speed.coerceIn(0.25f, 4f)
+        }
         exoPlayer.playbackParameters = PlaybackParameters(
-            c.speed.coerceIn(0.25f, 4f),
+            liveSpeed,
             activeExtras.audioPitch.coerceIn(0.5f, 2f)
         )
     }

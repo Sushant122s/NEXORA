@@ -261,6 +261,25 @@ fun NexoraProToolsPanel(
                         ) { Text("${p.label} (${p.avgSpeed}x)", color = if (sel) Color.Black else Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold) }
                     }
                 }
+                val pts = speedCurveControlPoints(extras.speedCurve)
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(42.dp).clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF0E131D)).padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val midY = size.height * 0.72f
+                        drawLine(Color(0xFF334155), Offset(0f, midY), Offset(size.width, midY), strokeWidth = 1.5f)
+                        val path = Path()
+                        pts.forEachIndexed { idx, (tx, sp) ->
+                            val x = tx * size.width
+                            val normY = 1f - ((sp - 0.25f) / 3.25f).coerceIn(0f, 1f)
+                            val y = normY * size.height
+                            if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                            drawCircle(cyan, radius = 4f, center = Offset(x, y))
+                        }
+                        drawPath(path, color = cyan, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
+                    }
+                }
             }
 
             "EQ & Voice" -> {
@@ -344,4 +363,30 @@ fun NexoraChromaPreviewOverlay(
     Canvas(modifier = modifier.fillMaxSize()) {
         drawRect(color = tint.copy(alpha = (0.14f + 0.24f * k).coerceIn(0.12f, 0.40f)))
     }
+}
+
+
+fun speedCurveControlPoints(preset: SpeedCurvePreset): List<Pair<Float, Float>> = when (preset) {
+    SpeedCurvePreset.NORMAL -> listOf(0f to 1f, 0.5f to 1f, 1f to 1f)
+    SpeedCurvePreset.MONTAGE -> listOf(0f to 1f, 0.25f to 2.6f, 0.55f to 0.55f, 1f to 1.2f)
+    SpeedCurvePreset.HERO -> listOf(0f to 1.3f, 0.35f to 0.4f, 0.65f to 0.4f, 1f to 1.5f)
+    SpeedCurvePreset.BULLET -> listOf(0f to 3.2f, 0.4f to 0.35f, 0.7f to 0.35f, 1f to 2.8f)
+    SpeedCurvePreset.JUMP_CUT -> listOf(0f to 1f, 0.3f to 3.0f, 0.5f to 0.75f, 0.8f to 3.0f, 1f to 1f)
+    SpeedCurvePreset.FLASH_IN -> listOf(0f to 3.4f, 0.35f to 1f, 1f to 1f)
+}
+
+fun evaluateSpeedCurveAt(preset: SpeedCurvePreset, normalizedTime: Float): Float {
+    if (preset == SpeedCurvePreset.NORMAL) return 1f
+    val pts = speedCurveControlPoints(preset)
+    val t = normalizedTime.coerceIn(0f, 1f)
+    for (i in 0 until pts.lastIndex) {
+        val (t0, v0) = pts[i]
+        val (t1, v1) = pts[i + 1]
+        if (t in t0..t1) {
+            val local = ((t - t0) / (t1 - t0).coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
+            val smooth = local * local * (3f - 2f * local)
+            return (v0 + (v1 - v0) * smooth).coerceIn(0.25f, 4f)
+        }
+    }
+    return preset.avgSpeed.coerceIn(0.25f, 4f)
 }
