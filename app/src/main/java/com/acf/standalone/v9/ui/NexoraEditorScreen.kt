@@ -1101,9 +1101,14 @@ fun NexoraEditorScreen(
                             }
                         }
                         "Overlay", "Add overlay" -> overlayPicker.launch(arrayOf("image/*", "video/*"))
-                        "Captions", "Enter captions", "Auto Captions", "Caption tmpl", "Auto lyrics", "AI emojis", "Import" -> {
-                            if (label == "Captions") manualToolbarTab = CapCutToolbarTab.CAPTIONS
-                            else Toast.makeText(context, "$label ready", Toast.LENGTH_SHORT).show()
+                        "Captions", "Transcript" -> manualToolbarTab = CapCutToolbarTab.CAPTIONS
+                        "Import" -> srtImportLauncher.launch(arrayOf("*/*"))
+                        "Enter captions", "Text template", "Caption tmpl" -> {
+                            addNewText()
+                            Toast.makeText(context, "Caption layer added — edit text", Toast.LENGTH_SHORT).show()
+                        }
+                        "Auto Captions", "Auto lyrics", "AI emojis", "AI writer" -> {
+                            Toast.makeText(context, "$label needs AI/BYOK API — use Import (.SRT) or Enter captions", Toast.LENGTH_SHORT).show()
                         }
                         "Filters" -> { pushUndo(); adjustInitialTab = "Filters"; activeSheet = EditorSubSheet.FILTERS_ADJUST }
                         "Adjust" -> {
