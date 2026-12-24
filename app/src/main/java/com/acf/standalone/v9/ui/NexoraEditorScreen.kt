@@ -1110,6 +1110,44 @@ fun NexoraEditorScreen(
                         "Auto Captions", "Auto lyrics", "AI emojis", "AI writer" -> {
                             Toast.makeText(context, "$label needs AI/BYOK API — use Import (.SRT) or Enter captions", Toast.LENGTH_SHORT).show()
                         }
+                        "Video quality" -> { pushUndo(); adjustInitialTab = "Video quality"; activeSheet = EditorSubSheet.FILTERS_ADJUST }
+                        "Isolate voice", "Enhance voice", "Reduce noise" -> {
+                            val tid = selectedClipId ?: activeClip?.id
+                            if (tid != null) {
+                                pushUndo()
+                                val cur = clipProExtrasMap[tid] ?: ClipProExtras()
+                                val updated = if (label == "Reduce noise") cur.copy(reduceNoise = !cur.reduceNoise)
+                                              else cur.copy(enhanceVoice = !cur.enhanceVoice)
+                                clipProExtrasMap[tid] = updated
+                                val stateTxt = if (label == "Reduce noise") updated.reduceNoise else updated.enhanceVoice
+                                Toast.makeText(context, "$label: ${if (stateTxt) "ON" else "OFF"}", Toast.LENGTH_SHORT).show()
+                            } else {
+                                activeBatchBTab = null; activeParitySheet = null
+                                activeProToolTab = if (activeProToolTab == "EQ & Voice") null else "EQ & Voice"
+                            }
+                        }
+                        "Maintrack" -> {
+                            val ov = selectedOverlay
+                            if (ov != null) {
+                                pushUndo()
+                                val newClip = EditorClip(
+                                    uri = ov.uri,
+                                    label = ov.label,
+                                    sourceDurationMs = ov.durationMs.coerceAtLeast(1000L)
+                                )
+                                clips = clips + newClip
+                                overlayItems = overlayItems.filterNot { it.id == ov.id }
+                                selectedOverlayId = null
+                                selectedClipId = newClip.id
+                                Toast.makeText(context, "Moved overlay to main track", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "Select an overlay first", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        "Text to audio" -> {
+                            addNewText()
+                            Toast.makeText(context, "Text ready — local TTS hook coming next", Toast.LENGTH_SHORT).show()
+                        }
                         "Filters" -> { pushUndo(); adjustInitialTab = "Filters"; activeSheet = EditorSubSheet.FILTERS_ADJUST }
                         "Adjust" -> {
                             pushUndo()

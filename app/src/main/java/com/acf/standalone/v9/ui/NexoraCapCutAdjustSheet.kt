@@ -17,10 +17,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/**
- * CapCut-style tabbed bottom sheet for Filters / Adjust / Video quality.
- * Uses EditorClip.filter (FilterPreset) and EditorClip.adjust (ColorAdjustState).
- */
 @Composable
 fun NexoraCapCutAdjustSheet(
     clip: EditorClip,
@@ -34,6 +30,7 @@ fun NexoraCapCutAdjustSheet(
     var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
     var activeAdjustKey by remember { mutableStateOf("Brightness") }
     val cyan = Color(0xFF00F0FF)
+    val chipBg = Color(0xFF1A1F2B)
 
     Column(
         modifier = Modifier
@@ -42,6 +39,7 @@ fun NexoraCapCutAdjustSheet(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // Top Tabs
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -90,7 +88,7 @@ fun NexoraCapCutAdjustSheet(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (sel) cyan else Color(0xFF1A1F2B))
+                                .background(if (sel) cyan else chipBg)
                                 .clickable { onUpdateClip(clip.copy(filter = preset)) }
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
@@ -121,12 +119,13 @@ fun NexoraCapCutAdjustSheet(
                     else -> -1f..1f
                 }
 
+                // Active Slider
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "$activeAdjustKey: ${String.format("%.2f", value)}",
                         color = Color(0xFFCBD5E1),
                         fontSize = 11.sp,
-                        modifier = Modifier.width(102.dp)
+                        modifier = Modifier.width(108.dp)
                     )
                     Slider(
                         value = value.coerceIn(range.start, range.endInclusive),
@@ -145,36 +144,36 @@ fun NexoraCapCutAdjustSheet(
                         valueRange = range,
                         modifier = Modifier.weight(1f)
                     )
-                    Text(
-                        text = "Reset",
-                        color = Color(0xFF94A3B8),
-                        fontSize = 11.sp,
-                        modifier = Modifier
-                            .clickable { onUpdateClip(clip.copy(adjust = ColorAdjustState())) }
-                            .padding(start = 8.dp)
-                    )
                 }
 
+                // Quick Smart + Parameter Chips + Reset
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    AdjustChip("Auto adjust", false, cyan, Color(0xFF132A2E)) {
+                        onUpdateClip(
+                            clip.copy(
+                                adjust = adj.copy(
+                                    brightness = 0.08f,
+                                    contrast = 0.14f,
+                                    saturation = 0.12f,
+                                    clarity = 0.25f
+                                )
+                            )
+                        )
+                    }
                     listOf("Brightness", "Contrast", "Saturation", "Warmth", "Clarity", "Vignette").forEach { key ->
                         val sel = activeAdjustKey == key
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (sel) Color(0xFF273244) else Color(0xFF151922))
-                                .clickable { activeAdjustKey = key }
-                                .padding(horizontal = 12.dp, vertical = 7.dp)
-                        ) {
-                            Text(
-                                text = key,
-                                color = if (sel) cyan else Color(0xFFCBD5E1),
-                                fontSize = 11.sp,
-                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium
-                            )
-                        }
+                        AdjustChip(
+                            label = key,
+                            selected = sel,
+                            activeBg = cyan,
+                            idleBg = chipBg
+                        ) { activeAdjustKey = key }
+                    }
+                    AdjustChip("Reset", false, cyan, Color(0xFF2B1A1F)) {
+                        onUpdateClip(clip.copy(adjust = ColorAdjustState()))
                     }
                 }
             }
@@ -185,51 +184,99 @@ fun NexoraCapCutAdjustSheet(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf(
-                        (if (adj.autoEnhance) "Auto enhance ✓" else "Auto enhance") to {
-                            val nextOn = !adj.autoEnhance
-                            onUpdateClip(
-                                clip.copy(
-                                    adjust = if (nextOn) {
-                                        adj.copy(
-                                            autoEnhance = true,
-                                            contrast = 0.16f,
-                                            saturation = 0.14f,
-                                            clarity = 0.25f
-                                        )
-                                    } else {
-                                        adj.copy(
-                                            autoEnhance = false,
-                                            contrast = 0f,
-                                            saturation = 0f,
-                                            clarity = 0f
-                                        )
-                                    }
+                    AdjustChip("Auto enhance", false, cyan, chipBg) {
+                        onUpdateClip(
+                            clip.copy(
+                                adjust = adj.copy(
+                                    brightness = 0.06f,
+                                    contrast = 0.15f,
+                                    saturation = 0.10f,
+                                    clarity = 0.35f
                                 )
                             )
-                        },
-                        "Reduce noise" to { onUpdateClip(clip.copy(adjust = adj.copy(clarity = 0.12f))) },
-                        "Stabilize" to onSelectStabilize,
-                        (if (opticalFlowOn) "Optical flow ✓" else "Optical flow") to { onToggleOpticalFlow(!opticalFlowOn) }
-                    ).forEach { (label, action) ->
-                        val active = label.endsWith("✓")
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (active) cyan else Color(0xFF1A1F2B))
-                                .clickable(onClick = action)
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (active) Color.Black else Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    AdjustChip("Enhance quality", false, cyan, chipBg) {
+                        onUpdateClip(
+                            clip.copy(
+                                adjust = adj.copy(
+                                    contrast = (adj.contrast + 0.12f).coerceIn(-1f, 1f),
+                                    clarity = (adj.clarity + 0.30f).coerceIn(0f, 1f)
+                                )
                             )
-                        }
+                        )
+                    }
+                    AdjustChip("Auto adjust", false, cyan, chipBg) {
+                        onUpdateClip(
+                            clip.copy(
+                                adjust = adj.copy(
+                                    brightness = 0.05f,
+                                    contrast = 0.12f,
+                                    saturation = 0.08f
+                                )
+                            )
+                        )
+                    }
+                    AdjustChip("Super resolution", false, cyan, chipBg) {
+                        onUpdateClip(
+                            clip.copy(
+                                adjust = adj.copy(
+                                    clarity = 0.75f,
+                                    contrast = 0.18f
+                                )
+                            )
+                        )
+                    }
+                    AdjustChip("Remove flickers", false, cyan, chipBg) {
+                        onUpdateClip(
+                            clip.copy(
+                                adjust = adj.copy(
+                                    brightness = 0.02f,
+                                    contrast = 0.05f,
+                                    vignette = 0f
+                                )
+                            )
+                        )
+                    }
+                    AdjustChip("Stabilize", false, cyan, chipBg) {
+                        onSelectStabilize()
+                    }
+                    AdjustChip(
+                        label = if (opticalFlowOn) "Optical flow ON" else "Optical flow",
+                        selected = opticalFlowOn,
+                        activeBg = cyan,
+                        idleBg = chipBg
+                    ) { onToggleOpticalFlow(!opticalFlowOn) }
+                    AdjustChip("Reset", false, cyan, Color(0xFF2B1A1F)) {
+                        onToggleOpticalFlow(false)
+                        onUpdateClip(clip.copy(adjust = ColorAdjustState()))
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AdjustChip(
+    label: String,
+    selected: Boolean,
+    activeBg: Color,
+    idleBg: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) activeBg else idleBg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Color.Black else Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
