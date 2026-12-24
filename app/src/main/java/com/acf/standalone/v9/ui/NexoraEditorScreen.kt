@@ -1785,7 +1785,24 @@ private fun NexoraEditorInlineSheets(
                         }
                     }
                 }
-                EditorSubSheet.FILTERS_ADJUST, EditorSubSheet.BACKGROUND, EditorSubSheet.KEYFRAME_CURVE -> {
+                EditorSubSheet.FILTERS_ADJUST -> {
+                    val target = selectedClip ?: activeClip
+                    if (target != null) {
+                        NexoraCapCutAdjustSheet(
+                            clip = target,
+                            initialTab = "Adjust",
+                            opticalFlowOn = opticalFlowOn,
+                            onToggleOpticalFlow = onOpticalFlowOn,
+                            onUpdateClip = { u -> onClips(clips.map { if (it.id == u.id) u else it }) },
+                            onSelectStabilize = {
+                                onActiveSheet(EditorSubSheet.NONE)
+                                onActiveParitySheet("Stabilize")
+                            },
+                            onClose = { onActiveSheet(EditorSubSheet.NONE) }
+                        )
+                    }
+                }
+                EditorSubSheet.BACKGROUND, EditorSubSheet.KEYFRAME_CURVE -> {
                     val target = selectedClip ?: activeClip
                     NexoraStep4SubSheets(
                         activeSheet = activeSheet,
