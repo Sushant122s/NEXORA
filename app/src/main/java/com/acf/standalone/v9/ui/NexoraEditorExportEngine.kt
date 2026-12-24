@@ -2,6 +2,9 @@ package com.acf.standalone.v9.ui
 
 import android.content.Context
 import android.net.Uri
+import com.acf.standalone.v9.engine.NexoraAnimCategory
+import com.acf.standalone.v9.engine.NexoraAnimInstance
+import com.acf.standalone.v9.engine.NexoraAnimationEngine
 import com.acf.standalone.v9.engine.NexoraAudioEqState
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -43,6 +46,7 @@ object NexoraEditorExportEngine {
         clipExtras: Map<String, ClipProExtras> = emptyMap(),
         stickers: List<NexoraStickerItem> = emptyList(),
         drawStrokes: List<NexoraDrawStroke> = emptyList(),
+        clipCombos: Map<String, Pair<ComboAnimPreset, Long>> = emptyMap(),
         onProgress: (percent: Int, status: String) -> Unit
     ): ExportResult {
         val validClips = clips.filter { !it.isFreezeFrame && !it.disabled }
@@ -204,6 +208,7 @@ object NexoraEditorExportEngine {
                 targetFps = exportFps,
                 targetBitrateMbps = (if (opticalFlow) (bitrateMbps * 1.1f).toInt() else bitrateMbps).coerceIn(4, 100),
                 audioEq = mappedAudioEq,
+                clipAnimationsJson = buildExportAnimJson(primaryExtras, clipCombos[primary.id]),
                 targetHeight = targetHeight,
                 attachedAudioUri = customAudio?.uri,
                 clips = v9Clips,
@@ -306,5 +311,52 @@ object NexoraEditorExportEngine {
             canvas.drawPath(path, paint)
         }
         return bmp
+    }
+
+    private fun buildExportAnimJson(
+        extras: ClipProExtras,
+        combo: Pair<ComboAnimPreset, Long>?
+    ): String {
+        val list = mutableListOf<NexoraAnimInstance>()
+        fun mapIn(m: ClipAnimMode): String? = when (m) {
+            ClipAnimMode.FADE -> "in_fade"
+            ClipAnimMode.ZOOM_IN -> "in_zoom"
+            ClipAnimMode.ZOOM_OUT -> "in_zoom_2"
+            ClipAnimMode.SLIDE_LEFT -> "in_slide_left"
+            ClipAnimMode.SLIDE_RIGHT -> "in_slide_right"
+            ClipAnimMode.BOUNCE -> "in_bounce"
+            ClipAnimMode.SPIN -> "in_rotate"
+            ClipAnimMode.NONE -> null
+        }
+        fun mapOut(m: ClipAnimMode): String? = when (m) {
+            ClipAnimMode.FADE -> "out_fade"
+            ClipAnimMode.ZOOM_IN -> "out_zoom_2"
+            ClipAnimMode.ZOOM_OUT -> "out_zoom"
+            ClipAnimMode.SLIDE_LEFT -> "out_slide_left"
+            ClipAnimMode.SLIDE_RIGHT -> "out_slide_right"
+            ClipAnimMode.BOUNCE -> "out_bounce"
+            ClipAnimMode.SPIN -> "out_rotate"
+            ClipAnimMode.NONE -> null
+        }
+        mapIn(extras.anim.inAnim)?.let {
+            list.add(NexoraAnimInstance(presetId = it, category = NexoraAnimCategory.IN, durationMs = extras.anim.durationMs))
+        }
+        mapOut(extras.anim.outAnim)?.let {
+            list.add(NexoraAnimInstance(presetId = it, category = NexoraAnimCategory.OUT, durationMs = extras.anim.durationMs))
+        }
+        combo?.let { (pr, dur) ->
+            val cid = when (pr) {
+                ComboAnimPreset.SPIN_LOOP -> "cb_spin"
+                ComboAnimPreset.ZOOM_PULSE -> "cb_pulse"
+                ComboAnimPreset.SWING -> "cb_swing"
+                ComboAnimPreset.PENDULUM -> "cb_pendulum"
+                ComboAnimPreset.BOUNCE_LOOP -> "cb_bounce"
+                else -> null
+            }
+            if (cid != null) {
+                list.add(NexoraAnimInstance(presetId = cid, category = NexoraAnimCategory.COMBO, durationMs = dur.coerceAtLeast(300L), loopCount = 0))
+            }
+        }
+        return if (list.isEmpty()) "" else NexoraAnimationEngine.toJson(list)
     }
 }

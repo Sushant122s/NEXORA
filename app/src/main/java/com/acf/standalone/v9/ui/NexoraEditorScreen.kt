@@ -853,15 +853,20 @@ fun NexoraEditorScreen(
                 // Canvas Background (Black / Solid / Gradient / Blur)
                 NexoraCanvasBackgroundLayer(bg = canvasBg, sampleThumb = sampleThumb)
 
-                // Keyframe-Interpolated Video Surface
+                // Keyframe-Interpolated + Live In/Out/Combo Animated Video Surface
+                val liveAnim = activeClip?.let { ac ->
+                    val ex = clipProExtrasMap[ac.id] ?: ClipProExtras()
+                    val (comboPr, comboDur) = clipComboAnimMap[ac.id] ?: (ComboAnimPreset.NONE to ac.timelineDurationMs)
+                    evaluateClipAnimCombined(ex.anim, comboPr, comboDur, activeLocalClipMs, ac.timelineDurationMs)
+                } ?: LiveAnimDelta()
                 Box(
                     modifier = Modifier.fillMaxSize().graphicsLayer {
-                        scaleX = evaluatedTransform.scale * (if (activeClip?.flipH == true) -1f else 1f)
-                        scaleY = evaluatedTransform.scale
-                        translationX = evaluatedTransform.offsetX
+                        scaleX = evaluatedTransform.scale * liveAnim.scaleMul * (if (activeClip?.flipH == true) -1f else 1f)
+                        scaleY = evaluatedTransform.scale * liveAnim.scaleMul
+                        translationX = evaluatedTransform.offsetX + liveAnim.offsetXPx
                         translationY = evaluatedTransform.offsetY
-                        rotationZ = evaluatedTransform.rotationDeg
-                        alpha = if (activeClip?.disabled == true) 0.15f else evaluatedTransform.opacity
+                        rotationZ = evaluatedTransform.rotationDeg + liveAnim.rotationDeg
+                        alpha = if (activeClip?.disabled == true) 0.15f else (evaluatedTransform.opacity * liveAnim.alphaMul).coerceIn(0.05f, 1f)
                     }
                 ) {
                     AndroidView(

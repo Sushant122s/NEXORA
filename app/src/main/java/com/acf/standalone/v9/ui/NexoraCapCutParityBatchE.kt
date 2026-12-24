@@ -480,3 +480,61 @@ fun NexoraStabilizeSheet(
         }
     }
 }
+
+
+fun evaluateClipAnimCombined(
+    anim: ClipAnimConfig,
+    comboPreset: ComboAnimPreset,
+    comboDurationMs: Long,
+    localMs: Long,
+    clipDurationMs: Long
+): LiveAnimDelta {
+    val safeClipDur = clipDurationMs.coerceAtLeast(300L)
+    val d = anim.durationMs.coerceIn(200L, safeClipDur)
+    var rot = 0f
+    var sc = 1f
+    var ox = 0f
+    var alpha = 1f
+
+    // IN animation
+    if (anim.inAnim != ClipAnimMode.NONE && localMs in 0L..d) {
+        val t = (localMs.toFloat() / d.toFloat()).coerceIn(0f, 1f)
+        val e = 1f - (1f - t) * (1f - t)
+        when (anim.inAnim) {
+            ClipAnimMode.FADE -> alpha *= e
+            ClipAnimMode.ZOOM_IN -> sc *= (0.55f + 0.45f * e)
+            ClipAnimMode.ZOOM_OUT -> sc *= (1.45f - 0.45f * e)
+            ClipAnimMode.SLIDE_LEFT -> ox -= (1f - e) * 260f
+            ClipAnimMode.SLIDE_RIGHT -> ox += (1f - e) * 260f
+            ClipAnimMode.BOUNCE -> sc *= (0.6f + 0.4f * kotlin.math.abs(sin(t * PI.toFloat() * 1.5f)))
+            ClipAnimMode.SPIN -> rot += (1f - e) * -180f
+            ClipAnimMode.NONE -> {}
+        }
+    }
+
+    // OUT animation
+    val outStart = (safeClipDur - d).coerceAtLeast(0L)
+    if (anim.outAnim != ClipAnimMode.NONE && localMs in outStart..safeClipDur) {
+        val t = ((localMs - outStart).toFloat() / d.toFloat()).coerceIn(0f, 1f)
+        val e = 1f - (1f - t) * (1f - t)
+        when (anim.outAnim) {
+            ClipAnimMode.FADE -> alpha *= (1f - e)
+            ClipAnimMode.ZOOM_IN -> sc *= (1f + 0.45f * e)
+            ClipAnimMode.ZOOM_OUT -> sc *= (1f - 0.45f * e)
+            ClipAnimMode.SLIDE_LEFT -> ox -= e * 260f
+            ClipAnimMode.SLIDE_RIGHT -> ox += e * 260f
+            ClipAnimMode.BOUNCE -> sc *= (1f - 0.4f * e)
+            ClipAnimMode.SPIN -> rot += e * 180f
+            ClipAnimMode.NONE -> {}
+        }
+    }
+
+    // COMBO animation
+    val comboDelta = NexoraVideoParityMath.evaluateComboAnim(comboPreset, localMs, comboDurationMs)
+    return LiveAnimDelta(
+        rotationDeg = rot + comboDelta.rotationDeg,
+        scaleMul = (sc * comboDelta.scaleMul).coerceIn(0.2f, 3.5f),
+        offsetXPx = ox + comboDelta.offsetXPx,
+        alphaMul = (alpha * comboDelta.alphaMul).coerceIn(0.05f, 1f)
+    )
+}
