@@ -1118,13 +1118,31 @@ fun NexoraEditorScreen(
                         "Tracks" -> { activeProToolTab = null; activeParitySheet = null; activeBatchBTab = if (activeBatchBTab == "Tracks") null else "Tracks" }
                         "Split" -> {
                             if (selectedAudioClipId != null) splitSelectedAudio()
-                            else if (selectedOverlayId != null) Toast.makeText(context, "Overlay split coming soon", Toast.LENGTH_SHORT).show()
+                            else if (selectedOverlayId != null) {
+                                val ov = selectedOverlay
+                                if (ov != null) {
+                                    val local = playheadMs - ov.startTimelineMs
+                                    if (local > 300L && ov.durationMs - local > 300L) {
+                                        pushUndo()
+                                        val left = ov.copy(durationMs = local)
+                                        val right = ov.copy(
+                                            id = java.util.UUID.randomUUID().toString(),
+                                            startTimelineMs = playheadMs,
+                                            durationMs = ov.durationMs - local
+                                        )
+                                        overlayItems = overlayItems.flatMap { if (it.id == ov.id) listOf(left, right) else listOf(it) }
+                                        selectedOverlayId = right.id
+                                    } else {
+                                        Toast.makeText(context, "Move playhead inside overlay to split", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
                             else splitVideoClip()
                         }
                         "Volume" -> activeSheet = if (selectedAudioClipId != null) EditorSubSheet.AUDIO_VOLUME else EditorSubSheet.VOLUME
                         "Fade" -> activeSheet = EditorSubSheet.AUDIO_FADE
                         "Speed" -> activeSheet = if (selectedAudioClipId != null) EditorSubSheet.AUDIO_SPEED else EditorSubSheet.SPEED
-                        "Opacity" -> activeSheet = EditorSubSheet.OPACITY
+                        "Opacity" -> activeSheet = if (selectedOverlayId != null) EditorSubSheet.OVERLAY_OPACITY else EditorSubSheet.OPACITY
                         "Delete" -> {
                             when {
                                 selectedEffectId != null -> { pushUndo(); effectItems = effectItems.filterNot { it.id == selectedEffectId }; selectedEffectId = null }
@@ -1157,6 +1175,12 @@ fun NexoraEditorScreen(
                                     val copy = fx.copy(id = java.util.UUID.randomUUID().toString(), startTimelineMs = fx.endTimelineMs)
                                     effectItems = effectItems + copy
                                     selectedEffectId = copy.id
+                                }
+                                selectedOverlayId != null -> selectedOverlay?.let { ov ->
+                                    pushUndo()
+                                    val copy = ov.copy(id = java.util.UUID.randomUUID().toString(), startTimelineMs = ov.endTimelineMs)
+                                    overlayItems = overlayItems + copy
+                                    selectedOverlayId = copy.id
                                 }
                                 selectedAudioClipId != null -> selectedAudio?.let { ac ->
                                     pushUndo()
