@@ -1151,12 +1151,31 @@ fun NexoraEditorScreen(
                         }
                         "Replace" -> { replaceMode = true; videoPicker.launch(arrayOf("video/*")) }
                         "Freeze" -> freezeCurrentFrame()
-                        "Reverse" -> Toast.makeText(context, "Reverse clip queued", Toast.LENGTH_SHORT).show()
+                        "Reverse" -> {
+                            val targetId = selectedClipId ?: activeClip?.id
+                            if (targetId != null) {
+                                pushUndo()
+                                val cur = clipProExtrasMap[targetId] ?: ClipProExtras()
+                                clipProExtrasMap[targetId] = cur.copy(reversed = !cur.reversed)
+                                Toast.makeText(context, if (!cur.reversed) "Reverse ON" else "Reverse OFF", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "Select a video clip first", Toast.LENGTH_SHORT).show()
+                            }
+                        }
                         "Extract", "Unlink" -> extractAudioFromSelectedVideo(unlink = label == "Unlink")
-                        "Animations" -> { activeProToolTab = null; activeBatchBTab = null; activeParitySheet = if (activeParitySheet == "ProAnim") null else "ProAnim" }
+                        "Animations" -> {
+                            if (selectedClipId == null && activeClip != null) selectedClipId = activeClip.id
+                            if (selectedClipId != null || activeClip != null) {
+                                activeProToolTab = null; activeBatchBTab = null
+                                activeParitySheet = if (activeParitySheet == "ProAnim") null else "ProAnim"
+                            } else {
+                                Toast.makeText(context, "Add/select a video clip first", Toast.LENGTH_SHORT).show()
+                            }
+                        }
                         "Beats" -> { activeProToolTab = null; activeBatchBTab = null; activeParitySheet = if (activeParitySheet == "ProBeats") null else "ProBeats" }
                         "Stabilize" -> { activeProToolTab = null; activeBatchBTab = null; activeParitySheet = if (activeParitySheet == "Stabilize") null else "Stabilize" }
-                        "Crop", "Mask", "Transform", "Remove BG", "Reduce noise", "Audio fx", "Enhance voice", "Splice" -> {
+                        "Splice" -> { pushUndo(); activeSheet = EditorSubSheet.OVERLAY_SPLICE }
+                        "Crop", "Mask", "Transform", "Remove BG", "Reduce noise", "Audio fx", "Enhance voice" -> {
                             val mapped = when (label) {
                                 "Audio fx", "Reduce noise", "Enhance voice" -> "EQ & Voice"
                                 else -> label
