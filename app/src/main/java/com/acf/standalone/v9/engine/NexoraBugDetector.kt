@@ -1,0 +1,114 @@
+package com.acf.standalone.v9.engine
+
+import android.content.Context
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+object NexoraBugDetector {
+    private const val DIR_NAME = "nexora_crashes"
+    private const val MAX_CRUMBS = 40
+    private val breadcrumbs = ArrayDeque<String>()
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+    private val timeFmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+
+    @Synchronized
+    fun crumb(event: String) {
+        val ts = synchronized(timeFmt) { timeFmt.format(Date()) }
+        breadcrumbs.addLast("[$ts] $event")
+        while (breadcrumbs.size > MAX_CRUMBS) breadcrumbs.removeFirst()
+    }
+
+    @Synchronized
+    fun dumpBreadcrumbs(): String {
+        if (breadcrumbs.isEmpty()) return "(no recent actions)"
+        return breadcrumbs.joinToString("\n")
+    }
+
+    fun report(
+        context: Context,
+        category: String,
+        action: String,
+        reason: String,
+        throwable: Throwable? = null,
+        extraState: String = "",
+        showToast: Boolean = true
+    ) {
+        try {
+            val dir = File(context.filesDir, DIR_NAME).apply { mkdirs() }
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
+            val file = File(dir, "bug_${category.lowercase(Locale.US)}_$stamp.txt")
+            val stackText = if (throwable != null) {
+                val sw = StringWriter()
+                throwable.printStackTrace(PrintWriter(sw))
+                sw.toString()
+            } else {
+                "(no exception — logical/state failure)"
+            }
+            file.writeText(
+                buildString {
+                    appendLine("NEXORA Auto Bug Report")
+                    appendLine("Time: $stamp")
+                    appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (SDK ${Build.VERSION.SDK_INT})")
+                    appendLine("Category: $category")
+                    appendLine("Action: $action")
+                    appendLine("Reason: $reason")
+                    if (extraState.isNotBlank()) {
+                        appendLine("State: $extraState")
+                    }
+                    appendLine("--- Last $MAX_CRUMBS User Actions ---")
+                    appendLine(dumpBreadcrumbs())
+                    appendLine("--- Stack Trace ---")
+                    appendLine(stackText)
+                }
+            )
+            // Keep max 30 latest reports so storage stays light
+            val all = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".txt") }
+                ?.sortedByDescending { it.lastModified() }
+                .orEmpty()
+            if (all.size > 30) all.drop(30).forEach { runCatching { it.delete() } }
+
+            if (showToast) {
+                mainHandler.post {
+                    runCatching {
+                        Toast.makeText(
+                            context.applicationContext,
+                            "Bug captured ($category): Me -> Beta Crash Logs",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    inline fun guard(
+        context: Context,
+        category: String,
+        action: String,
+        extraState: String = "",
+        block: () -> Unit
+    ) {
+        crumb("START:$category/$action")
+        try {
+            block()
+        } catch (t: Throwable) {
+            report(
+                context = context,
+                category = category,
+                action = action,
+                reason = "${t.javaClass.simpleName}: ${t.message}",
+                throwable = t,
+                extraState = extraState
+            )
+        }
+    }
+}

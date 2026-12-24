@@ -40,6 +40,8 @@ object NexoraCrashReporter {
                 appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (SDK ${Build.VERSION.SDK_INT})")
                 appendLine("Thread: $threadName")
                 appendLine("Exception: ${throwable.javaClass.name}: ${throwable.message}")
+                appendLine("--- Last 40 User Actions ---")
+                appendLine(NexoraBugDetector.dumpBreadcrumbs())
                 appendLine("--- Stack Trace ---")
                 appendLine(sw.toString())
             }
