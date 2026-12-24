@@ -1,0 +1,203 @@
+NEXORA PHASE 0 REAL AUDIT - Thu Dec 24 16:08:52 IST 2026
+=========================================
+
+=== 1. V9 UI FILES ===
+total 296K
+-rw-------. 1 u0_a435 u0_a435  21K Dec 24 13:11 NexoraAudioSheets.kt
+-rw-------. 1 u0_a435 u0_a435 8.3K Dec 24 13:11 NexoraAudioTrackEngine.kt
+-rw-------. 1 u0_a435 u0_a435  14K Dec 24 13:33 NexoraEditorExportEngine.kt
+-rw-------. 1 u0_a435 u0_a435  90K Dec 24 13:33 NexoraEditorScreen.kt
+-rw-------. 1 u0_a435 u0_a435 8.6K Dec 24 13:30 NexoraEditorState.kt
+-rw-------. 1 u0_a435 u0_a435  11K Dec 24 13:33 NexoraKeyframeAndColorEngine.kt
+-rw-------. 1 u0_a435 u0_a435  19K Dec 24 13:33 NexoraProjectPersistence.kt
+-rw-------. 1 u0_a435 u0_a435  17K Dec 24 13:30 NexoraStep4SubSheets.kt
+-rw-------. 1 u0_a435 u0_a435  35K Dec 24 13:21 NexoraTracksAndSheetsStep3.kt
+-rw-------. 1 u0_a435 u0_a435  43K Dec 24 12:29 NexoraV9HomeHub.kt
+-rw-------. 1 u0_a435 u0_a435 1.2K Dec 24 13:02 NexoraV9StudioActivity.kt
+-rw-------. 1 u0_a435 u0_a435  575 Dec 24 12:03 V9RenderSnapshot.kt
+
+=== 2. V9 ENGINE FILES ===
+total 500K
+-rw-------. 1 u0_a435 u0_a435  28K Dec 23 22:46 NexoraAnimationEngine.kt
+-rw-------. 1 u0_a435 u0_a435  19K Dec 23 23:29 NexoraEffectsEngine.kt
+-rw-------. 1 u0_a435 u0_a435  31K Dec 21 18:06 NexoraGlShaderView.kt
+-rw-------. 1 u0_a435 u0_a435  16K Dec 20 10:38 NexoraV9AdvancedTimeline.kt
+-rw-------. 1 u0_a435 u0_a435 2.1K Dec 24 12:29 NexoraV9AiConfig.kt
+-rw-------. 1 u0_a435 u0_a435  17K Dec 23 22:44 NexoraV9AnimAndFxCatalog.kt
+-rw-------. 1 u0_a435 u0_a435 2.9K Dec 21 18:55 NexoraV9AppSettings.kt
+-rw-------. 1 u0_a435 u0_a435 1.5K Dec 23 17:32 NexoraV9AudioClip.kt
+-rw-------. 1 u0_a435 u0_a435 2.4K Dec 18 00:42 NexoraV9AudioEngine.kt
+-rw-------. 1 u0_a435 u0_a435  992 Dec 20 10:56 NexoraV9AudioLibrarySpec.kt
+-rw-------. 1 u0_a435 u0_a435 3.0K Dec 20 10:53 NexoraV9AudioStudioEngine.kt
+-rw-------. 1 u0_a435 u0_a435 5.5K Dec 21 20:15 NexoraV9CanvasAndStickerEngine.kt
+-rw-------. 1 u0_a435 u0_a435  743 Dec 23 22:44 NexoraV9CapCutCatalog.kt
+-rw-------. 1 u0_a435 u0_a435 1.3K Dec 20 10:53 NexoraV9ChromaKeyEngine.kt
+-rw-------. 1 u0_a435 u0_a435 2.5K Dec 20 10:04 NexoraV9ClipTransformSpec.kt
+-rw-------. 1 u0_a435 u0_a435 1.2K Dec 20 10:53 NexoraV9ColorCorrectionSpec.kt
+-rw-------. 1 u0_a435 u0_a435 1.3K Dec 20 10:56 NexoraV9ColorGradingEngine.kt
+-rw-------. 1 u0_a435 u0_a435 1.3K Dec 20 11:00 NexoraV9CompositingEngine.kt
+-rw-------. 1 u0_a435 u0_a435 5.1K Dec 20 10:53 NexoraV9EffectsStackEngine.kt
+-rw-------. 1 u0_a435 u0_a435 3.5K Dec 23 18:31 NexoraV9EqPresets.kt
+-rw-------. 1 u0_a435 u0_a435 3.4K Dec 20 10:56 NexoraV9ExportAndWorkflowSpec.kt
+-rw-------. 1 u0_a435 u0_a435  45K Dec 23 23:32 NexoraV9ExportEngine.kt
+-rw-------. 1 u0_a435 u0_a435 1.7K Dec 19 23:18 NexoraV9FilmstripExtractor.kt
+-rw-------. 1 u0_a435 u0_a435  26K Dec 23 02:52 NexoraV9GlExportEffects.kt
+-rw-------. 1 u0_a435 u0_a435 5.3K Dec 20 00:11 NexoraV9KeyframeEngine.kt
+-rw-------. 1 u0_a435 u0_a435 4.2K Dec 20 10:38 NexoraV9KeyframeGraphEngine.kt
+-rw-------. 1 u0_a435 u0_a435 2.8K Dec 23 19:44 NexoraV9LocalAiEngine.kt
+-rw-------. 1 u0_a435 u0_a435 6.4K Dec 18 22:43 NexoraV9LutLoader.kt
+-rw-------. 1 u0_a435 u0_a435 1.9K Dec 20 10:53 NexoraV9MaskingEngine.kt
+-rw-------. 1 u0_a435 u0_a435  14K Dec 20 09:17 NexoraV9MediaLibrary.kt
+-rw-------. 1 u0_a435 u0_a435  14K Dec 21 18:39 NexoraV9ProTextEngine.kt
+-rw-------. 1 u0_a435 u0_a435  17K Dec 21 18:55 NexoraV9ProjectManager.kt
+-rw-------. 1 u0_a435 u0_a435  28K Dec 23 23:32 NexoraV9ProjectStore.kt
+-rw-------. 1 u0_a435 u0_a435 6.4K Dec 20 11:08 NexoraV9RealMediaTools.kt
+-rw-------. 1 u0_a435 u0_a435  14K Dec 21 19:17 NexoraV9SfxAndEqEngine.kt
+-rw-------. 1 u0_a435 u0_a435 4.2K Dec 20 10:53 NexoraV9SpeedCurveEngine.kt
+-rw-------. 1 u0_a435 u0_a435 3.0K Dec 20 11:08 NexoraV9StillFrameExporter.kt
+-rw-------. 1 u0_a435 u0_a435 2.3K Dec 20 10:56 NexoraV9TextSubtitleSpec.kt
+-rw-------. 1 u0_a435 u0_a435  38K Dec 24 09:38 NexoraV9TimelineEngine.kt
+-rw-------. 1 u0_a435 u0_a435 3.6K Dec 20 10:38 NexoraV9TransformMotionEngine.kt
+-rw-------. 1 u0_a435 u0_a435 9.5K Dec 23 18:28 NexoraV9TransitionCatalog.kt
+-rw-------. 1 u0_a435 u0_a435 3.1K Dec 20 10:53 NexoraV9TransitionsEngine.kt
+-rw-------. 1 u0_a435 u0_a435 3.0K Dec 18 00:42 NexoraV9VisualFxEngine.kt
+-rw-------. 1 u0_a435 u0_a435 9.0K Dec 20 00:01 NexoraV9WaveformExtractor.kt
+-rw-------. 1 u0_a435 u0_a435 4.0K Dec 20 08:49 NexoraV9WorkspaceConfig.kt
+
+=== 3. NATIVE LIBS (.so) ===
+app/src/main/jniLibs/arm64-v8a/libacf_ffmpeg.so
+app/src/main/jniLibs/arm64-v8a/libacf_ffprobe.so
+app/src/main/jniLibs/arm64-v8a/libacf_libOpenCL_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libSvtAv1Enc_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libandroid_posix_semaphore_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libandroid_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libaom_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libass_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libavcodec_so_62.so
+app/src/main/jniLibs/arm64-v8a/libacf_libavdevice_so_62.so
+app/src/main/jniLibs/arm64-v8a/libacf_libavfilter_so_11.so
+app/src/main/jniLibs/arm64-v8a/libacf_libavformat_so_62.so
+app/src/main/jniLibs/arm64-v8a/libacf_libavutil_so_60.so
+app/src/main/jniLibs/arm64-v8a/libacf_libbluray_so_3.so
+app/src/main/jniLibs/arm64-v8a/libacf_libbrotlicommon_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libbrotlidec_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libbs2b_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libbz2_so_1_0.so
+app/src/main/jniLibs/arm64-v8a/libacf_libc___shared_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libcrypto_so_3.so
+app/src/main/jniLibs/arm64-v8a/libacf_libdav1d_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libexpat_so_1.so
+app/src/main/jniLibs/arm64-v8a/libacf_libfftw3_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libfontconfig_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libfreetype_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libfribidi_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libglib_2_0_so_0.so
+app/src/main/jniLibs/arm64-v8a/libacf_libglslang_default_resource_limits_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libglslang_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libgme_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libgraphite2_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libharfbuzz_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libiconv_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libicudata_so_78.so
+app/src/main/jniLibs/arm64-v8a/libacf_libicuuc_so_78.so
+app/src/main/jniLibs/arm64-v8a/libacf_liblcms2_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_liblzma_so_5.so
+app/src/main/jniLibs/arm64-v8a/libacf_libmediandk_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libmp3lame_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libmpg123_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libmysofa_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libogg_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libopencore_amrnb_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libopencore_amrwb_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libopenmpt_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libopus_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libpcre2_8_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libplacebo_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libpng16_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_librav1e_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_librubberband_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libsamplerate_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libsharpyuv_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libsodium_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libsoxr_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libsrt_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libssh_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libssl_so_3.so
+app/src/main/jniLibs/arm64-v8a/libacf_libswresample_so_6.so
+app/src/main/jniLibs/arm64-v8a/libacf_libswscale_so_9.so
+app/src/main/jniLibs/arm64-v8a/libacf_libtheoradec_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libtheoraenc_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libudfread_so_3.so
+app/src/main/jniLibs/arm64-v8a/libacf_libvidstab_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libvmaf_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libvo_amrwbenc_so_0.so
+app/src/main/jniLibs/arm64-v8a/libacf_libvorbis_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libvorbisenc_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libvorbisfile_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libvpx_so_12.so
+app/src/main/jniLibs/arm64-v8a/libacf_libvulkan_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libwebp_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libwebpmux_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libx264_so_164.so
+app/src/main/jniLibs/arm64-v8a/libacf_libx265_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libxml2_so_16.so
+app/src/main/jniLibs/arm64-v8a/libacf_libxvidcore_so_4.so
+app/src/main/jniLibs/arm64-v8a/libacf_libz_so_1.so
+app/src/main/jniLibs/arm64-v8a/libacf_libzimg_so.so
+app/src/main/jniLibs/arm64-v8a/libacf_libzmq_so.so
+
+=== 4. GRADLE DEPENDENCIES (media3/exoplayer/ffmpeg/room/compose/junit) ===
+app/build.gradle:5:    id 'org.jetbrains.kotlin.plugin.compose'
+app/build.gradle:11:        compose true
+app/build.gradle:72:    implementation 'androidx.media3:media3-exoplayer:1.4.1'
+app/build.gradle:73:    implementation 'androidx.media3:media3-common:1.4.1'
+app/build.gradle:74:    implementation 'androidx.media3:media3-effect:1.4.1'
+app/build.gradle:75:    implementation 'androidx.media3:media3-transformer:1.4.1'
+app/build.gradle:76:    implementation platform('androidx.compose:compose-bom:2024.10.01')
+app/build.gradle:77:    implementation 'androidx.compose.ui:ui'
+app/build.gradle:78:    implementation 'androidx.compose.ui:ui-graphics'
+app/build.gradle:79:    implementation 'androidx.compose.material3:material3'
+app/build.gradle:80:    implementation 'androidx.compose.animation:animation'
+app/build.gradle:81:    implementation 'androidx.activity:activity-compose:1.9.3'
+app/build.gradle:82:    testImplementation 'junit:junit:4.13.2'
+build.gradle:5:    id 'org.jetbrains.kotlin.plugin.compose' version '2.0.21' apply false
+
+=== 5. ANDROID MANIFEST PERMISSIONS & ACTIVITIES ===
+2:    <uses-permission android:name="android.permission.INTERNET"/>
+3:    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+4:    <uses-permission android:name="android.permission.CAMERA"/>
+5:    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+6:    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+7:    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+8:    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
+9:    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
+10:    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+11:    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
+40:        <activity
+50:        <activity
+
+=== 6. UNIT TESTS ===
+app/src/test/java/com/acf/standalone/NexoraProSuiteUnitTest.java
+app/src/test/java/com/acf/standalone/NexoraV9EngineUnitTest.kt
+app/src/test/java/com/acf/standalone/v9/engine/NexoraAnimationEngineTest.kt
+app/src/test/java/com/acf/standalone/v9/engine/NexoraV9TimelineEnginePhase1Test.kt
+app/src/test/java/com/acf/standalone/v9/ui/NexoraEditorEngineUnitTest.kt
+
+=== 7. CURRENT NEXORA APKs IN DOWNLOAD ===
+-rw-rw----. 1 u0_a0 media_rw 96M Dec 24 06:23 /storage/emulated/0/Download/NEXORA_ALL_PRO.apk
+-rw-rw----. 1 u0_a0 media_rw 96M Dec 24 06:15 /storage/emulated/0/Download/NEXORA_ALL_SYNCED.apk
+-rw-rw----. 1 u0_a0 media_rw 96M Dec 23 23:10 /storage/emulated/0/Download/NEXORA_ANIM_V2.apk
+-rw-rw----. 1 u0_a0 media_rw 95M Dec 24 12:04 /storage/emulated/0/Download/NEXORA_CLEAN_SHELL.apk
+-rw-rw----. 1 u0_a0 media_rw 95M Dec 23 22:17 /storage/emulated/0/Download/NEXORA_CLEAN_V11.apk
+-rw-rw----. 1 u0_a0 media_rw 95M Dec 24 13:03 /storage/emulated/0/Download/NEXORA_EDITOR_STEP1.apk
+-rw-rw----. 1 u0_a0 media_rw 95M Dec 24 13:13 /storage/emulated/0/Download/NEXORA_EDITOR_STEP2.apk
+-rw-rw----. 1 u0_a0 media_rw 95M Dec 24 13:24 /storage/emulated/0/Download/NEXORA_EDITOR_STEP3.apk
+-rw-rw----. 1 u0_a0 media_rw 96M Dec 24 13:30 /storage/emulated/0/Download/NEXORA_EDITOR_STEP4.apk
+-rw-rw----. 1 u0_a0 media_rw 96M Dec 24 13:35 /storage/emulated/0/Download/NEXORA_EDITOR_STEP5_FINAL.apk
+-rw-rw----. 1 u0_a0 media_rw 96M Dec 23 23:46 /storage/emulated/0/Download/NEXORA_FX_LIVE.apk
+-rw-rw----. 1 u0_a0 media_rw 96M Dec 23 23:38 /storage/emulated/0/Download/NEXORA_FX_V2.apk
+-rw-rw----. 1 u0_a0 media_rw 95M Dec 24 12:30 /storage/emulated/0/Download/NEXORA_HOME_HUB_V1.apk
+-rw-rw----. 1 u0_a0 media_rw 96M Dec 24 11:48 /storage/emulated/0/Download/NEXORA_PRO_TIMELINE.apk
+-rw-rw----. 1 u0_a0 media_rw 96M Dec 24 11:44 /storage/emulated/0/Download/NEXORA_STABLE_FIX.apk
+-rw-rw----. 1 u0_a0 media_rw 95M Dec 24 12:18 /storage/emulated/0/Download/NEXORA_STEP1_AI.apk
+-rw-rw----. 1 u0_a0 media_rw 96M Dec 23 23:27 /storage/emulated/0/Download/NEXORA_TIMELINE_V3.apk

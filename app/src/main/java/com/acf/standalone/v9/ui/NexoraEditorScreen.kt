@@ -738,7 +738,7 @@ fun NexoraEditorScreen(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
                         modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF1E2433))
-                            .clickable { activeSheet = if (activeSheet == EditorSubSheet.EXPORT_RES) EditorSubSheet.NONE else EditorSubSheet.EXPORT_RES }
+                            .clickable { activeProToolTab = null; activeBatchBTab = null; activeParitySheet = if (activeParitySheet == "ExportSettings") null else "ExportSettings" }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) { Text("$exportRes · ${exportFps}fps ▾", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
 
@@ -1881,7 +1881,7 @@ private fun NexoraBottomToolbar(
                 ToolbarBtn("🔊", "Volume") { onPushUndo(); onActiveSheet(EditorSubSheet.VOLUME) }
                 ToolbarBtn("⚡", "Speed") { onPushUndo(); onActiveSheet(EditorSubSheet.SPEED) }
                 ToolbarBtn("🎨", "Filters") { onPushUndo(); onActiveSheet(EditorSubSheet.FILTERS_ADJUST) }
-                ToolbarBtn("◆", "Curve") { onPushUndo(); onActiveSheet(EditorSubSheet.KEYFRAME_CURVE) }
+                ToolbarBtn("◆", "KF Curve") { onPushUndo(); onActiveSheet(EditorSubSheet.KEYFRAME_CURVE) }
                 ToolbarBtn("💧", "Opacity") { onPushUndo(); onActiveSheet(EditorSubSheet.OPACITY) }
                 ToolbarBtn("🔄", "Rotate") {
                     onPushUndo(); onClips(clips.map { if (it.id == selectedClipId) it.copy(rotationDeg = (it.rotationDeg + 90f) % 360f) else it })
@@ -1895,7 +1895,7 @@ private fun NexoraBottomToolbar(
                 ToolbarBtn("🎭", "Mask") { onActiveProToolTab(if (activeProToolTab == "Mask") null else "Mask") }
                 ToolbarBtn("🟩", "Chroma") { onActiveProToolTab(if (activeProToolTab == "Chroma") null else "Chroma") }
                 ToolbarBtn("✨", "Anim") { onActiveProToolTab(null); onActiveBatchBTab(null); onActiveParitySheet(if (activeParitySheet == "ProAnim") null else "ProAnim") }
-                ToolbarBtn("📈", "Curve") { onActiveProToolTab(if (activeProToolTab == "Speed Curve") null else "Speed Curve") }
+                ToolbarBtn("📈", "Speed Curve") { onActiveProToolTab(if (activeProToolTab == "Speed Curve") null else "Speed Curve") }
                 ToolbarBtn("✂️", "Crop") { onActiveProToolTab(if (activeProToolTab == "Crop") null else "Crop") }
                 ToolbarBtn("⏪", "Reverse") {
                     val cur = clipProExtrasMap[selectedClipId] ?: ClipProExtras()

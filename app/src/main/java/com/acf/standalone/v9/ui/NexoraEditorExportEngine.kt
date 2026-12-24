@@ -44,10 +44,10 @@ object NexoraEditorExportEngine {
         val primaryExtras = clipExtras[primary.id] ?: ClipProExtras()
         val mappedMaskType = when (primaryExtras.mask.shape) {
             NexoraMaskShape.NONE -> 0
-            NexoraMaskShape.CIRCLE -> 1
-            NexoraMaskShape.RECT -> 2
-            NexoraMaskShape.LINEAR -> 3
-            NexoraMaskShape.MIRROR -> 4
+            NexoraMaskShape.LINEAR -> 1
+            NexoraMaskShape.MIRROR -> 2
+            NexoraMaskShape.CIRCLE -> 3
+            NexoraMaskShape.RECT -> 4
             NexoraMaskShape.SPLIT -> 5
         }
         val mappedChromaColor = when (primaryExtras.chromaColor) {

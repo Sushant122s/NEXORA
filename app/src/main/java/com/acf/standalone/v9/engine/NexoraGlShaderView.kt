@@ -641,6 +641,7 @@ class NexoraGlShaderView(context: Context) : GLSurfaceView(context) {
                 uniform float uRgbSplit;
                 uniform float uVignette;
                 uniform float uVhs;
+                uniform float uAlpha;
 
                 vec3 palette(vec2 uv, float shift) {
                     vec2 p = uv + vec2(shift, 0.0);
