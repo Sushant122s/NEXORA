@@ -168,6 +168,11 @@ object NexoraEditorExportEngine {
 
         val customAudio = audioClips.firstOrNull { !it.muted }?.takeIf { !audioTrackMuted }
         val videoOverlay = overlayItems.firstOrNull { !it.isImage }
+        val imageOverlay = overlayItems.firstOrNull { it.isImage }
+        val imagePipBitmap = imageOverlay?.let { ov ->
+            runCatching { loadOverlayBitmap(context, ov.uri, isImage = true) }.getOrNull()
+        }
+        val primaryPip = imageOverlay ?: videoOverlay
 
         val targetHeight = when (exportRes.uppercase()) {
             "720P" -> 720
@@ -202,13 +207,14 @@ object NexoraEditorExportEngine {
                 targetHeight = targetHeight,
                 attachedAudioUri = customAudio?.uri,
                 clips = v9Clips,
+                pipBitmap = imagePipBitmap,
                 overlayVideoUri = videoOverlay?.uri,
-                overlayStartMs = videoOverlay?.startTimelineMs ?: 0L,
-                overlayEndMs = videoOverlay?.endTimelineMs ?: 0L,
-                pipOffsetX = videoOverlay?.xNorm ?: 0f,
-                pipOffsetY = videoOverlay?.yNorm ?: 0f,
-                overlayScale = videoOverlay?.scale ?: 0.42f,
-                overlayOpacity = videoOverlay?.opacity ?: 1f,
+                overlayStartMs = primaryPip?.startTimelineMs ?: 0L,
+                overlayEndMs = primaryPip?.endTimelineMs ?: 0L,
+                pipOffsetX = (primaryPip?.xNorm ?: 0f) * 240f,
+                pipOffsetY = (primaryPip?.yNorm ?: 0f) * 240f,
+                overlayScale = primaryPip?.scale ?: 0.42f,
+                overlayOpacity = primaryPip?.opacity ?: 1f,
                 mainClipMuted = mainTrackMuted || primary.muted,
                 audioMuted = audioTrackMuted,
                 audioPitch = primaryExtras.audioPitch.coerceIn(0.5f, 2f),
@@ -230,7 +236,7 @@ object NexoraEditorExportEngine {
                 proTextStyle = primaryTextStyle,
                 extraTextLayers = mappedTextLayers,
                 canvasBgName = canvasBgName,
-                overlaySpliceName = videoOverlay?.blendMode?.label ?: "Normal",
+                overlaySpliceName = primaryPip?.blendMode?.label ?: "Normal",
                 extraStickers = stickers.map {
                     ExportStickerSpec(
                         glyph = it.glyph,
