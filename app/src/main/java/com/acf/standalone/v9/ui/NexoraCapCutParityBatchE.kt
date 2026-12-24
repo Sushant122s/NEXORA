@@ -295,7 +295,7 @@ fun NexoraCapCutAnimSheet(
         if (tab == 2) {
             val catalog60 = remember { NexoraAnimationEngine.presetsFor(NexoraAnimCategory.COMBO) + NexoraAnimationEngine.presetsFor(NexoraAnimCategory.MOTION) + NexoraAnimationEngine.presetsFor(NexoraAnimCategory.ADVANCED) }
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                catalog60.take(12).forEach { pr ->
+                catalog60.forEach { pr ->
                     val mapped = when {
                         pr.id.contains("spin") || pr.id.contains("rot") -> ComboAnimPreset.SPIN_LOOP
                         pr.id.contains("pulse") || pr.id.contains("zoom") || pr.id.contains("beat") -> ComboAnimPreset.ZOOM_PULSE

@@ -7,7 +7,7 @@ class NexoraAnimationEngineTest {
 
     @Test
     fun all50PresetsExistAndEvaluateSafely() {
-        assertEquals("Expected 60 presets", 60, NexoraAnimationEngine.presets.size)
+        assertEquals("Expected 75 presets", 75, NexoraAnimationEngine.presets.size)
         NexoraAnimationEngine.presets.forEach { preset ->
             val inst = NexoraAnimInstance(presetId = preset.id, category = preset.category, durationMs = 600L)
             val start = NexoraAnimationEngine.evaluateSingle(inst, 0L, 0L, 3000L)

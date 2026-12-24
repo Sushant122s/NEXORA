@@ -97,7 +97,7 @@ data class NexoraAnimFrame(
 
 object NexoraAnimationEngine {
 
-    // === 60 WORKING LIVE-PREVIEW ANIMATION PRESETS ===
+    // === 75 WORKING LIVE-PREVIEW ANIMATION PRESETS ===
     val presets: List<NexoraAnimPreset> = listOf(
         // 1. IN (12)
         NexoraAnimPreset("in_fade", "Fade In", NexoraAnimCategory.IN, 550L),
@@ -112,6 +112,9 @@ object NexoraAnimationEngine {
         NexoraAnimPreset("in_rotate", "Rotate In", NexoraAnimCategory.IN, 600L),
         NexoraAnimPreset("in_blur", "Blur In", NexoraAnimCategory.IN, 650L),
         NexoraAnimPreset("in_whip", "Whip In", NexoraAnimCategory.IN, 520L),
+        NexoraAnimPreset("in_tilt_up", "Tilt Up In", NexoraAnimCategory.IN, 620L),
+        NexoraAnimPreset("in_elastic_pop", "Elastic Pop", NexoraAnimCategory.IN, 680L),
+        NexoraAnimPreset("in_glitch_snap", "Glitch Snap In", NexoraAnimCategory.IN, 580L),
 
         // 2. OUT (12)
         NexoraAnimPreset("out_fade", "Fade Out", NexoraAnimCategory.OUT, 550L),
@@ -126,6 +129,9 @@ object NexoraAnimationEngine {
         NexoraAnimPreset("out_rotate", "Rotate Out", NexoraAnimCategory.OUT, 600L),
         NexoraAnimPreset("out_blur", "Blur Out", NexoraAnimCategory.OUT, 650L),
         NexoraAnimPreset("out_whip", "Whip Out", NexoraAnimCategory.OUT, 520L),
+        NexoraAnimPreset("out_tilt_down", "Tilt Down Out", NexoraAnimCategory.OUT, 620L),
+        NexoraAnimPreset("out_elastic_shrink", "Elastic Shrink", NexoraAnimCategory.OUT, 680L),
+        NexoraAnimPreset("out_glitch_snap", "Glitch Snap Out", NexoraAnimCategory.OUT, 580L),
 
         // 3. COMBO (12)
         NexoraAnimPreset("cb_spin", "Spin Loop", NexoraAnimCategory.COMBO, 1200L),
@@ -140,6 +146,9 @@ object NexoraAnimationEngine {
         NexoraAnimPreset("cb_flip", "Flip 3D", NexoraAnimCategory.COMBO, 1100L),
         NexoraAnimPreset("cb_orbit", "Orbit", NexoraAnimCategory.COMBO, 1500L),
         NexoraAnimPreset("cb_glitch", "Glitch Loop", NexoraAnimCategory.COMBO, 900L),
+        NexoraAnimPreset("cb_float", "Float Wave", NexoraAnimCategory.COMBO, 1400L),
+        NexoraAnimPreset("cb_shake_zoom", "Shake Zoom", NexoraAnimCategory.COMBO, 950L),
+        NexoraAnimPreset("cb_disco_pulse", "Disco Pulse", NexoraAnimCategory.COMBO, 850L),
 
         // 4. MOTION (12)
         NexoraAnimPreset("mo_slow_zoom_in", "Slow Zoom In", NexoraAnimCategory.MOTION, 2000L),
@@ -154,6 +163,9 @@ object NexoraAnimationEngine {
         NexoraAnimPreset("mo_cinematic", "Cinematic Camera", NexoraAnimCategory.MOTION, 2600L),
         NexoraAnimPreset("mo_drift_diag", "Drift Diagonal", NexoraAnimCategory.MOTION, 2000L),
         NexoraAnimPreset("mo_dolly_pull", "Dolly Pull", NexoraAnimCategory.MOTION, 1900L),
+        NexoraAnimPreset("mo_crane_up", "Crane Rise", NexoraAnimCategory.MOTION, 2100L),
+        NexoraAnimPreset("mo_roll_pan", "Roll Pan", NexoraAnimCategory.MOTION, 2000L),
+        NexoraAnimPreset("mo_zoom_spin", "Zoom Spin", NexoraAnimCategory.MOTION, 2200L),
 
         // 5. ADVANCED (12)
         NexoraAnimPreset("ad_motion_blur", "Motion Blur", NexoraAnimCategory.ADVANCED, 700L),
@@ -167,7 +179,10 @@ object NexoraAnimationEngine {
         NexoraAnimPreset("ad_whip", "Whip Motion", NexoraAnimCategory.ADVANCED, 600L),
         NexoraAnimPreset("ad_velocity", "Velocity", NexoraAnimCategory.ADVANCED, 1200L),
         NexoraAnimPreset("ad_strobe", "Strobe Pulse", NexoraAnimCategory.ADVANCED, 750L),
-        NexoraAnimPreset("ad_warp_shake", "Warp Shake", NexoraAnimCategory.ADVANCED, 850L)
+        NexoraAnimPreset("ad_warp_shake", "Warp Shake", NexoraAnimCategory.ADVANCED, 850L),
+        NexoraAnimPreset("ad_prism_split", "Prism Split", NexoraAnimCategory.ADVANCED, 900L),
+        NexoraAnimPreset("ad_cinema_push", "Cinema Push", NexoraAnimCategory.ADVANCED, 1600L),
+        NexoraAnimPreset("ad_vhs_jitter", "VHS Jitter", NexoraAnimCategory.ADVANCED, 820L)
     )
 
     var clipboard: NexoraAnimInstance? = null
@@ -436,6 +451,27 @@ object NexoraAnimationEngine {
             "mo_dolly_pull" -> NexoraAnimFrame(scaleX = 1.32f - 0.28f * e, scaleY = 1.32f - 0.28f * e, rotXDeg = -8f * sin(rawT * PI.toFloat()), cameraDistance = 8f)
             "ad_strobe" -> NexoraAnimFrame(alpha = if (sin(rawT * 36f) > 0f) 1f else (1f - 0.75f * k).coerceIn(0.15f, 1f), scaleX = 1f + 0.06f * k * abs(sin(rawT * 18f)), scaleY = 1f + 0.06f * k * abs(sin(rawT * 18f)))
             "ad_warp_shake" -> NexoraAnimFrame(rotZDeg = 10f * k * sin(rawT * 28f), scaleX = 1f + 0.15f * k * abs(sin(rawT * 14f)), scaleY = 1f - 0.10f * k * abs(sin(rawT * 14f)), glitch = 0.5f * k)
+            "in_tilt_up" -> NexoraAnimFrame(rotXDeg = 35f * inv * k, tyPx = 140f * inv * k, alpha = 0.25f + 0.75f * e, cameraDistance = 8f)
+            "in_elastic_pop" -> {
+                val sc = 0.2f + 0.8f * ease(rawT, NexoraAnimEasing.EASE_OUT_ELASTIC)
+                NexoraAnimFrame(scaleX = sc, scaleY = sc, alpha = (rawT * 2.5f).coerceIn(0.25f, 1f))
+            }
+            "in_glitch_snap" -> NexoraAnimFrame(txPx = 28f * inv * k * sin(rawT * 52f), rgbSplit = (0.75f * inv * k).coerceIn(0f, 1f), glitch = (0.85f * inv * k).coerceIn(0f, 1f), alpha = 0.35f + 0.65f * e)
+            "out_tilt_down" -> NexoraAnimFrame(rotXDeg = -35f * e * k, tyPx = 140f * e * k, alpha = 1f - 0.85f * e, cameraDistance = 8f)
+            "out_elastic_shrink" -> {
+                val sc = 1f - 0.78f * ease(rawT, NexoraAnimEasing.EASE_IN_ELASTIC)
+                NexoraAnimFrame(scaleX = sc.coerceAtLeast(0.12f), scaleY = sc.coerceAtLeast(0.12f), alpha = 1f - 0.8f * e)
+            }
+            "out_glitch_snap" -> NexoraAnimFrame(txPx = -28f * e * k * sin(rawT * 52f), rgbSplit = (0.75f * e * k).coerceIn(0f, 1f), glitch = (0.85f * e * k).coerceIn(0f, 1f), alpha = 1f - 0.8f * e)
+            "cb_float" -> NexoraAnimFrame(tyPx = 20f * k * sin(rawT * 2f * PI.toFloat()), rotZDeg = 3f * k * cos(rawT * 2f * PI.toFloat()), scaleX = 1.04f, scaleY = 1.04f)
+            "cb_shake_zoom" -> NexoraAnimFrame(txPx = 14f * k * sin(rawT * 36f), tyPx = 10f * k * cos(rawT * 29f), scaleX = 1.08f + 0.12f * k * abs(sin(rawT * 2f * PI.toFloat())), scaleY = 1.08f + 0.12f * k * abs(sin(rawT * 2f * PI.toFloat())))
+            "cb_disco_pulse" -> NexoraAnimFrame(scaleX = 1f + 0.16f * k * abs(sin(rawT * 4f * PI.toFloat())), scaleY = 1f + 0.16f * k * abs(sin(rawT * 4f * PI.toFloat())), rgbSplit = (0.45f * k * abs(sin(rawT * 4f * PI.toFloat()))).coerceIn(0f, 1f))
+            "mo_crane_up" -> NexoraAnimFrame(tyPx = 85f * k * (0.5f - e), scaleX = 1.12f + 0.08f * e, scaleY = 1.12f + 0.08f * e, rotXDeg = -6f * e, cameraDistance = 10f)
+            "mo_roll_pan" -> NexoraAnimFrame(txPx = 70f * k * (e - 0.5f), rotZDeg = 6f * k * sin(rawT * 2f * PI.toFloat()), scaleX = 1.2f, scaleY = 1.2f)
+            "mo_zoom_spin" -> NexoraAnimFrame(scaleX = 1f + 0.28f * k * e, scaleY = 1f + 0.28f * k * e, rotZDeg = 18f * k * sin(rawT * PI.toFloat()))
+            "ad_prism_split" -> NexoraAnimFrame(rgbSplit = (0.9f * k * sin(rawT * PI.toFloat())).coerceIn(0f, 1f), rotZDeg = 4f * k * sin(rawT * 2f * PI.toFloat()), scaleX = 1.05f, scaleY = 1.05f)
+            "ad_cinema_push" -> NexoraAnimFrame(scaleX = 1f + 0.3f * k * e, scaleY = 1f + 0.3f * k * e, tyPx = -24f * k * e, blur = (0.18f * k * sin(rawT * PI.toFloat())).coerceIn(0f, 1f))
+            "ad_vhs_jitter" -> NexoraAnimFrame(txPx = 12f * k * sin(rawT * 60f), tyPx = 8f * k * cos(rawT * 44f), rgbSplit = 0.5f * k, glitch = 0.65f * k)
             else -> NexoraAnimFrame()
         }
 
