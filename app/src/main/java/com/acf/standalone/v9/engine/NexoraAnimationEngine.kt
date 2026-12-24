@@ -97,45 +97,51 @@ data class NexoraAnimFrame(
 
 object NexoraAnimationEngine {
 
-    // === 50 WORKING ANIMATION PRESETS ===
+    // === 60 WORKING LIVE-PREVIEW ANIMATION PRESETS ===
     val presets: List<NexoraAnimPreset> = listOf(
-        // 1. IN ANIMATIONS (10)
+        // 1. IN (12)
         NexoraAnimPreset("in_fade", "Fade In", NexoraAnimCategory.IN, 550L),
         NexoraAnimPreset("in_slide_left", "Slide In Left", NexoraAnimCategory.IN, 500L),
         NexoraAnimPreset("in_slide_right", "Slide In Right", NexoraAnimCategory.IN, 500L),
         NexoraAnimPreset("in_slide_up", "Slide In Up", NexoraAnimCategory.IN, 500L),
         NexoraAnimPreset("in_slide_down", "Slide In Down", NexoraAnimCategory.IN, 500L),
         NexoraAnimPreset("in_zoom", "Zoom In", NexoraAnimCategory.IN, 550L),
-        NexoraAnimPreset("in_zoom_2", "Zoom In 2", NexoraAnimCategory.IN, 600L),
+        NexoraAnimPreset("in_zoom_2", "Zoom Out In", NexoraAnimCategory.IN, 600L),
         NexoraAnimPreset("in_pop_up", "Pop Up", NexoraAnimCategory.IN, 450L),
         NexoraAnimPreset("in_bounce", "Bounce In", NexoraAnimCategory.IN, 700L),
         NexoraAnimPreset("in_rotate", "Rotate In", NexoraAnimCategory.IN, 600L),
+        NexoraAnimPreset("in_blur", "Blur In", NexoraAnimCategory.IN, 650L),
+        NexoraAnimPreset("in_whip", "Whip In", NexoraAnimCategory.IN, 520L),
 
-        // 2. OUT ANIMATIONS (10)
+        // 2. OUT (12)
         NexoraAnimPreset("out_fade", "Fade Out", NexoraAnimCategory.OUT, 550L),
         NexoraAnimPreset("out_slide_left", "Slide Out Left", NexoraAnimCategory.OUT, 500L),
         NexoraAnimPreset("out_slide_right", "Slide Out Right", NexoraAnimCategory.OUT, 500L),
         NexoraAnimPreset("out_slide_up", "Slide Out Up", NexoraAnimCategory.OUT, 500L),
         NexoraAnimPreset("out_slide_down", "Slide Out Down", NexoraAnimCategory.OUT, 500L),
         NexoraAnimPreset("out_zoom", "Zoom Out", NexoraAnimCategory.OUT, 550L),
-        NexoraAnimPreset("out_zoom_2", "Zoom Out 2", NexoraAnimCategory.OUT, 600L),
+        NexoraAnimPreset("out_zoom_2", "Zoom In Out", NexoraAnimCategory.OUT, 600L),
         NexoraAnimPreset("out_pop_out", "Pop Out", NexoraAnimCategory.OUT, 450L),
         NexoraAnimPreset("out_bounce", "Bounce Out", NexoraAnimCategory.OUT, 700L),
         NexoraAnimPreset("out_rotate", "Rotate Out", NexoraAnimCategory.OUT, 600L),
+        NexoraAnimPreset("out_blur", "Blur Out", NexoraAnimCategory.OUT, 650L),
+        NexoraAnimPreset("out_whip", "Whip Out", NexoraAnimCategory.OUT, 520L),
 
-        // 3. COMBO ANIMATIONS (10)
+        // 3. COMBO (12)
+        NexoraAnimPreset("cb_spin", "Spin Loop", NexoraAnimCategory.COMBO, 1200L),
+        NexoraAnimPreset("cb_pulse", "Zoom Pulse", NexoraAnimCategory.COMBO, 950L),
         NexoraAnimPreset("cb_swing", "Swing", NexoraAnimCategory.COMBO, 1200L),
-        NexoraAnimPreset("cb_wobble", "Wobble", NexoraAnimCategory.COMBO, 1000L),
-        NexoraAnimPreset("cb_shake", "Shake", NexoraAnimCategory.COMBO, 900L),
         NexoraAnimPreset("cb_pendulum", "Pendulum", NexoraAnimCategory.COMBO, 1400L),
+        NexoraAnimPreset("cb_bounce", "Bounce Loop", NexoraAnimCategory.COMBO, 1000L),
+        NexoraAnimPreset("cb_wobble", "Wobble", NexoraAnimCategory.COMBO, 1000L),
         NexoraAnimPreset("cb_heartbeat", "Heartbeat", NexoraAnimCategory.COMBO, 1000L),
-        NexoraAnimPreset("cb_pulse", "Pulse", NexoraAnimCategory.COMBO, 950L),
         NexoraAnimPreset("cb_rubber_band", "Rubber Band", NexoraAnimCategory.COMBO, 950L),
         NexoraAnimPreset("cb_jello", "Jello", NexoraAnimCategory.COMBO, 1000L),
-        NexoraAnimPreset("cb_flip", "Flip", NexoraAnimCategory.COMBO, 1100L),
-        NexoraAnimPreset("cb_spin", "Spin", NexoraAnimCategory.COMBO, 1200L),
+        NexoraAnimPreset("cb_flip", "Flip 3D", NexoraAnimCategory.COMBO, 1100L),
+        NexoraAnimPreset("cb_orbit", "Orbit", NexoraAnimCategory.COMBO, 1500L),
+        NexoraAnimPreset("cb_glitch", "Glitch Loop", NexoraAnimCategory.COMBO, 900L),
 
-        // 4. MOTION ANIMATIONS (10)
+        // 4. MOTION (12)
         NexoraAnimPreset("mo_slow_zoom_in", "Slow Zoom In", NexoraAnimCategory.MOTION, 2000L),
         NexoraAnimPreset("mo_slow_zoom_out", "Slow Zoom Out", NexoraAnimCategory.MOTION, 2000L),
         NexoraAnimPreset("mo_ken_burns", "Ken Burns", NexoraAnimCategory.MOTION, 2500L),
@@ -145,9 +151,11 @@ object NexoraAnimationEngine {
         NexoraAnimPreset("mo_pan_down", "Camera Pan Down", NexoraAnimCategory.MOTION, 1800L),
         NexoraAnimPreset("mo_3d_zoom", "3D Zoom", NexoraAnimCategory.MOTION, 2000L),
         NexoraAnimPreset("mo_parallax", "Parallax Motion", NexoraAnimCategory.MOTION, 2200L),
-        NexoraAnimPreset("mo_cinematic", "Cinematic Camera Movement", NexoraAnimCategory.MOTION, 2600L),
+        NexoraAnimPreset("mo_cinematic", "Cinematic Camera", NexoraAnimCategory.MOTION, 2600L),
+        NexoraAnimPreset("mo_drift_diag", "Drift Diagonal", NexoraAnimCategory.MOTION, 2000L),
+        NexoraAnimPreset("mo_dolly_pull", "Dolly Pull", NexoraAnimCategory.MOTION, 1900L),
 
-        // 5. ADVANCED PROFESSIONAL ANIMATIONS (10)
+        // 5. ADVANCED (12)
         NexoraAnimPreset("ad_motion_blur", "Motion Blur", NexoraAnimCategory.ADVANCED, 700L),
         NexoraAnimPreset("ad_glitch", "Glitch Motion", NexoraAnimCategory.ADVANCED, 800L),
         NexoraAnimPreset("ad_rgb_split", "RGB Split", NexoraAnimCategory.ADVANCED, 850L),
@@ -157,7 +165,9 @@ object NexoraAnimationEngine {
         NexoraAnimPreset("ad_3d_flip_y", "3D Flip Y", NexoraAnimCategory.ADVANCED, 900L),
         NexoraAnimPreset("ad_perspective_zoom", "Perspective Zoom", NexoraAnimCategory.ADVANCED, 1100L),
         NexoraAnimPreset("ad_whip", "Whip Motion", NexoraAnimCategory.ADVANCED, 600L),
-        NexoraAnimPreset("ad_velocity", "Velocity Animation", NexoraAnimCategory.ADVANCED, 1200L)
+        NexoraAnimPreset("ad_velocity", "Velocity", NexoraAnimCategory.ADVANCED, 1200L),
+        NexoraAnimPreset("ad_strobe", "Strobe Pulse", NexoraAnimCategory.ADVANCED, 750L),
+        NexoraAnimPreset("ad_warp_shake", "Warp Shake", NexoraAnimCategory.ADVANCED, 850L)
     )
 
     var clipboard: NexoraAnimInstance? = null
@@ -415,6 +425,17 @@ object NexoraAnimationEngine {
                 val v = sin(rawT * PI.toFloat()).pow(2)
                 NexoraAnimFrame(scaleX = 1f + 0.28f * k * v, scaleY = 1f + 0.28f * k * v, blur = 0.35f * k * v)
             }
+            "in_blur" -> NexoraAnimFrame(blur = (0.85f * inv * k).coerceIn(0f, 1f), alpha = 0.35f + 0.65f * e)
+            "in_whip" -> NexoraAnimFrame(txPx = 320f * inv * dirX * k, blur = (0.75f * inv * k).coerceIn(0f, 1f), scaleX = 1.12f - 0.12f * e)
+            "out_blur" -> NexoraAnimFrame(blur = (0.85f * e * k).coerceIn(0f, 1f), alpha = 1f - 0.75f * e)
+            "out_whip" -> NexoraAnimFrame(txPx = -320f * e * dirX * k, blur = (0.75f * e * k).coerceIn(0f, 1f), scaleX = 1f + 0.12f * e)
+            "cb_bounce" -> NexoraAnimFrame(scaleX = 0.92f + 0.16f * abs(sin(rawT * 2f * PI.toFloat())), scaleY = 0.92f + 0.16f * abs(sin(rawT * 2f * PI.toFloat())))
+            "cb_orbit" -> NexoraAnimFrame(txPx = 24f * k * cos(rawT * 2f * PI.toFloat()), tyPx = 24f * k * sin(rawT * 2f * PI.toFloat()), rotZDeg = 18f * k * sin(rawT * 2f * PI.toFloat()))
+            "cb_glitch" -> NexoraAnimFrame(txPx = 18f * k * sin(rawT * 42f), rgbSplit = 0.65f * k * abs(sin(rawT * 12f)), glitch = 0.75f * k)
+            "mo_drift_diag" -> NexoraAnimFrame(txPx = 55f * k * (e - 0.5f), tyPx = -45f * k * (e - 0.5f), scaleX = 1.14f, scaleY = 1.14f)
+            "mo_dolly_pull" -> NexoraAnimFrame(scaleX = 1.32f - 0.28f * e, scaleY = 1.32f - 0.28f * e, rotXDeg = -8f * sin(rawT * PI.toFloat()), cameraDistance = 8f)
+            "ad_strobe" -> NexoraAnimFrame(alpha = if (sin(rawT * 36f) > 0f) 1f else (1f - 0.75f * k).coerceIn(0.15f, 1f), scaleX = 1f + 0.06f * k * abs(sin(rawT * 18f)), scaleY = 1f + 0.06f * k * abs(sin(rawT * 18f)))
+            "ad_warp_shake" -> NexoraAnimFrame(rotZDeg = 10f * k * sin(rawT * 28f), scaleX = 1f + 0.15f * k * abs(sin(rawT * 14f)), scaleY = 1f - 0.10f * k * abs(sin(rawT * 14f)), glitch = 0.5f * k)
             else -> NexoraAnimFrame()
         }
 
