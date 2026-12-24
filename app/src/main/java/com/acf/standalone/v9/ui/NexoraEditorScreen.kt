@@ -51,7 +51,10 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import com.acf.standalone.v9.engine.NexoraAudioEqState
 import com.acf.standalone.v9.engine.NexoraBugDetector
+import com.acf.standalone.v9.engine.NexoraV9EqPresets
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -328,11 +331,23 @@ fun NexoraEditorScreen(
         }
     }
 
-    LaunchedEffect(activeClip?.volume, activeClip?.muted, activeClip?.speed, mainTrackMuted, audioTrackSolo) {
+    val hideVideoTrack = trackMetas.find { it.id == "video_main" }?.hidden == true
+    val hideAudioTrack = trackMetas.find { it.id == "audio_main" }?.hidden == true
+    val hideTextTrack = trackMetas.find { it.id == "text_main" }?.hidden == true
+    val hideFxTrack = trackMetas.find { it.id == "fx_main" }?.hidden == true
+    val hideOverlayTrack = trackMetas.find { it.id == "overlay_main" }?.hidden == true
+    val activeExtras = activeClip?.let { clipProExtrasMap[it.id] } ?: ClipProExtras()
+
+    LaunchedEffect(activeClip?.volume, activeClip?.muted, activeClip?.speed, mainTrackMuted, audioTrackSolo, hideVideoTrack, activeExtras.audioPitch) {
         val c = activeClip ?: return@LaunchedEffect
-        exoPlayer.volume = if (mainTrackMuted || c.muted || audioTrackSolo || c.isFreezeFrame) 0f else c.volume.coerceIn(0f, 1f)
-        exoPlayer.setPlaybackSpeed(c.speed.coerceIn(0.25f, 4f))
+        exoPlayer.volume = if (mainTrackMuted || c.muted || audioTrackSolo || hideVideoTrack || c.isFreezeFrame) 0f else c.volume.coerceIn(0f, 1f)
+        exoPlayer.playbackParameters = PlaybackParameters(
+            c.speed.coerceIn(0.25f, 4f),
+            activeExtras.audioPitch.coerceIn(0.5f, 2f)
+        )
     }
+
+    NexoraLiveAudioEqEffect(exoPlayer, audioPlayer, activeExtras, activeClip?.id)
 
     LaunchedEffect(activeAudioClip?.id, activeAudioClip?.uri, activeAudioClip?.speed, activeAudioClip?.loop) {
         val a = activeAudioClip
@@ -394,7 +409,7 @@ fun NexoraEditorScreen(
             val c = activeClip
             val a = audioClips.firstOrNull { playheadMs in it.startTimelineMs..it.endTimelineMs }
 
-            if (a != null && !audioTrackMuted && !a.muted) {
+            if (a != null && !audioTrackMuted && !hideAudioTrack && !a.muted) {
                 val localA = (playheadMs - a.startTimelineMs).coerceAtLeast(0L)
                 audioPlayer.volume = NexoraAudioTrackEngine.computeEnvelopeVolume(a, localA)
                 if (!audioPlayer.isPlaying) {
@@ -738,776 +753,306 @@ fun NexoraEditorScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // === 1. TOP BAR ===
+        // === 1. TOP BAR (Extracted for 64KB limit) ===
         if (!isFullscreen) {
-            Row(
-                modifier = Modifier.fillMaxWidth().height(50.dp).background(Color(0xFF0E111A)).padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(modifier = Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF1E2433)).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
-                        Text("✕", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Text(initialLabel, color = Color(0xFFCBD5E1), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 115.dp))
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF1E2433))
-                            .clickable { activeProToolTab = null; activeBatchBTab = null; activeParitySheet = if (activeParitySheet == "ExportSettings") null else "ExportSettings" }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    ) { Text("$exportRes · ${exportFps}fps ▾", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
-
-                    Box(
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Brush.linearGradient(listOf(purple, cyan)))
-                            .clickable {
-                                if (isPlaying) startOrPausePlayback()
-                                showExportDialog = true
-                                exportPercent = 0
-                                exportStatus = "Starting export..."
-                                exportResult = null
-                                exportJob?.cancel()
-                                exportJob = scope.launch {
-                                    val res = NexoraEditorExportEngine.exportProject(
-                                        context = context,
-                                        clips = clips,
-                                        audioClips = audioClips,
-                                        textItems = textItems,
-                                        effectItems = effectItems,
-                                        overlayItems = overlayItems,
-                                        mainTrackMuted = mainTrackMuted,
-                                        audioTrackMuted = audioTrackMuted,
-                                        aspect = aspect,
-                                        canvasBg = canvasBg,
-                                        exportRes = exportRes,
-                                        exportFps = exportFps,
-                                        clipExtras = clipProExtrasMap.toMap(),
-                                        onProgress = { pct, msg ->
-                                            exportPercent = pct
-                                            exportStatus = msg
-                                        }
-                                    )
-                                    exportResult = res
-                                    if (!res.success) {
-                                        NexoraBugDetector.report(
-                                            context = context,
-                                            category = "EXPORT",
-                                            action = "exportProject",
-                                            reason = res.message,
-                                            extraState = "clips=${clips.size}, res=$exportRes, fps=$exportFps, audio=${audioClips.size}, fx=${effectItems.size}"
-                                        )
-                                    }
-                                }
+            NexoraEditorTopBar(
+                initialLabel = initialLabel,
+                exportRes = exportRes,
+                exportFps = exportFps,
+                purple = purple,
+                cyan = cyan,
+                onClose = onClose,
+                onToggleExportSettings = {
+                    activeProToolTab = null
+                    activeBatchBTab = null
+                    activeParitySheet = if (activeParitySheet == "ExportSettings") null else "ExportSettings"
+                },
+                onExportClick = {
+                    if (isPlaying) startOrPausePlayback()
+                    showExportDialog = true
+                    exportPercent = 0
+                    exportStatus = "Starting export..."
+                    exportResult = null
+                    exportJob?.cancel()
+                    exportJob = scope.launch {
+                        val res = NexoraEditorExportEngine.exportProject(
+                            context = context,
+                            clips = clips,
+                            audioClips = audioClips,
+                            textItems = textItems,
+                            effectItems = effectItems,
+                            overlayItems = overlayItems,
+                            mainTrackMuted = mainTrackMuted,
+                            audioTrackMuted = audioTrackMuted,
+                            aspect = aspect,
+                            canvasBg = canvasBg,
+                            exportRes = exportRes,
+                            exportFps = exportFps,
+                            bitrateMbps = exportBitrateMbps,
+                            opticalFlow = opticalFlowOn,
+                            clipExtras = clipProExtrasMap.toMap(),
+                            stickers = stickerItems,
+                            drawStrokes = drawStrokes,
+                            clipCombos = clipComboAnimMap.toMap(),
+                            onProgress = { pct, msg ->
+                                exportPercent = pct
+                                exportStatus = msg
                             }
-                            .padding(horizontal = 14.dp, vertical = 6.dp)
-                    ) { Text("Export", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
-                }
-            }
-        }
-
-        // === 2. LIVE PREVIEW CANVAS + BACKGROUND + KEYFRAME PINCH/DRAG + COLOR GRADING ===
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(if (isFullscreen) 1f else 0.85f)
-                .background(Color.Black)
-                .clickable { if (!isFullscreen) clearAllSelection() },
-            contentAlignment = Alignment.Center
-        ) {
-            val previewMod = if (aspect.ratio != null) Modifier.fillMaxHeight(0.94f).aspectRatio(aspect.ratio!!)
-            else Modifier.fillMaxSize(0.94f)
-
-            val sampleThumb = activeClip?.let { thumbCache[it.uri.toString()]?.firstOrNull() }
-
-            Box(
-                modifier = previewMod
-                    .clip(RoundedCornerShape(4.dp))
-                    .border(if (selectedClipId != null) 1.5.dp else 0.dp, if (selectedClipId != null) cyan else Color.Transparent, RoundedCornerShape(4.dp))
-                    .pointerInput(selectedClipId, activeLocalClipMs) {
-                        if (selectedClipId != null) {
-                            detectTransformGestures { _, pan, zoom, rotation ->
-                                val id = selectedClipId ?: return@detectTransformGestures
-                                clips = clips.map { c ->
-                                    if (c.id != id) c
-                                    else {
-                                        val cur = NexoraKeyframeEngine.evaluate(c, activeLocalClipMs)
-                                        val ns = (cur.scale * zoom).coerceIn(0.3f, 3.0f)
-                                        val nx = (cur.offsetX + pan.x).coerceIn(-450f, 450f)
-                                        val ny = (cur.offsetY + pan.y).coerceIn(-450f, 450f)
-                                        val nr = (cur.rotationDeg + rotation) % 360f
-                                        if (c.keyframes.isNotEmpty()) {
-                                            val updatedKfs = NexoraKeyframeEngine.upsertKeyframe(
-                                                c, activeLocalClipMs, ns, nx, ny, nr, cur.opacity
-                                            )
-                                            c.copy(scale = ns, offsetX = nx, offsetY = ny, rotationDeg = nr, keyframes = updatedKfs)
-                                        } else {
-                                            c.copy(scale = ns, offsetX = nx, offsetY = ny, rotationDeg = nr)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-            ) {
-                // Canvas Background (Black / Solid / Gradient / Blur)
-                NexoraCanvasBackgroundLayer(bg = canvasBg, sampleThumb = sampleThumb)
-
-                // Keyframe-Interpolated + Live In/Out/Combo Animated Video Surface
-                val liveAnim = activeClip?.let { ac ->
-                    val ex = clipProExtrasMap[ac.id] ?: ClipProExtras()
-                    val (comboPr, comboDur) = clipComboAnimMap[ac.id] ?: (ComboAnimPreset.NONE to ac.timelineDurationMs)
-                    evaluateClipAnimCombined(ex.anim, comboPr, comboDur, activeLocalClipMs, ac.timelineDurationMs)
-                } ?: LiveAnimDelta()
-                Box(
-                    modifier = Modifier.fillMaxSize().graphicsLayer {
-                        scaleX = evaluatedTransform.scale * liveAnim.scaleMul * (if (activeClip?.flipH == true) -1f else 1f)
-                        scaleY = evaluatedTransform.scale * liveAnim.scaleMul
-                        translationX = evaluatedTransform.offsetX + liveAnim.offsetXPx
-                        translationY = evaluatedTransform.offsetY
-                        rotationZ = evaluatedTransform.rotationDeg + liveAnim.rotationDeg
-                        alpha = if (activeClip?.disabled == true) 0.15f else (evaluatedTransform.opacity * liveAnim.alphaMul).coerceIn(0.05f, 1f)
-                    }
-                ) {
-                    AndroidView(
-                        factory = { ctx -> TextureView(ctx).also { tv -> exoPlayer.setVideoTextureView(tv) } },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    // Live Filters + Color Adjust + Auto Enhance
-                    NexoraColorAndFilterOverlay(clip = activeClip)
-                    activeClip?.let { ac ->
-                        clipProExtrasMap[ac.id]?.mask?.let { mk ->
-                            NexoraMaskPreviewOverlay(mask = mk)
-                        }
-                    }
-                    activeClip?.let { ac ->
-                        NexoraCanvasSnapCrosshairs(
-                            offsetX = ac.offsetX,
-                            offsetY = ac.offsetY,
-                            isSelected = selectedClipId == ac.id
                         )
+                        exportResult = res
+                        if (!res.success) {
+                            NexoraBugDetector.report(
+                                context = context,
+                                category = "EXPORT",
+                                action = "exportProject",
+                                reason = res.message,
+                                extraState = "clips=${clips.size}, res=$exportRes, fps=$exportFps, audio=${audioClips.size}, fx=${effectItems.size}"
+                            )
+                        }
                     }
                 }
-
-                // Live Overlays + Effects + Transitions + Animated Text
-                NexoraPreviewLayersOverlay(
-                    playheadMs = playheadMs,
-                    clips = clips,
-                    overlays = overlayItems,
-                    overlayBitmaps = overlayBitmapCache,
-                    selectedOverlayId = selectedOverlayId,
-                    effects = effectItems,
-                    texts = textItems,
-                    selectedTextId = selectedTextId,
-                    onSelectOverlay = { id -> clearAllSelection(); selectedOverlayId = id },
-                    onDragOverlay = { id, dx, dy ->
-                        overlayItems = overlayItems.map {
-                            if (it.id == id) it.copy(xNorm = (it.xNorm + dx).coerceIn(-0.45f, 0.45f), yNorm = (it.yNorm + dy).coerceIn(-0.45f, 0.45f)) else it
-                        }
-                    },
-                    onSelectText = { id -> clearAllSelection(); selectedTextId = id },
-                    onDragText = { id, dx, dy ->
-                        textItems = textItems.map {
-                            if (it.id == id) it.copy(xNorm = (it.xNorm + dx).coerceIn(-0.45f, 0.45f), yNorm = (it.yNorm + dy).coerceIn(-0.45f, 0.45f)) else it
-                        }
-                    }
-                )
-
-                NexoraStickerAndDrawPreviewOverlay(
-                    playheadMs = playheadMs,
-                    stickers = stickerItems,
-                    strokes = drawStrokes,
-                    drawModeEnabled = activeBatchBTab == "Draw",
-                    activeBrushColor = drawBrushColor,
-                    activeBrushWidth = drawBrushWidth,
-                    onDragSticker = { id, dx, dy ->
-                        stickerItems = stickerItems.map {
-                            if (it.id == id) it.copy(xNorm = (it.xNorm + dx).coerceIn(-0.45f, 0.45f), yNorm = (it.yNorm + dy).coerceIn(-0.45f, 0.45f)) else it
-                        }
-                    },
-                    onAddStroke = { st -> drawStrokes = drawStrokes + st }
-                )
-            }
-
-            if (isFullscreen) {
-                Box(
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).clip(RoundedCornerShape(10.dp))
-                        .background(Color.Black.copy(alpha = 0.65f)).clickable { isFullscreen = false }.padding(horizontal = 12.dp, vertical = 8.dp)
-                ) { Text("Exit Fullscreen", color = Color.White, fontSize = 12.sp) }
-            }
+            )
         }
+
+        // === 2. LIVE PREVIEW CANVAS (Extracted for 64KB limit) ===
+        NexoraPreviewSection(
+            isFullscreen = isFullscreen,
+            aspect = aspect,
+            cyan = cyan,
+            selectedClipId = selectedClipId,
+            activeLocalClipMs = activeLocalClipMs,
+            playheadMs = playheadMs,
+            clips = clips,
+            activeClip = activeClip,
+            evaluatedTransform = evaluatedTransform,
+            thumbCache = thumbCache,
+            canvasBg = canvasBg,
+            exoPlayer = exoPlayer,
+            clipProExtrasMap = clipProExtrasMap,
+            clipComboAnimMap = clipComboAnimMap,
+            hideVideoTrack = hideVideoTrack,
+            hideOverlayTrack = hideOverlayTrack,
+            hideFxTrack = hideFxTrack,
+            hideTextTrack = hideTextTrack,
+            overlayItems = overlayItems,
+            overlayBitmapCache = overlayBitmapCache,
+            selectedOverlayId = selectedOverlayId,
+            effectItems = effectItems,
+            textItems = textItems,
+            selectedTextId = selectedTextId,
+            stickerItems = stickerItems,
+            drawStrokes = drawStrokes,
+            drawModeEnabled = activeBatchBTab == "Draw",
+            drawBrushColor = drawBrushColor,
+            drawBrushWidth = drawBrushWidth,
+            onExitFullscreen = { isFullscreen = false },
+            onClearAllSelection = { clearAllSelection() },
+            onClips = { clips = it },
+            onSelectOverlay = { id -> clearAllSelection(); selectedOverlayId = id },
+            onOverlayItems = { overlayItems = it },
+            onSelectText = { id -> clearAllSelection(); selectedTextId = id },
+            onTextItems = { textItems = it },
+            onStickerItems = { stickerItems = it },
+            onAddStroke = { st -> drawStrokes = drawStrokes + st }
+        )
 
         // === 3. MID TRANSPORT BAR ===
         if (!isFullscreen) {
-            Row(
-                modifier = Modifier.fillMaxWidth().height(42.dp).background(Color(0xFF0E111A)).padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("⛶", color = Color.White, fontSize = 15.sp, modifier = Modifier.clickable { isFullscreen = true }.padding(3.dp))
-                    Text("${formatTimecode(playheadMs)} / ${formatTimecode(totalDurationMs)}", color = Color(0xFF94A3B8), fontSize = 11.sp)
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("⏮", color = Color(0xFF94A3B8), fontSize = 13.sp, modifier = Modifier.clickable { jumpEditPoint(false) }.padding(4.dp))
-                    Box(modifier = Modifier.size(32.dp).clip(CircleShape).background(Color(0xFF1E2433)).clickable { startOrPausePlayback() }, contentAlignment = Alignment.Center) {
-                        Text(if (isPlaying) "❚❚" else "▶", color = Color.White, fontSize = 12.sp)
+            NexoraEditorTransportBar(
+                context = context,
+                cyan = cyan,
+                playheadMs = playheadMs,
+                totalDurationMs = totalDurationMs,
+                isPlaying = isPlaying,
+                selectedClipId = selectedClipId,
+                selectedClip = selectedClip,
+                clips = clips,
+                magneticSnap = magneticSnap,
+                canUndo = remember(historyTick) { history.canUndo },
+                canRedo = remember(historyTick) { history.canRedo },
+                onFullscreen = { isFullscreen = true },
+                onJumpPrev = { jumpEditPoint(false) },
+                onJumpNext = { jumpEditPoint(true) },
+                onPlayPause = { startOrPausePlayback() },
+                onToggleSnap = { magneticSnap = !magneticSnap },
+                onPushUndo = { pushUndo() },
+                onClips = { clips = it },
+                onUndo = {
+                    history.undo(currentSnapshot())?.let { st ->
+                        clips = st.clips; audioClips = st.audioClips; textItems = st.textItems
+                        effectItems = st.effectItems; overlayItems = st.overlayItems; markers = st.markers
+                        selectedClipId = st.selectedClipId; selectedAudioClipId = st.selectedAudioClipId
+                        selectedTextId = st.selectedTextId; selectedEffectId = st.selectedEffectId; selectedOverlayId = st.selectedOverlayId
+                        mainTrackMuted = st.mainTrackMuted; audioTrackMuted = st.audioTrackMuted; audioTrackSolo = st.audioTrackSolo
+                        aspect = st.aspect; canvasBg = st.canvasBg
+                        historyTick++
                     }
-                    Text("⏭", color = Color(0xFF94A3B8), fontSize = 13.sp, modifier = Modifier.clickable { jumpEditPoint(true) }.padding(4.dp))
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (selectedClipId != null) {
-                        Box(
-                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF3B1D38))
-                                .border(1.dp, Color(0xFFEC4899), RoundedCornerShape(6.dp))
-                                .clickable {
-                                    val c = selectedClip ?: return@clickable
-                                    val idx = clips.indexOfFirst { it.id == c.id }
-                                    val clipStart = clips.take(idx).sumOf { it.timelineDurationMs }
-                                    val localMs = (playheadMs - clipStart).coerceIn(0L, c.timelineDurationMs)
-                                    pushUndo()
-                                    val existing = c.keyframes.find { abs(it.timeMs - localMs) < 120L }
-                                    val updatedKfs = if (existing != null) {
-                                        c.keyframes - existing
-                                    } else {
-                                        val ev = NexoraKeyframeEngine.evaluate(c, localMs)
-                                        NexoraKeyframeEngine.upsertKeyframe(c, localMs, ev.scale, ev.offsetX, ev.offsetY, ev.rotationDeg, ev.opacity)
-                                    }
-                                    clips = clips.map { if (it.id == c.id) it.copy(keyframes = updatedKfs) else it }
-                                    Toast.makeText(context, if (existing != null) "Keyframe removed" else "Keyframe added ◆ (pinch/drag video)", Toast.LENGTH_SHORT).show()
-                                }
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) { Text("+◇", color = Color(0xFFF472B6), fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                    }
-
-                    Text(
-                        if (magneticSnap) "🧲" else "○", fontSize = 12.sp,
-                        color = if (magneticSnap) cyan else Color(0xFF64748B),
-                        modifier = Modifier.clickable { magneticSnap = !magneticSnap }.padding(3.dp)
-                    )
-
-                    val canU = remember(historyTick) { history.canUndo }
-                    val canR = remember(historyTick) { history.canRedo }
-                    Text("↶", color = if (canU) Color.White else Color(0xFF475569), fontSize = 17.sp,
-                        modifier = Modifier.clickable(enabled = canU) {
-                            history.undo(currentSnapshot())?.let { s ->
-                                clips = s.clips; audioClips = s.audioClips; textItems = s.textItems
-                                effectItems = s.effectItems; overlayItems = s.overlayItems; markers = s.markers
-                                selectedClipId = s.selectedClipId; selectedAudioClipId = s.selectedAudioClipId
-                                selectedTextId = s.selectedTextId; selectedEffectId = s.selectedEffectId; selectedOverlayId = s.selectedOverlayId
-                                mainTrackMuted = s.mainTrackMuted; audioTrackMuted = s.audioTrackMuted; audioTrackSolo = s.audioTrackSolo
-                                aspect = s.aspect; canvasBg = s.canvasBg
-                                historyTick++
-                            }
-                        }.padding(3.dp))
-                    Text("↷", color = if (canR) Color.White else Color(0xFF475569), fontSize = 17.sp,
-                        modifier = Modifier.clickable(enabled = canR) {
-                            history.redo(currentSnapshot())?.let { s ->
-                                clips = s.clips; audioClips = s.audioClips; textItems = s.textItems
-                                effectItems = s.effectItems; overlayItems = s.overlayItems; markers = s.markers
-                                selectedClipId = s.selectedClipId; selectedAudioClipId = s.selectedAudioClipId
-                                selectedTextId = s.selectedTextId; selectedEffectId = s.selectedEffectId; selectedOverlayId = s.selectedOverlayId
-                                mainTrackMuted = s.mainTrackMuted; audioTrackMuted = s.audioTrackMuted; audioTrackSolo = s.audioTrackSolo
-                                aspect = s.aspect; canvasBg = s.canvasBg
-                                historyTick++
-                            }
-                        }.padding(3.dp))
-                }
-            }
-
-            // === 4. MULTI-TRACK PRO TIMELINE ===
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(220.dp)
-                    .background(Color(0xFF0D1017))
-                    .pointerInput(Unit) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                            do {
-                                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                                if (event.changes.count { it.pressed } >= 2) {
-                                    val z = event.calculateZoom()
-                                    if (abs(z - 1f) > 0.006f) timelineZoom = (timelineZoom * z).coerceIn(0.4f, 5.0f)
-                                    event.changes.forEach { it.consume() }
-                                }
-                            } while (event.changes.any { it.pressed })
-                        }
-                    }
-            ) {
-                val halfW = maxWidth / 2
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(timelineVScroll)
-                        .horizontalScroll(timelineScroll)
-                        .padding(horizontal = halfW, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    // 4A. Ruler + Markers
-                    Box(modifier = Modifier.width(totalTimelineDp.dp + 120.dp).height(18.dp)) {
-                        val totalSecs = (totalDurationMs / 1000L).toInt().coerceAtLeast(1)
-                        val showFrames = pxPerSec >= 110f
-                        for (s in 0..totalSecs) {
-                            val xDp = (s * pxPerSec).dp
-                            Text(String.format("%02d:%02d", s / 60, s % 60), color = Color(0xFF64748B), fontSize = 9.sp, modifier = Modifier.offset(x = xDp))
-                            if (showFrames && s < totalSecs) {
-                                Text("10f", color = Color(0xFF475569), fontSize = 8.sp, modifier = Modifier.offset(x = xDp + (pxPerSec * 0.33f).dp))
-                                Text("20f", color = Color(0xFF475569), fontSize = 8.sp, modifier = Modifier.offset(x = xDp + (pxPerSec * 0.66f).dp))
-                            }
-                        }
-                        markers.forEach { m ->
-                            val mx = ((m.timeMs / 1000f) * pxPerSec).dp
-                            Text("🚩", fontSize = 10.sp, modifier = Modifier.offset(x = mx, y = 6.dp).clickable { seekTimelineTo(m.timeMs) })
-                        }
-                    }
-
-                    // 4B. Main Video Filmstrip Track
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Row(modifier = Modifier.offset(x = (-118).dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(
-                                modifier = Modifier.width(52.dp).height(52.dp).clip(RoundedCornerShape(8.dp))
-                                    .background(if (mainTrackMuted) Color(0xFF3F1D24) else surface)
-                                    .border(1.dp, if (mainTrackMuted) Color(0xFFEF4444) else Color(0xFF273043), RoundedCornerShape(8.dp))
-                                    .clickable { pushUndo(); mainTrackMuted = !mainTrackMuted },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(if (mainTrackMuted) "🔇" else "🔊", fontSize = 13.sp)
-                                    Text(if (mainTrackMuted) "Muted" else "Mute", color = Color(0xFFCBD5E1), fontSize = 8.sp)
-                                }
-                            }
-                            Box(
-                                modifier = Modifier.width(54.dp).height(52.dp).clip(RoundedCornerShape(8.dp))
-                                    .background(surface).border(1.dp, Color(0xFF273043), RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        val c = activeClip ?: return@clickable
-                                        val (_, srcPos) = clipAtTimelineMs(playheadMs)
-                                        coverPreview = extractSingleFrame(context, c.uri, srcPos)
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("🖼️", fontSize = 13.sp)
-                                    Text("Cover", color = Color(0xFFCBD5E1), fontSize = 8.sp)
-                                }
-                            }
-                        }
-
-                        Row(modifier = Modifier.offset(x = (-110).dp), verticalAlignment = Alignment.CenterVertically) {
-                            clips.forEachIndexed { index, clip ->
-                                val clipW = ((clip.timelineDurationMs / 1000f) * pxPerSec).coerceAtLeast(48f)
-                                val isSelected = clip.id == selectedClipId
-                                val thumbs = thumbCache[clip.uri.toString()].orEmpty()
-
-                                Box(
-                                    modifier = Modifier.width(clipW.dp).height(52.dp).clip(RoundedCornerShape(6.dp))
-                                        .background(if (clip.isFreezeFrame) Color(0xFF1E3A5F) else Color(0xFF1E293B))
-                                        .border(if (isSelected) 2.dp else 1.dp, if (isSelected) Color.White else Color(0xFF334155), RoundedCornerShape(6.dp))
-                                        .clickable {
-                                            val wasSel = isSelected
-                                            clearAllSelection()
-                                            if (!wasSel) selectedClipId = clip.id
-                                        }
-                                ) {
-                                    if (thumbs.isNotEmpty()) {
-                                        Row(modifier = Modifier.fillMaxSize()) {
-                                            val tileCount = (clipW / 44f).toInt().coerceIn(1, 16)
-                                            for (t in 0 until tileCount) {
-                                                Image(bitmap = thumbs[t % thumbs.size].asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).fillMaxHeight())
-                                            }
-                                        }
-                                    }
-                                    Text(
-                                        text = when {
-                                            clip.isFreezeFrame -> "❄ Freeze 3s"
-                                            clip.speed != 1f -> "${formatTimecode(clip.timelineDurationMs)} · ${clip.speed}x"
-                                            else -> formatTimecode(clip.timelineDurationMs)
-                                        },
-                                        color = Color.White, fontSize = 8.sp,
-                                        modifier = Modifier.align(Alignment.TopStart).padding(3.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(3.dp)).padding(horizontal = 3.dp, vertical = 1.dp)
-                                    )
-                                    // Live Keyframe Pink Diamonds ◆
-                                    clip.keyframes.forEach { kf ->
-                                        val kfX = ((kf.timeMs / 1000f) * pxPerSec).coerceIn(4f, clipW - 12f)
-                                        Text("◆", color = Color(0xFFF472B6), fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterStart).offset(x = kfX.dp))
-                                    }
-                                    if (isSelected && !clip.isFreezeFrame) {
-                                        Box(modifier = Modifier.align(Alignment.CenterStart).width(11.dp).fillMaxHeight().background(Color.White)
-                                            .pointerInput(clip.id, timelineZoom) {
-                                                detectHorizontalDragGestures(onDragStart = { pushUndo() }) { _, drag ->
-                                                    val d = ((drag / density.density) / pxPerSec * 1000f * clip.speed).toLong()
-                                                    clips = clips.map { c -> if (c.id == clip.id) c.copy(trimStartMs = (c.trimStartMs + d).coerceIn(0L, c.trimEndMs - 300L)) else c }
-                                                }
-                                            })
-                                        Box(modifier = Modifier.align(Alignment.CenterEnd).width(11.dp).fillMaxHeight().background(Color.White)
-                                            .pointerInput(clip.id, timelineZoom) {
-                                                detectHorizontalDragGestures(onDragStart = { pushUndo() }) { _, drag ->
-                                                    val d = ((drag / density.density) / pxPerSec * 1000f * clip.speed).toLong()
-                                                    clips = clips.map { c -> if (c.id == clip.id) c.copy(trimEndMs = (c.trimEndMs + d).coerceIn(c.trimStartMs + 300L, c.sourceDurationMs)) else c }
-                                                }
-                                            })
-                                    }
-                                }
-
-                                if (index < clips.lastIndex) {
-                                    val hasTr = clip.outTransition.type != TransitionType.NONE
-                                    Box(
-                                        modifier = Modifier.padding(horizontal = 2.dp).size(20.dp).clip(RoundedCornerShape(4.dp))
-                                            .background(if (hasTr) purple else Color.White)
-                                            .clickable { clearAllSelection(); transitionClipIndex = index; activeSheet = EditorSubSheet.TRANSITION_PICKER },
-                                        contentAlignment = Alignment.Center
-                                    ) { Text(if (hasTr) "✦" else "|", color = if (hasTr) Color.White else Color.Black, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold) }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Box(
-                                modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(Color.White)
-                                    .clickable { replaceMode = false; videoPicker.launch(arrayOf("video/*")) },
-                                contentAlignment = Alignment.Center
-                            ) { Text("+", color = Color.Black, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
-                        }
-                    }
-
-                    // 4C. Audio Waveform Track
-                    NexoraAudioTrackRow(
-                        audioClips = audioClips, selectedAudioClipId = selectedAudioClipId,
-                        audioTrackMuted = audioTrackMuted, audioTrackSolo = audioTrackSolo, audioTrackLocked = audioTrackLocked,
-                        pxPerSec = pxPerSec, totalTimelineDp = totalTimelineDp, waveforms = waveformCache,
-                        onToggleMute = { pushUndo(); audioTrackMuted = !audioTrackMuted },
-                        onToggleSolo = { pushUndo(); audioTrackSolo = !audioTrackSolo },
-                        onToggleLock = { audioTrackLocked = !audioTrackLocked },
-                        onAddAudioClick = { audioPicker.launch(arrayOf("audio/*")) },
-                        onSelectAudioClip = { id -> clearAllSelection(); selectedAudioClipId = id },
-                        onDragStart = { pushUndo() },
-                        onMoveAudioClip = { id, d -> audioClips = audioClips.map { a -> if (a.id == id) a.copy(startTimelineMs = (a.startTimelineMs + d).coerceAtLeast(0L)) else a } },
-                        onTrimAudioStart = { id, d -> audioClips = audioClips.map { a -> if (a.id == id) a.copy(trimStartMs = (a.trimStartMs + d).coerceIn(0L, a.trimEndMs - 300L)) else a } },
-                        onTrimAudioEnd = { id, d -> audioClips = audioClips.map { a -> if (a.id == id) a.copy(trimEndMs = (a.trimEndMs + d).coerceIn(a.trimStartMs + 300L, a.sourceDurationMs)) else a } }
-                    )
-
-                    // 4D. Orange Text Track
-                    NexoraGenericLayerTrackRow(
-                        icon = "T", emptyLabel = "+ Add text", barColor = Color(0xFF9A3412), borderColor = orange,
-                        items = textItems.map { Triple(it.id, it.startTimelineMs to it.durationMs, "T  ${it.text}") },
-                        selectedId = selectedTextId, pxPerSec = pxPerSec, totalTimelineDp = totalTimelineDp,
-                        onAddClick = { addNewText() }, onSelect = { id -> clearAllSelection(); selectedTextId = id }, onDragStart = { pushUndo() },
-                        onMove = { id, d -> textItems = textItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L)) else it } },
-                        onTrimStart = { id, d -> textItems = textItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L), durationMs = (it.durationMs - d).coerceAtLeast(400L)) else it } },
-                        onTrimEnd = { id, d -> textItems = textItems.map { if (it.id == id) it.copy(durationMs = (it.durationMs + d).coerceAtLeast(400L)) else it } }
-                    )
-
-                    // 4E. Purple Effects Track
-                    NexoraGenericLayerTrackRow(
-                        icon = "✦", emptyLabel = "+ Add effect", barColor = Color(0xFF4C1D95), borderColor = purple,
-                        items = effectItems.map { Triple(it.id, it.startTimelineMs to it.durationMs, "${it.targetObject} | ${it.preset.label}") },
-                        selectedId = selectedEffectId, pxPerSec = pxPerSec, totalTimelineDp = totalTimelineDp,
-                        onAddClick = { clearAllSelection(); activeSheet = EditorSubSheet.EFFECT_PICKER }, onSelect = { id -> clearAllSelection(); selectedEffectId = id }, onDragStart = { pushUndo() },
-                        onMove = { id, d -> effectItems = effectItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L)) else it } },
-                        onTrimStart = { id, d -> effectItems = effectItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L), durationMs = (it.durationMs - d).coerceAtLeast(400L)) else it } },
-                        onTrimEnd = { id, d -> effectItems = effectItems.map { if (it.id == id) it.copy(durationMs = (it.durationMs + d).coerceAtLeast(400L)) else it } }
-                    )
-
-                    // 4F. Teal Overlay / PIP Track
-                    NexoraGenericLayerTrackRow(
-                        icon = "⧉", emptyLabel = "+ Add overlay", barColor = Color(0xFF115E59), borderColor = Color(0xFF14B8A6),
-                        items = overlayItems.map { Triple(it.id, it.startTimelineMs to it.durationMs, "PIP · ${it.label}") },
-                        selectedId = selectedOverlayId, pxPerSec = pxPerSec, totalTimelineDp = totalTimelineDp,
-                        onAddClick = { overlayPicker.launch(arrayOf("image/*", "video/*")) }, onSelect = { id -> clearAllSelection(); selectedOverlayId = id }, onDragStart = { pushUndo() },
-                        onMove = { id, d -> overlayItems = overlayItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L)) else it } },
-                        onTrimStart = { id, d -> overlayItems = overlayItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L), durationMs = (it.durationMs - d).coerceAtLeast(400L)) else it } },
-                        onTrimEnd = { id, d -> overlayItems = overlayItems.map { if (it.id == id) it.copy(durationMs = (it.durationMs + d).coerceAtLeast(400L)) else it } }
-                    )
-                }
-
-                Box(modifier = Modifier.align(Alignment.Center).width(2.dp).fillMaxHeight().background(Color.White))
-            }
-
-            // === 5. INLINE ADJUSTMENT SHEETS ===
-            if (activeSheet != EditorSubSheet.NONE) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().background(Color(0xFF141824)).border(0.5.dp, Color(0xFF273043))
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                ) {
-                    when (activeSheet) {
-                        EditorSubSheet.VOLUME -> selectedClip?.let { c ->
-                            Column {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Video Volume: ${(c.volume * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                    Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable { activeSheet = EditorSubSheet.NONE })
-                                }
-                                Slider(value = c.volume, onValueChange = { v -> clips = clips.map { if (it.id == c.id) it.copy(volume = v, muted = v == 0f) else it } }, valueRange = 0f..1f)
-                            }
-                        }
-                        EditorSubSheet.SPEED -> selectedClip?.let { c ->
-                            Column {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Speed: ${String.format("%.2f", c.speed)}x", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                    Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable { activeSheet = EditorSubSheet.NONE })
-                                }
-                                Slider(value = c.speed, onValueChange = { s -> clips = clips.map { if (it.id == c.id) it.copy(speed = s) else it } }, valueRange = 0.25f..4f)
-                            }
-                        }
-                        EditorSubSheet.OPACITY -> selectedClip?.let { c ->
-                            Column {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Opacity: ${(c.opacity * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                    Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable { activeSheet = EditorSubSheet.NONE })
-                                }
-                                Slider(value = c.opacity, onValueChange = { o -> clips = clips.map { if (it.id == c.id) it.copy(opacity = o) else it } }, valueRange = 0.05f..1f)
-                            }
-                        }
-                        EditorSubSheet.RATIO -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                            PreviewAspect.values().forEach { r ->
-                                Box(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (r == aspect) cyan else Color(0xFF1E2433))
-                                    .clickable { pushUndo(); aspect = r }.padding(horizontal = 10.dp, vertical = 6.dp)
-                                ) { Text(r.label, color = if (r == aspect) Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
-                            }
-                        }
-                        EditorSubSheet.EXPORT_RES -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Export Quality", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable { activeSheet = EditorSubSheet.NONE })
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("720P", "1080P", "2K", "4K").forEach { res ->
-                                    Box(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (res == exportRes) purple else Color(0xFF1E2433))
-                                        .clickable { exportRes = res }.padding(horizontal = 12.dp, vertical = 6.dp)
-                                    ) { Text(res, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
-                                }
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(24, 30, 60).forEach { fps ->
-                                    Box(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (fps == exportFps) cyan else Color(0xFF1E2433))
-                                        .clickable { exportFps = fps }.padding(horizontal = 12.dp, vertical = 6.dp)
-                                    ) { Text("$fps fps", color = if (fps == exportFps) Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
-                                }
-                            }
-                        }
-                        EditorSubSheet.FILTERS_ADJUST, EditorSubSheet.BACKGROUND, EditorSubSheet.KEYFRAME_CURVE -> {
-                            val target = selectedClip ?: activeClip
-                            NexoraStep4SubSheets(
-                                activeSheet = activeSheet,
-                                targetClip = target,
-                                localClipMs = activeLocalClipMs,
-                                canvasBg = canvasBg,
-                                onCloseSheet = { activeSheet = EditorSubSheet.NONE },
-                                onUpdateClip = { u -> clips = clips.map { if (it.id == u.id) u else it } },
-                                onUpdateCanvasBg = { canvasBg = it },
-                                onSeekLocalClipMs = { localTarget -> seekTimelineTo(activeClipStartMs + localTarget) }
-                            )
-                        }
-                        EditorSubSheet.AUDIO_VOLUME, EditorSubSheet.AUDIO_FADE, EditorSubSheet.AUDIO_SPEED,
-                        EditorSubSheet.AUDIO_BEATS, EditorSubSheet.VOICEOVER_RECORD, EditorSubSheet.MARKERS ->
-                            NexoraAudioAndMarkerSubSheets(
-                                activeSheet = activeSheet, selectedAudio = selectedAudio, markers = markers,
-                                playheadMs = playheadMs, isRecordingVoice = activeRecorder != null, voiceRecordSec = voiceRecordSec,
-                                onCloseSheet = { activeSheet = EditorSubSheet.NONE },
-                                onUpdateAudio = { u -> audioClips = audioClips.map { if (it.id == u.id) u else it } },
-                                onAutoDetectBeats = {
-                                    val a = selectedAudio ?: return@NexoraAudioAndMarkerSubSheets
-                                    val beats = NexoraAudioTrackEngine.detectBeatsMs(waveformCache[a.uri.toString()].orEmpty(), a.timelineDurationMs)
-                                    pushUndo(); audioClips = audioClips.map { if (it.id == a.id) it.copy(beatMarkersMs = beats) else it }
-                                    Toast.makeText(context, "${beats.size} beats detected", Toast.LENGTH_SHORT).show()
-                                },
-                                onToggleManualBeat = {
-                                    val a = selectedAudio ?: return@NexoraAudioAndMarkerSubSheets
-                                    val local = (playheadMs - a.startTimelineMs).coerceIn(0L, a.timelineDurationMs)
-                                    pushUndo()
-                                    val ex = a.beatMarkersMs.find { abs(it - local) < 150L }
-                                    val next = if (ex != null) a.beatMarkersMs - ex else (a.beatMarkersMs + local).sorted()
-                                    audioClips = audioClips.map { if (it.id == a.id) it.copy(beatMarkersMs = next) else it }
-                                },
-                                onToggleRecordVoice = { toggleVoiceoverRecording() },
-                                onAddMarker = { pushUndo(); markers = (markers + TimelineMarker(timeMs = playheadMs, label = "M${markers.size + 1}")).sortedBy { it.timeMs } },
-                                onJumpToMarker = { seekTimelineTo(it) },
-                                onDeleteMarker = { id -> pushUndo(); markers = markers.filterNot { it.id == id } }
-                            )
-                        else -> NexoraStep3SubSheets(
-                            activeSheet = activeSheet,
-                            selectedText = selectedText,
-                            selectedEffect = selectedEffect,
-                            selectedOverlay = selectedOverlay,
-                            activeTransitionClip = clips.getOrNull(transitionClipIndex),
-                            onCloseSheet = { activeSheet = EditorSubSheet.NONE },
-                            onUpdateText = { u -> textItems = textItems.map { if (it.id == u.id) u else it } },
-                            onAddOrReplaceEffect = { preset ->
-                                pushUndo()
-                                val cur = selectedEffect
-                                if (cur != null) effectItems = effectItems.map { if (it.id == cur.id) it.copy(preset = preset) else it }
-                                else {
-                                    val added = EditorEffectItem(preset = preset, startTimelineMs = playheadMs, durationMs = 3000L)
-                                    effectItems = effectItems + added; selectedEffectId = added.id
-                                }
-                            },
-                            onUpdateEffect = { u -> effectItems = effectItems.map { if (it.id == u.id) u else it } },
-                            onUpdateOverlay = { u -> overlayItems = overlayItems.map { if (it.id == u.id) u else it } },
-                            onUpdateTransition = { tr, applyAll ->
-                                pushUndo()
-                                clips = if (applyAll) clips.mapIndexed { idx, c -> if (idx < clips.lastIndex) c.copy(outTransition = tr) else c }
-                                else clips.mapIndexed { idx, c -> if (idx == transitionClipIndex) c.copy(outTransition = tr) else c }
-                                if (applyAll) Toast.makeText(context, "Transition applied to all cuts", Toast.LENGTH_SHORT).show()
-                            }
-                        )
+                },
+                onRedo = {
+                    history.redo(currentSnapshot())?.let { st ->
+                        clips = st.clips; audioClips = st.audioClips; textItems = st.textItems
+                        effectItems = st.effectItems; overlayItems = st.overlayItems; markers = st.markers
+                        selectedClipId = st.selectedClipId; selectedAudioClipId = st.selectedAudioClipId
+                        selectedTextId = st.selectedTextId; selectedEffectId = st.selectedEffectId; selectedOverlayId = st.selectedOverlayId
+                        mainTrackMuted = st.mainTrackMuted; audioTrackMuted = st.audioTrackMuted; audioTrackSolo = st.audioTrackSolo
+                        aspect = st.aspect; canvasBg = st.canvasBg
+                        historyTick++
                     }
                 }
-            }
+            )
 
-            activeProToolTab?.let { tabName ->
-                val target = selectedClip ?: activeClip
-                if (target != null) {
-                    val curExtras = clipProExtrasMap[target.id] ?: ClipProExtras()
-                    NexoraProToolsPanel(
-                        activeToolTab = tabName,
-                        extras = curExtras,
-                        onUpdate = { updated -> clipProExtrasMap[target.id] = updated },
-                        onApplySpeedCurve = { preset ->
-                            pushUndo()
-                            clips = clips.map { if (it.id == target.id) it.copy(speed = preset.avgSpeed) else it }
-                        },
-                        onClose = { activeProToolTab = null }
-                    )
+            // === 4. MULTI-TRACK PRO TIMELINE (Extracted for 64KB limit) ===
+            NexoraTimelineSection(
+                context = context,
+                surface = surface,
+                purple = purple,
+                orange = orange,
+                timelineZoom = timelineZoom,
+                timelineScroll = timelineScroll,
+                timelineVScroll = timelineVScroll,
+                pxPerSec = pxPerSec,
+                totalTimelineDp = totalTimelineDp,
+                totalDurationMs = totalDurationMs,
+                playheadMs = playheadMs,
+                mainTrackMuted = mainTrackMuted,
+                audioTrackMuted = audioTrackMuted,
+                audioTrackSolo = audioTrackSolo,
+                audioTrackLocked = audioTrackLocked,
+                clips = clips,
+                activeClip = activeClip,
+                selectedClipId = selectedClipId,
+                audioClips = audioClips,
+                selectedAudioClipId = selectedAudioClipId,
+                textItems = textItems,
+                selectedTextId = selectedTextId,
+                effectItems = effectItems,
+                selectedEffectId = selectedEffectId,
+                overlayItems = overlayItems,
+                selectedOverlayId = selectedOverlayId,
+                markers = markers,
+                thumbCache = thumbCache,
+                waveformCache = waveformCache,
+                onTimelineZoom = { timelineZoom = it },
+                onSeekTimelineTo = { seekTimelineTo(it) },
+                onPushUndo = { pushUndo() },
+                onClearAllSelection = { clearAllSelection() },
+                onToggleMainMute = { pushUndo(); mainTrackMuted = !mainTrackMuted },
+                onCaptureCover = {
+                    val c = activeClip ?: return@NexoraTimelineSection
+                    val (_, srcPos) = clipAtTimelineMs(playheadMs)
+                    coverPreview = extractSingleFrame(context, c.uri, srcPos)
+                },
+                onClips = { clips = it },
+                onSelectedClipId = { selectedClipId = it },
+                onOpenTransition = { idx -> clearAllSelection(); transitionClipIndex = idx; activeSheet = EditorSubSheet.TRANSITION_PICKER },
+                onAddVideo = { replaceMode = false; videoPicker.launch(arrayOf("video/*")) },
+                onToggleAudioMute = { pushUndo(); audioTrackMuted = !audioTrackMuted },
+                onToggleAudioSolo = { pushUndo(); audioTrackSolo = !audioTrackSolo },
+                onToggleAudioLock = { audioTrackLocked = !audioTrackLocked },
+                onAddAudio = { audioPicker.launch(arrayOf("audio/*")) },
+                onAudioClips = { audioClips = it },
+                onSelectedAudioClipId = { selectedAudioClipId = it },
+                onAddText = { addNewText() },
+                onTextItems = { textItems = it },
+                onSelectedTextId = { selectedTextId = it },
+                onAddEffect = { clearAllSelection(); activeSheet = EditorSubSheet.EFFECT_PICKER },
+                onEffectItems = { effectItems = it },
+                onSelectedEffectId = { selectedEffectId = it },
+                onAddOverlay = { overlayPicker.launch(arrayOf("image/*", "video/*")) },
+                onOverlayItems = { overlayItems = it },
+                onSelectedOverlayId = { selectedOverlayId = it }
+            )
+
+            // === 5. INLINE ADJUSTMENT SHEETS (Extracted for 64KB bytecode limit) ===
+            NexoraEditorInlineSheets(
+                context = context,
+                cyan = cyan,
+                purple = purple,
+                activeSheet = activeSheet,
+                activeProToolTab = activeProToolTab,
+                activeBatchBTab = activeBatchBTab,
+                activeParitySheet = activeParitySheet,
+                clips = clips,
+                audioClips = audioClips,
+                textItems = textItems,
+                effectItems = effectItems,
+                overlayItems = overlayItems,
+                markers = markers,
+                selectedClip = selectedClip,
+                selectedClipId = selectedClipId,
+                activeClip = activeClip,
+                activeClipIndex = activeClipIndex,
+                activeClipStartMs = activeClipStartMs,
+                activeLocalClipMs = activeLocalClipMs,
+                selectedAudio = selectedAudio,
+                selectedText = selectedText,
+                selectedEffect = selectedEffect,
+                selectedOverlay = selectedOverlay,
+                transitionClipIndex = transitionClipIndex,
+                playheadMs = playheadMs,
+                totalVideoMs = totalVideoMs,
+                aspect = aspect,
+                canvasBg = canvasBg,
+                exportRes = exportRes,
+                exportFps = exportFps,
+                exportBitrateMbps = exportBitrateMbps,
+                opticalFlowOn = opticalFlowOn,
+                beatsAutoGen = beatsAutoGen,
+                beatsIntensity = beatsIntensity,
+                customBeatsMs = customBeatsMs,
+                isRecordingVoice = activeRecorder != null,
+                voiceRecordSec = voiceRecordSec,
+                trackMetas = trackMetas,
+                drawBrushColor = drawBrushColor,
+                drawBrushWidth = drawBrushWidth,
+                waveformCache = waveformCache,
+                clipProExtrasMap = clipProExtrasMap,
+                clipComboAnimMap = clipComboAnimMap,
+                clipStabilizeMap = clipStabilizeMap,
+                onPushUndo = { pushUndo() },
+                onActiveSheet = { activeSheet = it },
+                onActiveProToolTab = { activeProToolTab = it },
+                onActiveBatchBTab = { activeBatchBTab = it },
+                onActiveParitySheet = { activeParitySheet = it },
+                onClips = { clips = it },
+                onAudioClips = { audioClips = it },
+                onTextItems = { textItems = it },
+                onEffectItems = { effectItems = it },
+                onOverlayItems = { overlayItems = it },
+                onMarkers = { markers = it },
+                onSelectedClipId = { selectedClipId = it },
+                onSelectedEffectId = { selectedEffectId = it },
+                onAspect = { aspect = it },
+                onCanvasBg = { canvasBg = it },
+                onExportRes = { exportRes = it },
+                onExportFps = { exportFps = it },
+                onExportBitrateMbps = { exportBitrateMbps = it },
+                onOpticalFlowOn = { opticalFlowOn = it },
+                onBeatsAutoGen = { beatsAutoGen = it },
+                onBeatsIntensity = { beatsIntensity = it },
+                onCustomBeatsMs = { customBeatsMs = it },
+                onTrackMetas = { trackMetas = it },
+                onAddSticker = { glyph ->
+                    stickerItems = stickerItems + NexoraStickerItem(glyph = glyph, startTimelineMs = playheadMs)
+                    Toast.makeText(context, "Sticker added (drag on preview)", Toast.LENGTH_SHORT).show()
+                },
+                onDrawBrushColor = { drawBrushColor = it },
+                onDrawBrushWidth = { drawBrushWidth = it },
+                onUndoStroke = { if (drawStrokes.isNotEmpty()) drawStrokes = drawStrokes.dropLast(1) },
+                onClearStrokes = { drawStrokes = emptyList() },
+                onSeekTimelineTo = { seekTimelineTo(it) },
+                onToggleRecordVoice = { toggleVoiceoverRecording() },
+                onExtractAudio = { unlink -> extractAudioFromSelectedVideo(unlink = unlink) },
+                onRunAutoBeats = { target, wDur ->
+                    scope.launch {
+                        val w = waveformCache[target.uri.toString()] ?: withContext(Dispatchers.IO) {
+                            NexoraAudioTrackEngine.extractWaveform(context, target.uri, 72)
+                        }.also { waveformCache[target.uri.toString()] = it }
+                        val thr = (0.92f - beatsIntensity * 0.45f).coerceIn(0.4f, 0.92f)
+                        customBeatsMs = NexoraAudioTrackEngine.detectBeatsMs(w, wDur, thr)
+                    }
                 }
-            }
-
-            activeBatchBTab?.let { bTab ->
-                NexoraBatchBPanel(
-                    tab = bTab,
-                    tracks = trackMetas,
-                    onUpdateTracks = { trackMetas = it },
-                    onNleAction = { action ->
-                        when (action) {
-                            "Ripple Del" -> {
-                                val id = selectedClipId ?: activeClip?.id ?: return@NexoraBatchBPanel
-                                pushUndo()
-                                val (nc, na) = NexoraNleOps.rippleDeleteVideo(clips, audioClips, id)
-                                clips = nc; audioClips = na; selectedClipId = null
-                                Toast.makeText(context, "Ripple deleted", Toast.LENGTH_SHORT).show()
-                            }
-                            "Lift" -> {
-                                val id = selectedClipId ?: activeClip?.id ?: return@NexoraBatchBPanel
-                                pushUndo()
-                                clips = clips.map { if (it.id == id) it.copy(disabled = true, muted = true) else it }
-                                Toast.makeText(context, "Clip lifted (gap kept)", Toast.LENGTH_SHORT).show()
-                            }
-                            "Extract" -> extractAudioFromSelectedVideo(unlink = false)
-                            "Close Gaps" -> {
-                                pushUndo()
-                                audioClips = NexoraNleOps.closeAudioGaps(audioClips)
-                                Toast.makeText(context, "Audio gaps closed", Toast.LENGTH_SHORT).show()
-                            }
-                            "Slip -0.5s" -> {
-                                val c = selectedClip ?: activeClip ?: return@NexoraBatchBPanel
-                                pushUndo()
-                                clips = clips.map { if (it.id == c.id) NexoraNleOps.slipClip(it, -500L) else it }
-                            }
-                            "Slip +0.5s" -> {
-                                val c = selectedClip ?: activeClip ?: return@NexoraBatchBPanel
-                                pushUndo()
-                                clips = clips.map { if (it.id == c.id) NexoraNleOps.slipClip(it, 500L) else it }
-                            }
-                            "Roll -0.3s" -> {
-                                pushUndo()
-                                clips = NexoraNleOps.rollEdit(clips, activeClipIndex, -300L)
-                            }
-                            "Roll +0.3s" -> {
-                                pushUndo()
-                                clips = NexoraNleOps.rollEdit(clips, activeClipIndex, 300L)
-                            }
-                        }
-                    },
-                    onAddSticker = { glyph ->
-                        stickerItems = stickerItems + NexoraStickerItem(glyph = glyph, startTimelineMs = playheadMs)
-                        Toast.makeText(context, "Sticker added (drag on preview)", Toast.LENGTH_SHORT).show()
-                    },
-                    brushColor = drawBrushColor,
-                    brushWidth = drawBrushWidth,
-                    onBrushColor = { drawBrushColor = it },
-                    onBrushWidth = { drawBrushWidth = it },
-                    onUndoStroke = { if (drawStrokes.isNotEmpty()) drawStrokes = drawStrokes.dropLast(1) },
-                    onClearStrokes = { drawStrokes = emptyList() },
-                    selectedText = selectedText,
-                    onUpdateText = { u -> textItems = textItems.map { if (it.id == u.id) u else it } },
-                    onClose = { activeBatchBTab = null }
-                )
-            }
-
-            activeParitySheet?.let { pSheet ->
-                val target = selectedClip ?: activeClip
-                when (pSheet) {
-                    "ExportSettings" -> NexoraProExportSettingsSheet(
-                        totalDurationMs = totalVideoMs,
-                        exportRes = exportRes,
-                        exportFps = exportFps,
-                        bitrateMbps = exportBitrateMbps,
-                        opticalFlow = opticalFlowOn,
-                        onResChange = { exportRes = it },
-                        onFpsChange = { exportFps = it },
-                        onBitrateChange = { exportBitrateMbps = it },
-                        onOpticalFlowChange = { opticalFlowOn = it },
-                        onClose = { activeParitySheet = null }
-                    )
-                    "ProAnim" -> if (target != null) {
-                        val curExtras = clipProExtrasMap[target.id] ?: ClipProExtras()
-                        val (combo, dur) = clipComboAnimMap[target.id] ?: (ComboAnimPreset.NONE to target.timelineDurationMs)
-                        NexoraCapCutAnimSheet(
-                            clipDurationMs = target.timelineDurationMs,
-                            extras = curExtras,
-                            comboPreset = combo,
-                            comboDurationMs = dur,
-                            onUpdateExtras = { clipProExtrasMap[target.id] = it },
-                            onComboChange = { pr, d -> clipComboAnimMap[target.id] = pr to d },
-                            onClose = { activeParitySheet = null }
-                        )
-                    }
-                    "ProBeats" -> {
-                        val wf = target?.let { waveformCache[it.uri.toString()] }.orEmpty()
-                        val dur = target?.timelineDurationMs ?: totalVideoMs
-                        NexoraCapCutBeatsSheet(
-                            waveform = wf,
-                            durationMs = dur,
-                            playheadMs = playheadMs,
-                            beatsMs = customBeatsMs,
-                            autoGenerate = beatsAutoGen,
-                            intensity = beatsIntensity,
-                            onToggleAuto = { on ->
-                                beatsAutoGen = on
-                                if (on && target != null) {
-                                    scope.launch {
-                                        val w = waveformCache[target.uri.toString()] ?: withContext(Dispatchers.IO) {
-                                            NexoraAudioTrackEngine.extractWaveform(context, target.uri, 72)
-                                        }.also { waveformCache[target.uri.toString()] = it }
-                                        val thr = (0.92f - beatsIntensity * 0.45f).coerceIn(0.4f, 0.92f)
-                                        customBeatsMs = NexoraAudioTrackEngine.detectBeatsMs(w, dur, thr)
-                                    }
-                                }
-                            },
-                            onIntensityChange = { v ->
-                                beatsIntensity = v
-                                if (beatsAutoGen && wf.isNotEmpty()) {
-                                    val thr = (0.92f - v * 0.45f).coerceIn(0.4f, 0.92f)
-                                    customBeatsMs = NexoraAudioTrackEngine.detectBeatsMs(wf, dur, thr)
-                                }
-                            },
-                            onAddManualBeat = {
-                                customBeatsMs = (customBeatsMs + playheadMs).distinct().sorted()
-                            },
-                            onClearBeats = { customBeatsMs = emptyList(); beatsAutoGen = false },
-                            onClose = { activeParitySheet = null }
-                        )
-                    }
-                    "Stabilize" -> if (target != null) {
-                        NexoraStabilizeSheet(
-                            current = clipStabilizeMap[target.id] ?: StabilizeLevel.NONE,
-                            onSelect = { lvl -> clipStabilizeMap[target.id] = lvl },
-                            onClose = { activeParitySheet = null }
-                        )
-                    }
-                }
-            }
+            )
 
             // === 6. CONTEXT-SWITCHING BOTTOM TOOLBAR (Extracted to prevent VerifyError) ===
             NexoraBottomToolbar(
@@ -1582,17 +1127,70 @@ fun NexoraEditorScreen(
         }
     }
 
+    NexoraEditorDialogs(
+        context = context,
+        cyan = cyan,
+        playheadMs = playheadMs,
+        coverPreview = coverPreview,
+        onDismissCover = { coverPreview = null },
+        showProjectManagerDialog = showProjectManagerDialog,
+        clips = clips,
+        audioClips = audioClips,
+        overlayItems = overlayItems,
+        onRelinkRequest = { entry ->
+            pendingRelinkEntry = entry
+            val mime = when (entry.kind) {
+                "Audio" -> arrayOf("audio/*")
+                "Overlay" -> arrayOf("image/*", "video/*")
+                else -> arrayOf("video/*")
+            }
+            relinkPickerLauncher.launch(mime)
+        },
+        onDismissProjectManager = { showProjectManagerDialog = false },
+        showExportDialog = showExportDialog,
+        exportRes = exportRes,
+        exportFps = exportFps,
+        exportPercent = exportPercent,
+        exportStatus = exportStatus,
+        exportResult = exportResult,
+        onCancelExport = { exportJob?.cancel() },
+        onDismissExport = { showExportDialog = false }
+    )
+}
+
+@Composable
+private fun NexoraEditorDialogs(
+    context: Context,
+    cyan: Color,
+    playheadMs: Long,
+    coverPreview: Bitmap?,
+    onDismissCover: () -> Unit,
+    showProjectManagerDialog: Boolean,
+    clips: List<EditorClip>,
+    audioClips: List<EditorAudioClip>,
+    overlayItems: List<EditorOverlayItem>,
+    onRelinkRequest: (MissingMediaEntry) -> Unit,
+    onDismissProjectManager: () -> Unit,
+    showExportDialog: Boolean,
+    exportRes: String,
+    exportFps: Int,
+    exportPercent: Int,
+    exportStatus: String,
+    exportResult: ExportResult?,
+    onCancelExport: () -> Unit,
+    onDismissExport: () -> Unit
+) {
     coverPreview?.let { bmp ->
         AlertDialog(
-            onDismissRequest = { coverPreview = null },
+            onDismissRequest = onDismissCover,
             containerColor = Color(0xFF141923),
             titleContentColor = Color.White,
             title = { Text("Project Cover @ ${formatTimecode(playheadMs)}") },
             text = {
                 Image(bitmap = bmp.asImageBitmap(), contentDescription = "Cover frame", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(10.dp)))
             },
-            confirmButton = { TextButton(onClick = { coverPreview = null; Toast.makeText(context, "Cover frame set", Toast.LENGTH_SHORT).show() }) { Text("Set Cover", color = cyan) } },
-            dismissButton = { TextButton(onClick = { coverPreview = null }) { Text("Cancel", color = Color(0xFF94A3B8)) } }
+            confirmButton = { TextButton(onClick = { onDismissCover(); Toast.makeText(context, "Cover frame set", Toast.LENGTH_SHORT).show() }) { Text("Set Cover", color = cyan) } },
+            dismissButton = { TextButton(onClick = onDismissCover) { Text("Cancel", color = Color(0xFF94A3B8)) } }
         )
     }
 
@@ -1602,24 +1200,14 @@ fun NexoraEditorScreen(
             clips = clips,
             audioClips = audioClips,
             overlays = overlayItems,
-            onRelinkRequest = { entry ->
-                pendingRelinkEntry = entry
-                val mime = when (entry.kind) {
-                    "Audio" -> arrayOf("audio/*")
-                    "Overlay" -> arrayOf("image/*", "video/*")
-                    else -> arrayOf("video/*")
-                }
-                relinkPickerLauncher.launch(mime)
-            },
-            onDismiss = { showProjectManagerDialog = false }
+            onRelinkRequest = onRelinkRequest,
+            onDismiss = onDismissProjectManager
         )
     }
 
     if (showExportDialog) {
         AlertDialog(
-            onDismissRequest = {
-                if (exportResult != null) showExportDialog = false
-            },
+            onDismissRequest = { if (exportResult != null) onDismissExport() },
             containerColor = Color(0xFF141923),
             titleContentColor = Color.White,
             textContentColor = Color(0xFFCBD5E1),
@@ -1656,8 +1244,8 @@ fun NexoraEditorScreen(
             },
             dismissButton = {
                 TextButton(onClick = {
-                    if (exportResult == null) exportJob?.cancel()
-                    showExportDialog = false
+                    if (exportResult == null) onCancelExport()
+                    onDismissExport()
                 }) { Text(if (exportResult == null) "Cancel" else "Close", color = Color(0xFF94A3B8)) }
             }
         )
@@ -2018,6 +1606,918 @@ private fun NexoraBottomToolbar(
                 ToolbarBtn("◀", "-1f") { onStepFrame(-33L) }
                 ToolbarBtn("▶", "+1f") { onStepFrame(33L) }
             }
+        }
+    }
+}
+
+
+@Composable
+private fun NexoraLiveAudioEqEffect(
+    exoPlayer: ExoPlayer,
+    audioPlayer: ExoPlayer,
+    extras: ClipProExtras,
+    clipId: String?
+) {
+    LaunchedEffect(extras.eqPreset, extras.reduceNoise, extras.enhanceVoice, clipId) {
+        val eqState = when {
+            extras.reduceNoise -> NexoraAudioEqState(bassDb = -2f, midDb = 1.5f, trebleDb = -2.5f, noiseGate = 0.35f, presetId = "denoise")
+            extras.enhanceVoice -> NexoraAudioEqState(bassDb = -1.5f, midDb = 4.5f, trebleDb = 2f, noiseGate = 0.2f, presetId = "voice")
+            extras.eqPreset == AudioEqPreset.BASS -> NexoraAudioEqState(bassDb = 6f, midDb = 0f, trebleDb = 1f, presetId = "bass")
+            extras.eqPreset == AudioEqPreset.VOCAL -> NexoraAudioEqState(bassDb = -3f, midDb = 5f, trebleDb = 3f, presetId = "vocal")
+            extras.eqPreset == AudioEqPreset.CINEMA -> NexoraAudioEqState(bassDb = 5f, midDb = 1f, trebleDb = 4f, presetId = "cinema")
+            extras.eqPreset == AudioEqPreset.LOFI -> NexoraAudioEqState(bassDb = 3f, midDb = -1f, trebleDb = -5f, presetId = "lofi")
+            extras.eqPreset == AudioEqPreset.PODCAST -> NexoraAudioEqState(bassDb = 2f, midDb = 4f, trebleDb = 2f, noiseGate = 0.2f, presetId = "podcast")
+            else -> NexoraAudioEqState()
+        }
+        runCatching { NexoraV9EqPresets.applyToSession(exoPlayer.audioSessionId, eqState) }
+        runCatching { NexoraV9EqPresets.applyToSession(audioPlayer.audioSessionId, eqState) }
+    }
+}
+
+
+@Composable
+private fun NexoraEditorInlineSheets(
+    context: Context,
+    cyan: Color,
+    purple: Color,
+    activeSheet: EditorSubSheet,
+    activeProToolTab: String?,
+    activeBatchBTab: String?,
+    activeParitySheet: String?,
+    clips: List<EditorClip>,
+    audioClips: List<EditorAudioClip>,
+    textItems: List<EditorTextItem>,
+    effectItems: List<EditorEffectItem>,
+    overlayItems: List<EditorOverlayItem>,
+    markers: List<TimelineMarker>,
+    selectedClip: EditorClip?,
+    selectedClipId: String?,
+    activeClip: EditorClip?,
+    activeClipIndex: Int,
+    activeClipStartMs: Long,
+    activeLocalClipMs: Long,
+    selectedAudio: EditorAudioClip?,
+    selectedText: EditorTextItem?,
+    selectedEffect: EditorEffectItem?,
+    selectedOverlay: EditorOverlayItem?,
+    transitionClipIndex: Int,
+    playheadMs: Long,
+    totalVideoMs: Long,
+    aspect: PreviewAspect,
+    canvasBg: CanvasBackgroundState,
+    exportRes: String,
+    exportFps: Int,
+    exportBitrateMbps: Int,
+    opticalFlowOn: Boolean,
+    beatsAutoGen: Boolean,
+    beatsIntensity: Float,
+    customBeatsMs: List<Long>,
+    isRecordingVoice: Boolean,
+    voiceRecordSec: Int,
+    trackMetas: List<NexoraTrackMeta>,
+    drawBrushColor: Long,
+    drawBrushWidth: Float,
+    waveformCache: Map<String, List<Float>>,
+    clipProExtrasMap: MutableMap<String, ClipProExtras>,
+    clipComboAnimMap: MutableMap<String, Pair<ComboAnimPreset, Long>>,
+    clipStabilizeMap: MutableMap<String, StabilizeLevel>,
+    onPushUndo: () -> Unit,
+    onActiveSheet: (EditorSubSheet) -> Unit,
+    onActiveProToolTab: (String?) -> Unit,
+    onActiveBatchBTab: (String?) -> Unit,
+    onActiveParitySheet: (String?) -> Unit,
+    onClips: (List<EditorClip>) -> Unit,
+    onAudioClips: (List<EditorAudioClip>) -> Unit,
+    onTextItems: (List<EditorTextItem>) -> Unit,
+    onEffectItems: (List<EditorEffectItem>) -> Unit,
+    onOverlayItems: (List<EditorOverlayItem>) -> Unit,
+    onMarkers: (List<TimelineMarker>) -> Unit,
+    onSelectedClipId: (String?) -> Unit,
+    onSelectedEffectId: (String?) -> Unit,
+    onAspect: (PreviewAspect) -> Unit,
+    onCanvasBg: (CanvasBackgroundState) -> Unit,
+    onExportRes: (String) -> Unit,
+    onExportFps: (Int) -> Unit,
+    onExportBitrateMbps: (Int) -> Unit,
+    onOpticalFlowOn: (Boolean) -> Unit,
+    onBeatsAutoGen: (Boolean) -> Unit,
+    onBeatsIntensity: (Float) -> Unit,
+    onCustomBeatsMs: (List<Long>) -> Unit,
+    onTrackMetas: (List<NexoraTrackMeta>) -> Unit,
+    onAddSticker: (String) -> Unit,
+    onDrawBrushColor: (Long) -> Unit,
+    onDrawBrushWidth: (Float) -> Unit,
+    onUndoStroke: () -> Unit,
+    onClearStrokes: () -> Unit,
+    onSeekTimelineTo: (Long) -> Unit,
+    onToggleRecordVoice: () -> Unit,
+    onExtractAudio: (Boolean) -> Unit,
+    onRunAutoBeats: (EditorClip, Long) -> Unit
+) {
+    if (activeSheet != EditorSubSheet.NONE) {
+        Box(
+            modifier = Modifier.fillMaxWidth().background(Color(0xFF141824)).border(0.5.dp, Color(0xFF273043))
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            when (activeSheet) {
+                EditorSubSheet.VOLUME -> selectedClip?.let { c ->
+                    Column {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Video Volume: ${(c.volume * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable { onActiveSheet(EditorSubSheet.NONE) })
+                        }
+                        Slider(value = c.volume, onValueChange = { v -> onClips(clips.map { if (it.id == c.id) it.copy(volume = v, muted = v == 0f) else it }) }, valueRange = 0f..1f)
+                    }
+                }
+                EditorSubSheet.SPEED -> selectedClip?.let { c ->
+                    Column {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Speed: ${String.format("%.2f", c.speed)}x", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable { onActiveSheet(EditorSubSheet.NONE) })
+                        }
+                        Slider(value = c.speed, onValueChange = { sp -> onClips(clips.map { if (it.id == c.id) it.copy(speed = sp) else it }) }, valueRange = 0.25f..4f)
+                    }
+                }
+                EditorSubSheet.OPACITY -> selectedClip?.let { c ->
+                    Column {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Opacity: ${(c.opacity * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable { onActiveSheet(EditorSubSheet.NONE) })
+                        }
+                        Slider(value = c.opacity, onValueChange = { o -> onClips(clips.map { if (it.id == c.id) it.copy(opacity = o) else it }) }, valueRange = 0.05f..1f)
+                    }
+                }
+                EditorSubSheet.RATIO -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                    PreviewAspect.values().forEach { r ->
+                        Box(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (r == aspect) cyan else Color(0xFF1E2433))
+                            .clickable { onPushUndo(); onAspect(r) }.padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) { Text(r.label, color = if (r == aspect) Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+                EditorSubSheet.EXPORT_RES -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Export Quality", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable { onActiveSheet(EditorSubSheet.NONE) })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("720P", "1080P", "2K", "4K").forEach { res ->
+                            Box(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (res == exportRes) purple else Color(0xFF1E2433))
+                                .clickable { onExportRes(res) }.padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) { Text(res, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(24, 30, 60).forEach { fps ->
+                            Box(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (fps == exportFps) cyan else Color(0xFF1E2433))
+                                .clickable { onExportFps(fps) }.padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) { Text("$fps fps", color = if (fps == exportFps) Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                        }
+                    }
+                }
+                EditorSubSheet.FILTERS_ADJUST, EditorSubSheet.BACKGROUND, EditorSubSheet.KEYFRAME_CURVE -> {
+                    val target = selectedClip ?: activeClip
+                    NexoraStep4SubSheets(
+                        activeSheet = activeSheet,
+                        targetClip = target,
+                        localClipMs = activeLocalClipMs,
+                        canvasBg = canvasBg,
+                        onCloseSheet = { onActiveSheet(EditorSubSheet.NONE) },
+                        onUpdateClip = { u -> onClips(clips.map { if (it.id == u.id) u else it }) },
+                        onUpdateCanvasBg = onCanvasBg,
+                        onSeekLocalClipMs = { localTarget -> onSeekTimelineTo(activeClipStartMs + localTarget) }
+                    )
+                }
+                EditorSubSheet.AUDIO_VOLUME, EditorSubSheet.AUDIO_FADE, EditorSubSheet.AUDIO_SPEED,
+                EditorSubSheet.AUDIO_BEATS, EditorSubSheet.VOICEOVER_RECORD, EditorSubSheet.MARKERS ->
+                    NexoraAudioAndMarkerSubSheets(
+                        activeSheet = activeSheet, selectedAudio = selectedAudio, markers = markers,
+                        playheadMs = playheadMs, isRecordingVoice = isRecordingVoice, voiceRecordSec = voiceRecordSec,
+                        onCloseSheet = { onActiveSheet(EditorSubSheet.NONE) },
+                        onUpdateAudio = { u -> onAudioClips(audioClips.map { if (it.id == u.id) u else it }) },
+                        onAutoDetectBeats = {
+                            val a = selectedAudio ?: return@NexoraAudioAndMarkerSubSheets
+                            val beats = NexoraAudioTrackEngine.detectBeatsMs(waveformCache[a.uri.toString()].orEmpty(), a.timelineDurationMs)
+                            onPushUndo(); onAudioClips(audioClips.map { if (it.id == a.id) it.copy(beatMarkersMs = beats) else it })
+                            Toast.makeText(context, "${beats.size} beats detected", Toast.LENGTH_SHORT).show()
+                        },
+                        onToggleManualBeat = {
+                            val a = selectedAudio ?: return@NexoraAudioAndMarkerSubSheets
+                            val local = (playheadMs - a.startTimelineMs).coerceIn(0L, a.timelineDurationMs)
+                            onPushUndo()
+                            val ex = a.beatMarkersMs.find { abs(it - local) < 150L }
+                            val next = if (ex != null) a.beatMarkersMs - ex else (a.beatMarkersMs + local).sorted()
+                            onAudioClips(audioClips.map { if (it.id == a.id) it.copy(beatMarkersMs = next) else it })
+                        },
+                        onToggleRecordVoice = onToggleRecordVoice,
+                        onAddMarker = { onPushUndo(); onMarkers((markers + TimelineMarker(timeMs = playheadMs, label = "M${markers.size + 1}")).sortedBy { it.timeMs }) },
+                        onJumpToMarker = onSeekTimelineTo,
+                        onDeleteMarker = { id -> onPushUndo(); onMarkers(markers.filterNot { it.id == id }) }
+                    )
+                else -> NexoraStep3SubSheets(
+                    activeSheet = activeSheet,
+                    selectedText = selectedText,
+                    selectedEffect = selectedEffect,
+                    selectedOverlay = selectedOverlay,
+                    activeTransitionClip = clips.getOrNull(transitionClipIndex),
+                    onCloseSheet = { onActiveSheet(EditorSubSheet.NONE) },
+                    onUpdateText = { u -> onTextItems(textItems.map { if (it.id == u.id) u else it }) },
+                    onAddOrReplaceEffect = { preset ->
+                        onPushUndo()
+                        val cur = selectedEffect
+                        if (cur != null) onEffectItems(effectItems.map { if (it.id == cur.id) it.copy(preset = preset) else it })
+                        else {
+                            val added = EditorEffectItem(preset = preset, startTimelineMs = playheadMs, durationMs = 3000L)
+                            onEffectItems(effectItems + added); onSelectedEffectId(added.id)
+                        }
+                    },
+                    onUpdateEffect = { u -> onEffectItems(effectItems.map { if (it.id == u.id) u else it }) },
+                    onUpdateOverlay = { u -> onOverlayItems(overlayItems.map { if (it.id == u.id) u else it }) },
+                    onUpdateTransition = { tr, applyAll ->
+                        onPushUndo()
+                        onClips(
+                            if (applyAll) clips.mapIndexed { idx, c -> if (idx < clips.lastIndex) c.copy(outTransition = tr) else c }
+                            else clips.mapIndexed { idx, c -> if (idx == transitionClipIndex) c.copy(outTransition = tr) else c }
+                        )
+                        if (applyAll) Toast.makeText(context, "Transition applied to all cuts", Toast.LENGTH_SHORT).show()
+                    }
+                )
+            }
+        }
+    }
+
+    activeProToolTab?.let { tabName ->
+        val target = selectedClip ?: activeClip
+        if (target != null) {
+            val curExtras = clipProExtrasMap[target.id] ?: ClipProExtras()
+            NexoraProToolsPanel(
+                activeToolTab = tabName,
+                extras = curExtras,
+                onUpdate = { updated -> clipProExtrasMap[target.id] = updated },
+                onApplySpeedCurve = { preset ->
+                    onPushUndo()
+                    onClips(clips.map { if (it.id == target.id) it.copy(speed = preset.avgSpeed) else it })
+                },
+                onClose = { onActiveProToolTab(null) }
+            )
+        }
+    }
+
+    activeBatchBTab?.let { bTab ->
+        NexoraBatchBPanel(
+            tab = bTab,
+            tracks = trackMetas,
+            onUpdateTracks = onTrackMetas,
+            onNleAction = { action ->
+                when (action) {
+                    "Ripple Del" -> {
+                        val id = selectedClipId ?: activeClip?.id ?: return@NexoraBatchBPanel
+                        onPushUndo()
+                        val (nc, na) = NexoraNleOps.rippleDeleteVideo(clips, audioClips, id)
+                        onClips(nc); onAudioClips(na); onSelectedClipId(null)
+                        Toast.makeText(context, "Ripple deleted", Toast.LENGTH_SHORT).show()
+                    }
+                    "Lift" -> {
+                        val id = selectedClipId ?: activeClip?.id ?: return@NexoraBatchBPanel
+                        onPushUndo()
+                        onClips(clips.map { if (it.id == id) it.copy(disabled = true, muted = true) else it })
+                        Toast.makeText(context, "Clip lifted (gap kept)", Toast.LENGTH_SHORT).show()
+                    }
+                    "Extract" -> onExtractAudio(false)
+                    "Close Gaps" -> {
+                        onPushUndo()
+                        onAudioClips(NexoraNleOps.closeAudioGaps(audioClips))
+                        Toast.makeText(context, "Audio gaps closed", Toast.LENGTH_SHORT).show()
+                    }
+                    "Slip -0.5s" -> {
+                        val c = selectedClip ?: activeClip ?: return@NexoraBatchBPanel
+                        onPushUndo()
+                        onClips(clips.map { if (it.id == c.id) NexoraNleOps.slipClip(it, -500L) else it })
+                    }
+                    "Slip +0.5s" -> {
+                        val c = selectedClip ?: activeClip ?: return@NexoraBatchBPanel
+                        onPushUndo()
+                        onClips(clips.map { if (it.id == c.id) NexoraNleOps.slipClip(it, 500L) else it })
+                    }
+                    "Roll -0.3s" -> {
+                        onPushUndo()
+                        onClips(NexoraNleOps.rollEdit(clips, activeClipIndex, -300L))
+                    }
+                    "Roll +0.3s" -> {
+                        onPushUndo()
+                        onClips(NexoraNleOps.rollEdit(clips, activeClipIndex, 300L))
+                    }
+                }
+            },
+            onAddSticker = onAddSticker,
+            brushColor = drawBrushColor,
+            brushWidth = drawBrushWidth,
+            onBrushColor = onDrawBrushColor,
+            onBrushWidth = onDrawBrushWidth,
+            onUndoStroke = onUndoStroke,
+            onClearStrokes = onClearStrokes,
+            selectedText = selectedText,
+            onUpdateText = { u -> onTextItems(textItems.map { if (it.id == u.id) u else it }) },
+            onClose = { onActiveBatchBTab(null) }
+        )
+    }
+
+    activeParitySheet?.let { pSheet ->
+        val target = selectedClip ?: activeClip
+        when (pSheet) {
+            "ExportSettings" -> NexoraProExportSettingsSheet(
+                totalDurationMs = totalVideoMs,
+                exportRes = exportRes,
+                exportFps = exportFps,
+                bitrateMbps = exportBitrateMbps,
+                opticalFlow = opticalFlowOn,
+                onResChange = onExportRes,
+                onFpsChange = onExportFps,
+                onBitrateChange = onExportBitrateMbps,
+                onOpticalFlowChange = onOpticalFlowOn,
+                onClose = { onActiveParitySheet(null) }
+            )
+            "ProAnim" -> if (target != null) {
+                val curExtras = clipProExtrasMap[target.id] ?: ClipProExtras()
+                val (combo, dur) = clipComboAnimMap[target.id] ?: (ComboAnimPreset.NONE to target.timelineDurationMs)
+                NexoraCapCutAnimSheet(
+                    clipDurationMs = target.timelineDurationMs,
+                    extras = curExtras,
+                    comboPreset = combo,
+                    comboDurationMs = dur,
+                    onUpdateExtras = { clipProExtrasMap[target.id] = it },
+                    onComboChange = { pr, d -> clipComboAnimMap[target.id] = pr to d },
+                    onClose = { onActiveParitySheet(null) }
+                )
+            }
+            "ProBeats" -> {
+                val wf = target?.let { waveformCache[it.uri.toString()] }.orEmpty()
+                val dur = target?.timelineDurationMs ?: totalVideoMs
+                NexoraCapCutBeatsSheet(
+                    waveform = wf,
+                    durationMs = dur,
+                    playheadMs = playheadMs,
+                    beatsMs = customBeatsMs,
+                    autoGenerate = beatsAutoGen,
+                    intensity = beatsIntensity,
+                    onToggleAuto = { on ->
+                        onBeatsAutoGen(on)
+                        if (on && target != null) onRunAutoBeats(target, dur)
+                    },
+                    onIntensityChange = { v ->
+                        onBeatsIntensity(v)
+                        if (beatsAutoGen && wf.isNotEmpty()) {
+                            val thr = (0.92f - v * 0.45f).coerceIn(0.4f, 0.92f)
+                            onCustomBeatsMs(NexoraAudioTrackEngine.detectBeatsMs(wf, dur, thr))
+                        }
+                    },
+                    onAddManualBeat = {
+                        onCustomBeatsMs((customBeatsMs + playheadMs).distinct().sorted())
+                    },
+                    onClearBeats = { onCustomBeatsMs(emptyList()); onBeatsAutoGen(false) },
+                    onClose = { onActiveParitySheet(null) }
+                )
+            }
+            "Stabilize" -> if (target != null) {
+                NexoraStabilizeSheet(
+                    current = clipStabilizeMap[target.id] ?: StabilizeLevel.NONE,
+                    onSelect = { lvl -> clipStabilizeMap[target.id] = lvl },
+                    onClose = { onActiveParitySheet(null) }
+                )
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun ColumnScope.NexoraPreviewSection(
+    isFullscreen: Boolean,
+    aspect: PreviewAspect,
+    cyan: Color,
+    selectedClipId: String?,
+    activeLocalClipMs: Long,
+    playheadMs: Long,
+    clips: List<EditorClip>,
+    activeClip: EditorClip?,
+    evaluatedTransform: EvaluatedTransform,
+    thumbCache: Map<String, List<Bitmap>>,
+    canvasBg: CanvasBackgroundState,
+    exoPlayer: ExoPlayer,
+    clipProExtrasMap: Map<String, ClipProExtras>,
+    clipComboAnimMap: Map<String, Pair<ComboAnimPreset, Long>>,
+    hideVideoTrack: Boolean,
+    hideOverlayTrack: Boolean,
+    hideFxTrack: Boolean,
+    hideTextTrack: Boolean,
+    overlayItems: List<EditorOverlayItem>,
+    overlayBitmapCache: Map<String, Bitmap?>,
+    selectedOverlayId: String?,
+    effectItems: List<EditorEffectItem>,
+    textItems: List<EditorTextItem>,
+    selectedTextId: String?,
+    stickerItems: List<NexoraStickerItem>,
+    drawStrokes: List<NexoraDrawStroke>,
+    drawModeEnabled: Boolean,
+    drawBrushColor: Long,
+    drawBrushWidth: Float,
+    onExitFullscreen: () -> Unit,
+    onClearAllSelection: () -> Unit,
+    onClips: (List<EditorClip>) -> Unit,
+    onSelectOverlay: (String?) -> Unit,
+    onOverlayItems: (List<EditorOverlayItem>) -> Unit,
+    onSelectText: (String?) -> Unit,
+    onTextItems: (List<EditorTextItem>) -> Unit,
+    onStickerItems: (List<NexoraStickerItem>) -> Unit,
+    onAddStroke: (NexoraDrawStroke) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .weight(if (isFullscreen) 1f else 0.85f)
+            .background(Color.Black)
+            .clickable { if (!isFullscreen) onClearAllSelection() },
+        contentAlignment = Alignment.Center
+    ) {
+        val previewMod = if (aspect.ratio != null) Modifier.fillMaxHeight(0.94f).aspectRatio(aspect.ratio!!)
+        else Modifier.fillMaxSize(0.94f)
+        val sampleThumb = activeClip?.let { thumbCache[it.uri.toString()]?.firstOrNull() }
+
+        Box(
+            modifier = previewMod
+                .clip(RoundedCornerShape(4.dp))
+                .border(if (selectedClipId != null) 1.5.dp else 0.dp, if (selectedClipId != null) cyan else Color.Transparent, RoundedCornerShape(4.dp))
+                .pointerInput(selectedClipId, activeLocalClipMs) {
+                    if (selectedClipId != null) {
+                        detectTransformGestures { _, pan, zoom, rotation ->
+                            val id = selectedClipId
+                            onClips(clips.map { c ->
+                                if (c.id != id) c
+                                else {
+                                    val cur = NexoraKeyframeEngine.evaluate(c, activeLocalClipMs)
+                                    val ns = (cur.scale * zoom).coerceIn(0.3f, 3.0f)
+                                    val nx = (cur.offsetX + pan.x).coerceIn(-450f, 450f)
+                                    val ny = (cur.offsetY + pan.y).coerceIn(-450f, 450f)
+                                    val nr = (cur.rotationDeg + rotation) % 360f
+                                    if (c.keyframes.isNotEmpty()) {
+                                        val updatedKfs = NexoraKeyframeEngine.upsertKeyframe(
+                                            c, activeLocalClipMs, ns, nx, ny, nr, cur.opacity
+                                        )
+                                        c.copy(scale = ns, offsetX = nx, offsetY = ny, rotationDeg = nr, keyframes = updatedKfs)
+                                    } else {
+                                        c.copy(scale = ns, offsetX = nx, offsetY = ny, rotationDeg = nr)
+                                    }
+                                }
+                            })
+                        }
+                    }
+                }
+        ) {
+            NexoraCanvasBackgroundLayer(bg = canvasBg, sampleThumb = sampleThumb)
+
+            val liveAnim = activeClip?.let { ac ->
+                val ex = clipProExtrasMap[ac.id] ?: ClipProExtras()
+                val (comboPr, comboDur) = clipComboAnimMap[ac.id] ?: (ComboAnimPreset.NONE to ac.timelineDurationMs)
+                evaluateClipAnimCombined(ex.anim, comboPr, comboDur, activeLocalClipMs, ac.timelineDurationMs)
+            } ?: LiveAnimDelta()
+
+            Box(
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = evaluatedTransform.scale * liveAnim.scaleMul * (if (activeClip?.flipH == true) -1f else 1f)
+                    scaleY = evaluatedTransform.scale * liveAnim.scaleMul
+                    translationX = evaluatedTransform.offsetX + liveAnim.offsetXPx
+                    translationY = evaluatedTransform.offsetY
+                    rotationZ = evaluatedTransform.rotationDeg + liveAnim.rotationDeg
+                    alpha = if (hideVideoTrack) 0f else if (activeClip?.disabled == true) 0.15f else (evaluatedTransform.opacity * liveAnim.alphaMul).coerceIn(0.05f, 1f)
+                }
+            ) {
+                AndroidView(
+                    factory = { ctx -> TextureView(ctx).also { tv -> exoPlayer.setVideoTextureView(tv) } },
+                    modifier = Modifier.fillMaxSize()
+                )
+                NexoraColorAndFilterOverlay(clip = activeClip)
+                activeClip?.let { ac ->
+                    clipProExtrasMap[ac.id]?.mask?.let { mk ->
+                        NexoraMaskPreviewOverlay(mask = mk)
+                    }
+                }
+                activeClip?.let { ac ->
+                    NexoraCanvasSnapCrosshairs(
+                        offsetX = ac.offsetX,
+                        offsetY = ac.offsetY,
+                        isSelected = selectedClipId == ac.id
+                    )
+                }
+            }
+
+            NexoraPreviewLayersOverlay(
+                playheadMs = playheadMs,
+                clips = clips,
+                overlays = if (hideOverlayTrack) emptyList() else overlayItems,
+                overlayBitmaps = overlayBitmapCache,
+                selectedOverlayId = selectedOverlayId,
+                effects = if (hideFxTrack) emptyList() else effectItems,
+                texts = if (hideTextTrack) emptyList() else textItems,
+                selectedTextId = selectedTextId,
+                onSelectOverlay = onSelectOverlay,
+                onDragOverlay = { id, dx, dy ->
+                    onOverlayItems(overlayItems.map {
+                        if (it.id == id) it.copy(xNorm = (it.xNorm + dx).coerceIn(-0.45f, 0.45f), yNorm = (it.yNorm + dy).coerceIn(-0.45f, 0.45f)) else it
+                    })
+                },
+                onSelectText = onSelectText,
+                onDragText = { id, dx, dy ->
+                    onTextItems(textItems.map {
+                        if (it.id == id) it.copy(xNorm = (it.xNorm + dx).coerceIn(-0.45f, 0.45f), yNorm = (it.yNorm + dy).coerceIn(-0.45f, 0.45f)) else it
+                    })
+                }
+            )
+
+            NexoraStickerAndDrawPreviewOverlay(
+                playheadMs = playheadMs,
+                stickers = stickerItems,
+                strokes = drawStrokes,
+                drawModeEnabled = drawModeEnabled,
+                activeBrushColor = drawBrushColor,
+                activeBrushWidth = drawBrushWidth,
+                onDragSticker = { id, dx, dy ->
+                    onStickerItems(stickerItems.map {
+                        if (it.id == id) it.copy(xNorm = (it.xNorm + dx).coerceIn(-0.45f, 0.45f), yNorm = (it.yNorm + dy).coerceIn(-0.45f, 0.45f)) else it
+                    })
+                },
+                onAddStroke = onAddStroke
+            )
+        }
+
+        if (isFullscreen) {
+            Box(
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).clip(RoundedCornerShape(10.dp))
+                    .background(Color.Black.copy(alpha = 0.65f)).clickable(onClick = onExitFullscreen).padding(horizontal = 12.dp, vertical = 8.dp)
+            ) { Text("Exit Fullscreen", color = Color.White, fontSize = 12.sp) }
+        }
+    }
+}
+
+
+@Composable
+private fun NexoraTimelineSection(
+    context: Context,
+    surface: Color,
+    purple: Color,
+    orange: Color,
+    timelineZoom: Float,
+    timelineScroll: androidx.compose.foundation.ScrollState,
+    timelineVScroll: androidx.compose.foundation.ScrollState,
+    pxPerSec: Float,
+    totalTimelineDp: Float,
+    totalDurationMs: Long,
+    playheadMs: Long,
+    mainTrackMuted: Boolean,
+    audioTrackMuted: Boolean,
+    audioTrackSolo: Boolean,
+    audioTrackLocked: Boolean,
+    clips: List<EditorClip>,
+    activeClip: EditorClip?,
+    selectedClipId: String?,
+    audioClips: List<EditorAudioClip>,
+    selectedAudioClipId: String?,
+    textItems: List<EditorTextItem>,
+    selectedTextId: String?,
+    effectItems: List<EditorEffectItem>,
+    selectedEffectId: String?,
+    overlayItems: List<EditorOverlayItem>,
+    selectedOverlayId: String?,
+    markers: List<TimelineMarker>,
+    thumbCache: Map<String, List<Bitmap>>,
+    waveformCache: Map<String, List<Float>>,
+    onTimelineZoom: (Float) -> Unit,
+    onSeekTimelineTo: (Long) -> Unit,
+    onPushUndo: () -> Unit,
+    onClearAllSelection: () -> Unit,
+    onToggleMainMute: () -> Unit,
+    onCaptureCover: () -> Unit,
+    onClips: (List<EditorClip>) -> Unit,
+    onSelectedClipId: (String?) -> Unit,
+    onOpenTransition: (Int) -> Unit,
+    onAddVideo: () -> Unit,
+    onToggleAudioMute: () -> Unit,
+    onToggleAudioSolo: () -> Unit,
+    onToggleAudioLock: () -> Unit,
+    onAddAudio: () -> Unit,
+    onAudioClips: (List<EditorAudioClip>) -> Unit,
+    onSelectedAudioClipId: (String?) -> Unit,
+    onAddText: () -> Unit,
+    onTextItems: (List<EditorTextItem>) -> Unit,
+    onSelectedTextId: (String?) -> Unit,
+    onAddEffect: () -> Unit,
+    onEffectItems: (List<EditorEffectItem>) -> Unit,
+    onSelectedEffectId: (String?) -> Unit,
+    onAddOverlay: () -> Unit,
+    onOverlayItems: (List<EditorOverlayItem>) -> Unit,
+    onSelectedOverlayId: (String?) -> Unit
+) {
+    val density = LocalDensity.current
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(220.dp)
+            .background(Color(0xFF0D1017))
+            .pointerInput(timelineZoom) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    do {
+                        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                        if (event.changes.count { it.pressed } >= 2) {
+                            val z = event.calculateZoom()
+                            if (abs(z - 1f) > 0.006f) onTimelineZoom((timelineZoom * z).coerceIn(0.4f, 5.0f))
+                            event.changes.forEach { it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
+    ) {
+        val halfW = maxWidth / 2
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(timelineVScroll)
+                .horizontalScroll(timelineScroll)
+                .padding(horizontal = halfW, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Box(modifier = Modifier.width(totalTimelineDp.dp + 120.dp).height(18.dp)) {
+                val totalSecs = (totalDurationMs / 1000L).toInt().coerceAtLeast(1)
+                val showFrames = pxPerSec >= 110f
+                for (s in 0..totalSecs) {
+                    val xDp = (s * pxPerSec).dp
+                    Text(String.format("%02d:%02d", s / 60, s % 60), color = Color(0xFF64748B), fontSize = 9.sp, modifier = Modifier.offset(x = xDp))
+                    if (showFrames && s < totalSecs) {
+                        Text("10f", color = Color(0xFF475569), fontSize = 8.sp, modifier = Modifier.offset(x = xDp + (pxPerSec * 0.33f).dp))
+                        Text("20f", color = Color(0xFF475569), fontSize = 8.sp, modifier = Modifier.offset(x = xDp + (pxPerSec * 0.66f).dp))
+                    }
+                }
+                markers.forEach { m ->
+                    val mx = ((m.timeMs / 1000f) * pxPerSec).dp
+                    Text("🚩", fontSize = 10.sp, modifier = Modifier.offset(x = mx, y = 6.dp).clickable { onSeekTimelineTo(m.timeMs) })
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(modifier = Modifier.offset(x = (-118).dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(
+                        modifier = Modifier.width(52.dp).height(52.dp).clip(RoundedCornerShape(8.dp))
+                            .background(if (mainTrackMuted) Color(0xFF3F1D24) else surface)
+                            .border(1.dp, if (mainTrackMuted) Color(0xFFEF4444) else Color(0xFF273043), RoundedCornerShape(8.dp))
+                            .clickable(onClick = onToggleMainMute),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(if (mainTrackMuted) "🔇" else "🔊", fontSize = 13.sp)
+                            Text(if (mainTrackMuted) "Muted" else "Mute", color = Color(0xFFCBD5E1), fontSize = 8.sp)
+                        }
+                    }
+                    Box(
+                        modifier = Modifier.width(54.dp).height(52.dp).clip(RoundedCornerShape(8.dp))
+                            .background(surface).border(1.dp, Color(0xFF273043), RoundedCornerShape(8.dp))
+                            .clickable(onClick = onCaptureCover),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("🖼️", fontSize = 13.sp)
+                            Text("Cover", color = Color(0xFFCBD5E1), fontSize = 8.sp)
+                        }
+                    }
+                }
+
+                Row(modifier = Modifier.offset(x = (-110).dp), verticalAlignment = Alignment.CenterVertically) {
+                    clips.forEachIndexed { index, clip ->
+                        val clipW = ((clip.timelineDurationMs / 1000f) * pxPerSec).coerceAtLeast(48f)
+                        val isSelected = clip.id == selectedClipId
+                        val thumbs = thumbCache[clip.uri.toString()].orEmpty()
+
+                        Box(
+                            modifier = Modifier.width(clipW.dp).height(52.dp).clip(RoundedCornerShape(6.dp))
+                                .background(if (clip.isFreezeFrame) Color(0xFF1E3A5F) else Color(0xFF1E293B))
+                                .border(if (isSelected) 2.dp else 1.dp, if (isSelected) Color.White else Color(0xFF334155), RoundedCornerShape(6.dp))
+                                .clickable {
+                                    val wasSel = isSelected
+                                    onClearAllSelection()
+                                    if (!wasSel) onSelectedClipId(clip.id)
+                                }
+                        ) {
+                            if (thumbs.isNotEmpty()) {
+                                Row(modifier = Modifier.fillMaxSize()) {
+                                    val tileCount = (clipW / 44f).toInt().coerceIn(1, 16)
+                                    for (t in 0 until tileCount) {
+                                        Image(bitmap = thumbs[t % thumbs.size].asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).fillMaxHeight())
+                                    }
+                                }
+                            }
+                            Text(
+                                text = when {
+                                    clip.isFreezeFrame -> "❄ Freeze 3s"
+                                    clip.speed != 1f -> "${formatTimecode(clip.timelineDurationMs)} · ${clip.speed}x"
+                                    else -> formatTimecode(clip.timelineDurationMs)
+                                },
+                                color = Color.White, fontSize = 8.sp,
+                                modifier = Modifier.align(Alignment.TopStart).padding(3.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(3.dp)).padding(horizontal = 3.dp, vertical = 1.dp)
+                            )
+                            clip.keyframes.forEach { kf ->
+                                val kfX = ((kf.timeMs / 1000f) * pxPerSec).coerceIn(4f, clipW - 12f)
+                                Text("◆", color = Color(0xFFF472B6), fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterStart).offset(x = kfX.dp))
+                            }
+                            if (isSelected && !clip.isFreezeFrame) {
+                                Box(modifier = Modifier.align(Alignment.CenterStart).width(11.dp).fillMaxHeight().background(Color.White)
+                                    .pointerInput(clip.id, timelineZoom) {
+                                        detectHorizontalDragGestures(onDragStart = { onPushUndo() }) { _, drag ->
+                                            val d = ((drag / density.density) / pxPerSec * 1000f * clip.speed).toLong()
+                                            onClips(clips.map { c -> if (c.id == clip.id) c.copy(trimStartMs = (c.trimStartMs + d).coerceIn(0L, c.trimEndMs - 300L)) else c })
+                                        }
+                                    })
+                                Box(modifier = Modifier.align(Alignment.CenterEnd).width(11.dp).fillMaxHeight().background(Color.White)
+                                    .pointerInput(clip.id, timelineZoom) {
+                                        detectHorizontalDragGestures(onDragStart = { onPushUndo() }) { _, drag ->
+                                            val d = ((drag / density.density) / pxPerSec * 1000f * clip.speed).toLong()
+                                            onClips(clips.map { c -> if (c.id == clip.id) c.copy(trimEndMs = (c.trimEndMs + d).coerceIn(c.trimStartMs + 300L, c.sourceDurationMs)) else c })
+                                        }
+                                    })
+                            }
+                        }
+
+                        if (index < clips.lastIndex) {
+                            val hasTr = clip.outTransition.type != TransitionType.NONE
+                            Box(
+                                modifier = Modifier.padding(horizontal = 2.dp).size(20.dp).clip(RoundedCornerShape(4.dp))
+                                    .background(if (hasTr) purple else Color.White)
+                                    .clickable { onOpenTransition(index) },
+                                contentAlignment = Alignment.Center
+                            ) { Text(if (hasTr) "✦" else "|", color = if (hasTr) Color.White else Color.Black, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold) }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(Color.White)
+                            .clickable(onClick = onAddVideo),
+                        contentAlignment = Alignment.Center
+                    ) { Text("+", color = Color.Black, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+                }
+            }
+
+            NexoraAudioTrackRow(
+                audioClips = audioClips, selectedAudioClipId = selectedAudioClipId,
+                audioTrackMuted = audioTrackMuted, audioTrackSolo = audioTrackSolo, audioTrackLocked = audioTrackLocked,
+                pxPerSec = pxPerSec, totalTimelineDp = totalTimelineDp, waveforms = waveformCache,
+                onToggleMute = onToggleAudioMute, onToggleSolo = onToggleAudioSolo, onToggleLock = onToggleAudioLock,
+                onAddAudioClick = onAddAudio,
+                onSelectAudioClip = { id -> onClearAllSelection(); onSelectedAudioClipId(id) },
+                onDragStart = onPushUndo,
+                onMoveAudioClip = { id, d -> onAudioClips(audioClips.map { a -> if (a.id == id) a.copy(startTimelineMs = (a.startTimelineMs + d).coerceAtLeast(0L)) else a }) },
+                onTrimAudioStart = { id, d -> onAudioClips(audioClips.map { a -> if (a.id == id) a.copy(trimStartMs = (a.trimStartMs + d).coerceIn(0L, a.trimEndMs - 300L)) else a }) },
+                onTrimAudioEnd = { id, d -> onAudioClips(audioClips.map { a -> if (a.id == id) a.copy(trimEndMs = (a.trimEndMs + d).coerceIn(a.trimStartMs + 300L, a.sourceDurationMs)) else a }) }
+            )
+
+            NexoraGenericLayerTrackRow(
+                icon = "T", emptyLabel = "+ Add text", barColor = Color(0xFF9A3412), borderColor = orange,
+                items = textItems.map { Triple(it.id, it.startTimelineMs to it.durationMs, "T  ${it.text}") },
+                selectedId = selectedTextId, pxPerSec = pxPerSec, totalTimelineDp = totalTimelineDp,
+                onAddClick = onAddText, onSelect = { id -> onClearAllSelection(); onSelectedTextId(id) }, onDragStart = onPushUndo,
+                onMove = { id, d -> onTextItems(textItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L)) else it }) },
+                onTrimStart = { id, d -> onTextItems(textItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L), durationMs = (it.durationMs - d).coerceAtLeast(400L)) else it }) },
+                onTrimEnd = { id, d -> onTextItems(textItems.map { if (it.id == id) it.copy(durationMs = (it.durationMs + d).coerceAtLeast(400L)) else it }) }
+            )
+
+            NexoraGenericLayerTrackRow(
+                icon = "✦", emptyLabel = "+ Add effect", barColor = Color(0xFF4C1D95), borderColor = purple,
+                items = effectItems.map { Triple(it.id, it.startTimelineMs to it.durationMs, "${it.targetObject} | ${it.preset.label}") },
+                selectedId = selectedEffectId, pxPerSec = pxPerSec, totalTimelineDp = totalTimelineDp,
+                onAddClick = onAddEffect, onSelect = { id -> onClearAllSelection(); onSelectedEffectId(id) }, onDragStart = onPushUndo,
+                onMove = { id, d -> onEffectItems(effectItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L)) else it }) },
+                onTrimStart = { id, d -> onEffectItems(effectItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L), durationMs = (it.durationMs - d).coerceAtLeast(400L)) else it }) },
+                onTrimEnd = { id, d -> onEffectItems(effectItems.map { if (it.id == id) it.copy(durationMs = (it.durationMs + d).coerceAtLeast(400L)) else it }) }
+            )
+
+            NexoraGenericLayerTrackRow(
+                icon = "⧉", emptyLabel = "+ Add overlay", barColor = Color(0xFF115E59), borderColor = Color(0xFF14B8A6),
+                items = overlayItems.map { Triple(it.id, it.startTimelineMs to it.durationMs, "PIP · ${it.label}") },
+                selectedId = selectedOverlayId, pxPerSec = pxPerSec, totalTimelineDp = totalTimelineDp,
+                onAddClick = onAddOverlay, onSelect = { id -> onClearAllSelection(); onSelectedOverlayId(id) }, onDragStart = onPushUndo,
+                onMove = { id, d -> onOverlayItems(overlayItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L)) else it }) },
+                onTrimStart = { id, d -> onOverlayItems(overlayItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L), durationMs = (it.durationMs - d).coerceAtLeast(400L)) else it }) },
+                onTrimEnd = { id, d -> onOverlayItems(overlayItems.map { if (it.id == id) it.copy(durationMs = (it.durationMs + d).coerceAtLeast(400L)) else it }) }
+            )
+        }
+
+        Box(modifier = Modifier.align(Alignment.Center).width(2.dp).fillMaxHeight().background(Color.White))
+    }
+}
+
+
+@Composable
+private fun NexoraEditorTopBar(
+    initialLabel: String,
+    exportRes: String,
+    exportFps: Int,
+    purple: Color,
+    cyan: Color,
+    onClose: () -> Unit,
+    onToggleExportSettings: () -> Unit,
+    onExportClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(50.dp).background(Color(0xFF0E111A)).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(modifier = Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF1E2433)).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
+                Text("✕", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            }
+            Text(initialLabel, color = Color(0xFFCBD5E1), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 115.dp))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF1E2433))
+                    .clickable(onClick = onToggleExportSettings)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) { Text("$exportRes · ${exportFps}fps ▾", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+            Box(
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Brush.linearGradient(listOf(purple, cyan)))
+                    .clickable(onClick = onExportClick)
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+            ) { Text("Export", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
+
+@Composable
+private fun NexoraEditorTransportBar(
+    context: Context,
+    cyan: Color,
+    playheadMs: Long,
+    totalDurationMs: Long,
+    isPlaying: Boolean,
+    selectedClipId: String?,
+    selectedClip: EditorClip?,
+    clips: List<EditorClip>,
+    magneticSnap: Boolean,
+    canUndo: Boolean,
+    canRedo: Boolean,
+    onFullscreen: () -> Unit,
+    onJumpPrev: () -> Unit,
+    onJumpNext: () -> Unit,
+    onPlayPause: () -> Unit,
+    onToggleSnap: () -> Unit,
+    onPushUndo: () -> Unit,
+    onClips: (List<EditorClip>) -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(42.dp).background(Color(0xFF0E111A)).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("⛶", color = Color.White, fontSize = 15.sp, modifier = Modifier.clickable(onClick = onFullscreen).padding(3.dp))
+            Text("${formatTimecode(playheadMs)} / ${formatTimecode(totalDurationMs)}", color = Color(0xFF94A3B8), fontSize = 11.sp)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("⏮", color = Color(0xFF94A3B8), fontSize = 13.sp, modifier = Modifier.clickable(onClick = onJumpPrev).padding(4.dp))
+            Box(modifier = Modifier.size(32.dp).clip(CircleShape).background(Color(0xFF1E2433)).clickable(onClick = onPlayPause), contentAlignment = Alignment.Center) {
+                Text(if (isPlaying) "❚❚" else "▶", color = Color.White, fontSize = 12.sp)
+            }
+            Text("⏭", color = Color(0xFF94A3B8), fontSize = 13.sp, modifier = Modifier.clickable(onClick = onJumpNext).padding(4.dp))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (selectedClipId != null) {
+                Box(
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF3B1D38))
+                        .border(1.dp, Color(0xFFEC4899), RoundedCornerShape(6.dp))
+                        .clickable {
+                            val c = selectedClip ?: return@clickable
+                            val idx = clips.indexOfFirst { it.id == c.id }
+                            val clipStart = clips.take(idx).sumOf { it.timelineDurationMs }
+                            val localMs = (playheadMs - clipStart).coerceIn(0L, c.timelineDurationMs)
+                            onPushUndo()
+                            val existing = c.keyframes.find { abs(it.timeMs - localMs) < 120L }
+                            val updatedKfs = if (existing != null) c.keyframes - existing else {
+                                val ev = NexoraKeyframeEngine.evaluate(c, localMs)
+                                NexoraKeyframeEngine.upsertKeyframe(c, localMs, ev.scale, ev.offsetX, ev.offsetY, ev.rotationDeg, ev.opacity)
+                            }
+                            onClips(clips.map { if (it.id == c.id) it.copy(keyframes = updatedKfs) else it })
+                            Toast.makeText(context, if (existing != null) "Keyframe removed" else "Keyframe added ◆ (pinch/drag video)", Toast.LENGTH_SHORT).show()
+                        }
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) { Text("+◇", color = Color(0xFFF472B6), fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+            }
+            Text(
+                if (magneticSnap) "🧲" else "○", fontSize = 12.sp,
+                color = if (magneticSnap) cyan else Color(0xFF64748B),
+                modifier = Modifier.clickable(onClick = onToggleSnap).padding(3.dp)
+            )
+            Text("↶", color = if (canUndo) Color.White else Color(0xFF475569), fontSize = 17.sp, modifier = Modifier.clickable(enabled = canUndo, onClick = onUndo).padding(3.dp))
+            Text("↷", color = if (canRedo) Color.White else Color(0xFF475569), fontSize = 17.sp, modifier = Modifier.clickable(enabled = canRedo, onClick = onRedo).padding(3.dp))
         }
     }
 }
