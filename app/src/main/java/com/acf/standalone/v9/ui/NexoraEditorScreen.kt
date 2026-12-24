@@ -146,6 +146,7 @@ fun NexoraEditorScreen(
     // Step 5: Export Dialog + Autosave/Restore State
     val scope = rememberCoroutineScope()
     var showExportDialog by remember { mutableStateOf(false) }
+    var showGeminiChatDialog by remember { mutableStateOf(false) }
     var exportPercent by remember { mutableIntStateOf(0) }
     var exportStatus by remember { mutableStateOf("") }
     var exportResult by remember { mutableStateOf<ExportResult?>(null) }
@@ -780,6 +781,7 @@ fun NexoraEditorScreen(
                     activeBatchBTab = null
                     activeParitySheet = if (activeParitySheet == "ExportSettings") null else "ExportSettings"
                 },
+                onOpenGemini = { showGeminiChatDialog = true },
                 onExportClick = {
                     if (isPlaying) startOrPausePlayback()
                     showExportDialog = true
@@ -1277,6 +1279,13 @@ fun NexoraEditorScreen(
                 }
             )
         }
+    }
+
+    if (showGeminiChatDialog) {
+        NexoraGeminiEditorChatDialog(
+            context = context,
+            onDismiss = { showGeminiChatDialog = false }
+        )
     }
 
     NexoraEditorDialogs(
@@ -2619,6 +2628,7 @@ private fun NexoraEditorTopBar(
     cyan: Color,
     onClose: () -> Unit,
     onToggleExportSettings: () -> Unit,
+    onOpenGemini: () -> Unit = {},
     onExportClick: () -> Unit
 ) {
     Row(
@@ -2633,6 +2643,14 @@ private fun NexoraEditorTopBar(
             Text(initialLabel, color = Color(0xFFCBD5E1), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 115.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            NexoraAnimatedIconButton(
+                icon = "✦",
+                motion = NexoraIconMotion.PULSE_GLOW,
+                size = 30.dp,
+                idleBg = Color(0xFF132A2E),
+                idleTint = cyan,
+                onClick = onOpenGemini
+            )
             Box(
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF1E2433))
                     .clickable(onClick = onToggleExportSettings)
