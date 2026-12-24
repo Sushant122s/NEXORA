@@ -281,6 +281,25 @@ fun NexoraProToolsPanel(
                     Text("Enhance Voice", color = Color(0xFFCBD5E1), fontSize = 11.sp)
                     Switch(checked = extras.enhanceVoice, onCheckedChange = { onUpdate(extras.copy(enhanceVoice = it)) })
                 }
+                Text("Voice Changer", color = Color(0xFF94A3B8), fontSize = 10.sp)
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        "Normal" to 1.0f,
+                        "Deep" to 0.72f,
+                        "Robot" to 0.90f,
+                        "Baby" to 1.28f,
+                        "Chipmunk" to 1.45f,
+                        "Helium" to 1.70f
+                    ).forEach { (label, pitch) ->
+                        val sel = kotlin.math.abs(extras.audioPitch - pitch) < 0.04f
+                        Box(
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                .background(if (sel) cyan else Color(0xFF1E2433))
+                                .clickable { onUpdate(extras.copy(audioPitch = pitch)) }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) { Text(label, color = if (sel) Color.Black else Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Pitch ${String.format("%.1f", extras.audioPitch)}x", color = Color(0xFFCBD5E1), fontSize = 10.sp, modifier = Modifier.width(66.dp))
                     Slider(value = extras.audioPitch, onValueChange = { onUpdate(extras.copy(audioPitch = it)) }, valueRange = 0.5f..2.0f, modifier = Modifier.weight(1f))
