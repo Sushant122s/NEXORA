@@ -49,7 +49,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import com.acf.standalone.v9.engine.NexoraBugDetector
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -293,6 +295,16 @@ fun NexoraEditorScreen(
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 if (!playing && activeClip?.isFreezeFrame != true) isPlaying = false
+            }
+            override fun onPlayerError(error: PlaybackException) {
+                NexoraBugDetector.report(
+                    context = context,
+                    category = "PLAYER",
+                    action = "exoPlayer.onPlayerError",
+                    reason = "${error.errorCodeName}: ${error.message}",
+                    throwable = error,
+                    extraState = "clip=${activeClip?.label}, playhead=$playheadMs, total=$totalDurationMs"
+                )
             }
         }
         exoPlayer.addListener(listener)
@@ -619,12 +631,17 @@ fun NexoraEditorScreen(
         textItems = textItems + item; clearAllSelection(); selectedTextId = item.id; activeSheet = EditorSubSheet.TEXT_EDITOR
     }
 
-    fun splitVideoClip() {
+    fun splitVideoClip() = NexoraBugDetector.guard(
+        context = context,
+        category = "SPLIT",
+        action = "splitVideoClip",
+        extraState = "clips=${clips.size}, playhead=$playheadMs"
+    ) {
         val (idx, srcPos) = clipAtTimelineMs(playheadMs)
-        val target = clips.getOrNull(idx) ?: return
+        val target = clips.getOrNull(idx) ?: return@guard
         if (target.isFreezeFrame || srcPos - target.trimStartMs < 250L || target.trimEndMs - srcPos < 250L) {
             Toast.makeText(context, "Playhead ko clip ke beech mein rakho", Toast.LENGTH_SHORT).show()
-            return
+            return@guard
         }
         pushUndo()
         val left = target.copy(trimEndMs = srcPos)
@@ -772,6 +789,15 @@ fun NexoraEditorScreen(
                                         }
                                     )
                                     exportResult = res
+                                    if (!res.success) {
+                                        NexoraBugDetector.report(
+                                            context = context,
+                                            category = "EXPORT",
+                                            action = "exportProject",
+                                            reason = res.message,
+                                            extraState = "clips=${clips.size}, res=$exportRes, fps=$exportFps, audio=${audioClips.size}, fx=${effectItems.size}"
+                                        )
+                                    }
                                 }
                             }
                             .padding(horizontal = 14.dp, vertical = 6.dp)
@@ -1636,7 +1662,7 @@ fun NexoraEditorScreen(
 @Composable
 private fun BackToolbarBtn(onClick: () -> Unit) {
     Box(
-        modifier = Modifier.size(width = 36.dp, height = 44.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1E2433)).clickable(onClick = onClick),
+        modifier = Modifier.size(width = 36.dp, height = 44.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1E2433)).clickable { NexoraBugDetector.crumb("TAP:Back"); onClick() },
         contentAlignment = Alignment.Center
     ) { Text("«", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
 }
@@ -1644,7 +1670,7 @@ private fun BackToolbarBtn(onClick: () -> Unit) {
 @Composable
 private fun ToolbarBtn(icon: String, label: String, onClick: () -> Unit) {
     Column(
-        modifier = Modifier.widthIn(min = 52.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 7.dp, vertical = 5.dp),
+        modifier = Modifier.widthIn(min = 52.dp).clip(RoundedCornerShape(8.dp)).clickable { NexoraBugDetector.crumb("TAP:$label"); onClick() }.padding(horizontal = 7.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {

@@ -2,6 +2,7 @@ package com.acf.standalone.v9.ui
 
 import android.content.Context
 import android.net.Uri
+import com.acf.standalone.v9.engine.NexoraAudioEqState
 import com.acf.standalone.v9.engine.NexoraTextLayer
 import com.acf.standalone.v9.engine.NexoraV9ExportEngine
 import com.acf.standalone.v9.engine.ProTextStyle
@@ -32,6 +33,8 @@ object NexoraEditorExportEngine {
         canvasBg: CanvasBackgroundState = CanvasBackgroundState(),
         exportRes: String = "1080P",
         exportFps: Int = 30,
+        bitrateMbps: Int = 19,
+        opticalFlow: Boolean = false,
         clipExtras: Map<String, ClipProExtras> = emptyMap(),
         onProgress: (percent: Int, status: String) -> Unit
     ): ExportResult {
@@ -42,6 +45,17 @@ object NexoraEditorExportEngine {
 
         val primary = validClips.first()
         val primaryExtras = clipExtras[primary.id] ?: ClipProExtras()
+        val mappedAudioEq = when {
+            primaryExtras.reduceNoise -> NexoraAudioEqState(bassDb = -2f, midDb = 1.5f, trebleDb = -2.5f, noiseGate = 0.35f, presetId = "denoise")
+            primaryExtras.enhanceVoice -> NexoraAudioEqState(bassDb = -1.5f, midDb = 4.5f, trebleDb = 2f, noiseGate = 0.2f, presetId = "voice")
+            primaryExtras.eqPreset == AudioEqPreset.BASS -> NexoraAudioEqState(bassDb = 6f, midDb = 0f, trebleDb = 1f, presetId = "bass")
+            primaryExtras.eqPreset == AudioEqPreset.VOCAL -> NexoraAudioEqState(bassDb = -3f, midDb = 5f, trebleDb = 3f, presetId = "vocal")
+            primaryExtras.eqPreset == AudioEqPreset.CINEMA -> NexoraAudioEqState(bassDb = 5f, midDb = 1f, trebleDb = 4f, presetId = "cinema")
+            primaryExtras.eqPreset == AudioEqPreset.LOFI -> NexoraAudioEqState(bassDb = 3f, midDb = -1f, trebleDb = -5f, presetId = "lofi")
+            primaryExtras.eqPreset == AudioEqPreset.PODCAST -> NexoraAudioEqState(bassDb = 2f, midDb = 4f, trebleDb = 2f, noiseGate = 0.2f, presetId = "podcast")
+            else -> NexoraAudioEqState()
+        }
+
         val mappedMaskType = when (primaryExtras.mask.shape) {
             NexoraMaskShape.NONE -> 0
             NexoraMaskShape.LINEAR -> 1
@@ -176,6 +190,8 @@ object NexoraEditorExportEngine {
                 rotationDeg = primary.rotationDeg,
                 flipX = primary.flipH,
                 targetFps = exportFps,
+                targetBitrateMbps = (if (opticalFlow) (bitrateMbps * 1.1f).toInt() else bitrateMbps).coerceIn(4, 100),
+                audioEq = mappedAudioEq,
                 targetHeight = targetHeight,
                 attachedAudioUri = customAudio?.uri,
                 clips = v9Clips,
