@@ -390,3 +390,33 @@ fun evaluateSpeedCurveAt(preset: SpeedCurvePreset, normalizedTime: Float): Float
     }
     return preset.avgSpeed.coerceIn(0.25f, 4f)
 }
+
+
+/**
+ * Live preview transition effect rendered near the end of a clip before a cut.
+ */
+@Composable
+fun NexoraTransitionPreviewOverlay(
+    transition: ClipTransition,
+    localClipMs: Long,
+    clipDurationMs: Long,
+    modifier: Modifier = Modifier
+) {
+    if (transition.type == TransitionType.NONE || clipDurationMs < 400L) return
+    val d = transition.durationMs.coerceIn(180L, (clipDurationMs / 2L).coerceAtLeast(180L))
+    val startMs = (clipDurationMs - d).coerceAtLeast(0L)
+    if (localClipMs < startMs || localClipMs > clipDurationMs) return
+    val t = ((localClipMs - startMs).toFloat() / d.toFloat()).coerceIn(0f, 1f)
+    Canvas(modifier = modifier.fillMaxSize()) {
+        when (transition.type) {
+            TransitionType.BLACK_FADE -> drawRect(Color.Black.copy(alpha = (t * 0.92f).coerceIn(0f, 0.92f)))
+            TransitionType.WHITE_FLASH -> drawRect(Color.White.copy(alpha = (t * 0.90f).coerceIn(0f, 0.90f)))
+            TransitionType.GLITCH -> {
+                val band = size.height / 6f
+                drawRect(Color(0xFF00F0FF).copy(alpha = 0.25f * t), topLeft = Offset(0f, band * (t * 4f)), size = androidx.compose.ui.geometry.Size(size.width, band * 0.45f))
+                drawRect(Color(0xFFFF006E).copy(alpha = 0.25f * t), topLeft = Offset(0f, band * (1f + t * 3f)), size = androidx.compose.ui.geometry.Size(size.width, band * 0.35f))
+            }
+            else -> drawRect(Color.Black.copy(alpha = 0.22f * t))
+        }
+    }
+}

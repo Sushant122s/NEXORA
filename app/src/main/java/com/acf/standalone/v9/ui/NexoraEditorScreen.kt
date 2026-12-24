@@ -2130,6 +2130,11 @@ private fun ColumnScope.NexoraPreviewSection(
                             strength = ex.chromaStrength
                         )
                     }
+                    NexoraTransitionPreviewOverlay(
+                        transition = ac.outTransition,
+                        localClipMs = activeLocalClipMs,
+                        clipDurationMs = ac.timelineDurationMs
+                    )
                 }
                 activeClip?.let { ac ->
                     NexoraCanvasSnapCrosshairs(
