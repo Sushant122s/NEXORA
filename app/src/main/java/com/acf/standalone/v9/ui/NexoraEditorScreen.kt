@@ -336,6 +336,11 @@ fun NexoraEditorScreen(
     val hideTextTrack = trackMetas.find { it.id == "text_main" }?.hidden == true
     val hideFxTrack = trackMetas.find { it.id == "fx_main" }?.hidden == true
     val hideOverlayTrack = trackMetas.find { it.id == "overlay_main" }?.hidden == true
+    val lockVideoTrack = trackMetas.find { it.id == "video_main" }?.locked == true
+    val lockAudioTrack = trackMetas.find { it.id == "audio_main" }?.locked == true
+    val lockTextTrack = trackMetas.find { it.id == "text_main" }?.locked == true
+    val lockFxTrack = trackMetas.find { it.id == "fx_main" }?.locked == true
+    val lockOverlayTrack = trackMetas.find { it.id == "overlay_main" }?.locked == true
     val activeExtras = activeClip?.let { clipProExtrasMap[it.id] } ?: ClipProExtras()
 
     LaunchedEffect(activeClip?.volume, activeClip?.muted, activeClip?.speed, mainTrackMuted, audioTrackSolo, hideVideoTrack, activeExtras.audioPitch) {
@@ -942,7 +947,7 @@ fun NexoraEditorScreen(
                     val (_, srcPos) = clipAtTimelineMs(playheadMs)
                     coverPreview = extractSingleFrame(context, c.uri, srcPos)
                 },
-                onClips = { clips = it },
+                onClips = { if (!lockVideoTrack) clips = it else Toast.makeText(context, "Video track locked 🔒", Toast.LENGTH_SHORT).show() },
                 onSelectedClipId = { selectedClipId = it },
                 onOpenTransition = { idx -> clearAllSelection(); transitionClipIndex = idx; activeSheet = EditorSubSheet.TRANSITION_PICKER },
                 onAddVideo = { replaceMode = false; videoPicker.launch(arrayOf("video/*")) },
@@ -950,16 +955,16 @@ fun NexoraEditorScreen(
                 onToggleAudioSolo = { pushUndo(); audioTrackSolo = !audioTrackSolo },
                 onToggleAudioLock = { audioTrackLocked = !audioTrackLocked },
                 onAddAudio = { audioPicker.launch(arrayOf("audio/*")) },
-                onAudioClips = { audioClips = it },
+                onAudioClips = { if (!lockAudioTrack) audioClips = it else Toast.makeText(context, "Audio track locked 🔒", Toast.LENGTH_SHORT).show() },
                 onSelectedAudioClipId = { selectedAudioClipId = it },
                 onAddText = { addNewText() },
-                onTextItems = { textItems = it },
+                onTextItems = { if (!lockTextTrack) textItems = it else Toast.makeText(context, "Text track locked 🔒", Toast.LENGTH_SHORT).show() },
                 onSelectedTextId = { selectedTextId = it },
                 onAddEffect = { clearAllSelection(); activeSheet = EditorSubSheet.EFFECT_PICKER },
-                onEffectItems = { effectItems = it },
+                onEffectItems = { if (!lockFxTrack) effectItems = it else Toast.makeText(context, "Effects track locked 🔒", Toast.LENGTH_SHORT).show() },
                 onSelectedEffectId = { selectedEffectId = it },
                 onAddOverlay = { overlayPicker.launch(arrayOf("image/*", "video/*")) },
-                onOverlayItems = { overlayItems = it },
+                onOverlayItems = { if (!lockOverlayTrack) overlayItems = it else Toast.makeText(context, "Overlay track locked 🔒", Toast.LENGTH_SHORT).show() },
                 onSelectedOverlayId = { selectedOverlayId = it }
             )
 
@@ -1215,7 +1220,7 @@ private fun NexoraEditorDialogs(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LinearProgressIndicator(
-                        progress = (exportPercent / 100f).coerceIn(0f, 1f),
+                        progress = { (exportPercent / 100f).coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth(),
                         color = cyan,
                         trackColor = Color(0xFF1E293B)
