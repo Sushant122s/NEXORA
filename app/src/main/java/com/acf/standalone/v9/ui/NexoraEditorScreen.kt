@@ -119,6 +119,15 @@ fun NexoraEditorScreen(
     val clipProExtrasMap = remember { mutableStateMapOf<String, ClipProExtras>() }
     var activeProToolTab by remember { mutableStateOf<String?>(null) }
     var activeBatchBTab by remember { mutableStateOf<String?>(null) }
+    var activeParitySheet by remember { mutableStateOf<String?>(null) }
+    var exportBitrateMbps by remember { mutableIntStateOf(19) }
+    var opticalFlowOn by remember { mutableStateOf(false) }
+    var magneticLinked by remember { mutableStateOf(true) }
+    var beatsAutoGen by remember { mutableStateOf(false) }
+    var beatsIntensity by remember { mutableFloatStateOf(0.55f) }
+    var customBeatsMs by remember { mutableStateOf<List<Long>>(emptyList()) }
+    val clipComboAnimMap = remember { mutableStateMapOf<String, Pair<ComboAnimPreset, Long>>() }
+    val clipStabilizeMap = remember { mutableStateMapOf<String, StabilizeLevel>() }
     var showProjectManagerDialog by remember { mutableStateOf(false) }
     var pendingRelinkEntry by remember { mutableStateOf<MissingMediaEntry?>(null) }
     var trackMetas by remember { mutableStateOf(defaultTrackMetas()) }
@@ -840,6 +849,13 @@ fun NexoraEditorScreen(
                             NexoraMaskPreviewOverlay(mask = mk)
                         }
                     }
+                    activeClip?.let { ac ->
+                        NexoraCanvasSnapCrosshairs(
+                            offsetX = ac.offsetX,
+                            offsetY = ac.offsetY,
+                            isSelected = selectedClipId == ac.id
+                        )
+                    }
                 }
 
                 // Live Overlays + Effects + Transitions + Animated Text
@@ -1388,232 +1404,150 @@ fun NexoraEditorScreen(
                 )
             }
 
-            // === 6. CONTEXT-SWITCHING BOTTOM TOOLBAR ===
-            Row(
-                modifier = Modifier.fillMaxWidth().height(60.dp).background(Color(0xFF0E111A)).border(0.5.dp, Color(0xFF1F2937))
-                    .horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                when {
-                    selectedTextId != null -> {
-                        BackToolbarBtn { clearAllSelection() }
-                        ToolbarBtn("✏️", "Edit") { activeSheet = EditorSubSheet.TEXT_EDITOR }
-                        ToolbarBtn("🎨", "Style") { pushUndo(); activeSheet = EditorSubSheet.TEXT_STYLE }
-                        ToolbarBtn("✨", "Anim") { pushUndo(); activeSheet = EditorSubSheet.TEXT_ANIM }
-                        ToolbarBtn("✂️", "Split") {
-                            val t = selectedText ?: return@ToolbarBtn
-                            val local = playheadMs - t.startTimelineMs
-                            if (local > 300L && t.durationMs - local > 300L) {
-                                pushUndo()
-                                val left = t.copy(durationMs = local)
-                                val right = t.copy(id = UUID.randomUUID().toString(), startTimelineMs = playheadMs, durationMs = t.durationMs - local)
-                                textItems = textItems.flatMap { if (it.id == t.id) listOf(left, right) else listOf(it) }
-                                selectedTextId = right.id
-                            }
-                        }
-                        ToolbarBtn("📋", "Duplicate") {
-                            val t = selectedText ?: return@ToolbarBtn
-                            pushUndo()
-                            val copy = t.copy(id = UUID.randomUUID().toString(), startTimelineMs = t.endTimelineMs)
-                            textItems = textItems + copy; selectedTextId = copy.id
-                        }
-                        ToolbarBtn("🗑️", "Delete") {
-                            val id = selectedTextId ?: return@ToolbarBtn
-                            pushUndo(); textItems = textItems.filterNot { it.id == id }; clearAllSelection()
-                        }
+            activeParitySheet?.let { pSheet ->
+                val target = selectedClip ?: activeClip
+                when (pSheet) {
+                    "ExportSettings" -> NexoraProExportSettingsSheet(
+                        totalDurationMs = totalVideoMs,
+                        exportRes = exportRes,
+                        exportFps = exportFps,
+                        bitrateMbps = exportBitrateMbps,
+                        opticalFlow = opticalFlowOn,
+                        onResChange = { exportRes = it },
+                        onFpsChange = { exportFps = it },
+                        onBitrateChange = { exportBitrateMbps = it },
+                        onOpticalFlowChange = { opticalFlowOn = it },
+                        onClose = { activeParitySheet = null }
+                    )
+                    "ProAnim" -> if (target != null) {
+                        val curExtras = clipProExtrasMap[target.id] ?: ClipProExtras()
+                        val (combo, dur) = clipComboAnimMap[target.id] ?: (ComboAnimPreset.NONE to target.timelineDurationMs)
+                        NexoraCapCutAnimSheet(
+                            clipDurationMs = target.timelineDurationMs,
+                            extras = curExtras,
+                            comboPreset = combo,
+                            comboDurationMs = dur,
+                            onUpdateExtras = { clipProExtrasMap[target.id] = it },
+                            onComboChange = { pr, d -> clipComboAnimMap[target.id] = pr to d },
+                            onClose = { activeParitySheet = null }
+                        )
                     }
-
-                    selectedEffectId != null -> {
-                        BackToolbarBtn { clearAllSelection() }
-                        ToolbarBtn("🎛️", "Adjust") { pushUndo(); activeSheet = EditorSubSheet.EFFECT_ADJUST }
-                        ToolbarBtn("🔁", "Replace") { activeSheet = EditorSubSheet.EFFECT_PICKER }
-                        ToolbarBtn("🎯", "Object") {
-                            val fx = selectedEffect ?: return@ToolbarBtn
-                            pushUndo()
-                            val next = if (fx.targetObject == "Main video") "All" else "Main video"
-                            effectItems = effectItems.map { if (it.id == fx.id) it.copy(targetObject = next) else it }
-                        }
-                        ToolbarBtn("📋", "Duplicate") {
-                            val fx = selectedEffect ?: return@ToolbarBtn
-                            pushUndo()
-                            val copy = fx.copy(id = UUID.randomUUID().toString(), startTimelineMs = fx.endTimelineMs)
-                            effectItems = effectItems + copy; selectedEffectId = copy.id
-                        }
-                        ToolbarBtn("🗑️", "Delete") {
-                            val id = selectedEffectId ?: return@ToolbarBtn
-                            pushUndo(); effectItems = effectItems.filterNot { it.id == id }; clearAllSelection()
-                        }
+                    "ProBeats" -> {
+                        val wf = target?.let { waveformCache[it.uri.toString()] }.orEmpty()
+                        val dur = target?.timelineDurationMs ?: totalVideoMs
+                        NexoraCapCutBeatsSheet(
+                            waveform = wf,
+                            durationMs = dur,
+                            playheadMs = playheadMs,
+                            beatsMs = customBeatsMs,
+                            autoGenerate = beatsAutoGen,
+                            intensity = beatsIntensity,
+                            onToggleAuto = { on ->
+                                beatsAutoGen = on
+                                if (on && target != null) {
+                                    scope.launch {
+                                        val w = waveformCache[target.uri.toString()] ?: withContext(Dispatchers.IO) {
+                                            NexoraAudioTrackEngine.extractWaveform(context, target.uri, 72)
+                                        }.also { waveformCache[target.uri.toString()] = it }
+                                        val thr = (0.92f - beatsIntensity * 0.45f).coerceIn(0.4f, 0.92f)
+                                        customBeatsMs = NexoraAudioTrackEngine.detectBeatsMs(w, dur, thr)
+                                    }
+                                }
+                            },
+                            onIntensityChange = { v ->
+                                beatsIntensity = v
+                                if (beatsAutoGen && wf.isNotEmpty()) {
+                                    val thr = (0.92f - v * 0.45f).coerceIn(0.4f, 0.92f)
+                                    customBeatsMs = NexoraAudioTrackEngine.detectBeatsMs(wf, dur, thr)
+                                }
+                            },
+                            onAddManualBeat = {
+                                customBeatsMs = (customBeatsMs + playheadMs).distinct().sorted()
+                            },
+                            onClearBeats = { customBeatsMs = emptyList(); beatsAutoGen = false },
+                            onClose = { activeParitySheet = null }
+                        )
                     }
-
-                    selectedOverlayId != null -> {
-                        BackToolbarBtn { clearAllSelection() }
-                        ToolbarBtn("➕", "Add") { overlayPicker.launch(arrayOf("image/*", "video/*")) }
-                        ToolbarBtn("🔀", "Splice") { pushUndo(); activeSheet = EditorSubSheet.OVERLAY_SPLICE }
-                        ToolbarBtn("💧", "Opacity") { pushUndo(); activeSheet = EditorSubSheet.OVERLAY_OPACITY }
-                        ToolbarBtn("🔄", "Rotate") {
-                            val ov = selectedOverlay ?: return@ToolbarBtn
-                            pushUndo(); overlayItems = overlayItems.map { if (it.id == ov.id) it.copy(rotationDeg = (it.rotationDeg + 45f) % 360f) else it }
-                        }
-                        ToolbarBtn("✂️", "Split") {
-                            val ov = selectedOverlay ?: return@ToolbarBtn
-                            val local = playheadMs - ov.startTimelineMs
-                            if (local > 300L && ov.durationMs - local > 300L) {
-                                pushUndo()
-                                val left = ov.copy(durationMs = local)
-                                val right = ov.copy(id = UUID.randomUUID().toString(), startTimelineMs = playheadMs, durationMs = ov.durationMs - local)
-                                overlayItems = overlayItems.flatMap { if (it.id == ov.id) listOf(left, right) else listOf(it) }
-                                selectedOverlayId = right.id
-                            }
-                        }
-                        ToolbarBtn("📋", "Duplicate") {
-                            val ov = selectedOverlay ?: return@ToolbarBtn
-                            pushUndo()
-                            val copy = ov.copy(id = UUID.randomUUID().toString(), startTimelineMs = ov.endTimelineMs)
-                            overlayItems = overlayItems + copy; selectedOverlayId = copy.id
-                        }
-                        ToolbarBtn("🗑️", "Delete") {
-                            val id = selectedOverlayId ?: return@ToolbarBtn
-                            pushUndo(); overlayItems = overlayItems.filterNot { it.id == id }; clearAllSelection()
-                        }
-                    }
-
-                    selectedAudioClipId != null -> {
-                        BackToolbarBtn { clearAllSelection() }
-                        ToolbarBtn("✂️", "Split") { splitSelectedAudio() }
-                        ToolbarBtn("🔊", "Volume") { pushUndo(); activeSheet = EditorSubSheet.AUDIO_VOLUME }
-                        ToolbarBtn("📉", "Fade") { pushUndo(); activeSheet = EditorSubSheet.AUDIO_FADE }
-                        ToolbarBtn("⚡", "Speed") { pushUndo(); activeSheet = EditorSubSheet.AUDIO_SPEED }
-                        ToolbarBtn("🥁", "Beats") { activeSheet = EditorSubSheet.AUDIO_BEATS }
-                        ToolbarBtn("🎚️", "EQ/Voice") { activeProToolTab = if (activeProToolTab == "EQ & Voice") null else "EQ & Voice" }
-                        ToolbarBtn("🔁", "Loop") {
-                            val a = selectedAudio ?: return@ToolbarBtn
-                            pushUndo(); audioClips = audioClips.map { if (it.id == a.id) it.copy(loop = !it.loop) else it }
-                        }
-                        ToolbarBtn("📋", "Duplicate") {
-                            val a = selectedAudio ?: return@ToolbarBtn
-                            pushUndo()
-                            val copy = a.copy(id = UUID.randomUUID().toString(), startTimelineMs = a.endTimelineMs)
-                            audioClips = audioClips + copy; selectedAudioClipId = copy.id
-                        }
-                        ToolbarBtn("📄", "Copy") { copiedAudioClip = selectedAudio; Toast.makeText(context, "Audio copied", Toast.LENGTH_SHORT).show() }
-                        ToolbarBtn("🗑️", "Delete") {
-                            val id = selectedAudioClipId ?: return@ToolbarBtn
-                            pushUndo(); audioClips = audioClips.filterNot { it.id == id }; clearAllSelection()
-                        }
-                    }
-
-                    selectedClipId != null -> {
-                        BackToolbarBtn { clearAllSelection() }
-                        ToolbarBtn("✂️", "Split") { splitVideoClip() }
-                        ToolbarBtn("🔊", "Volume") { pushUndo(); activeSheet = EditorSubSheet.VOLUME }
-                        ToolbarBtn("⚡", "Speed") { pushUndo(); activeSheet = EditorSubSheet.SPEED }
-                        ToolbarBtn("🎨", "Filters") { pushUndo(); activeSheet = EditorSubSheet.FILTERS_ADJUST }
-                        ToolbarBtn("◆", "Curve") { pushUndo(); activeSheet = EditorSubSheet.KEYFRAME_CURVE }
-                        ToolbarBtn("💧", "Opacity") { pushUndo(); activeSheet = EditorSubSheet.OPACITY }
-                        ToolbarBtn("🔄", "Rotate") {
-                            val id = selectedClipId ?: return@ToolbarBtn
-                            pushUndo(); clips = clips.map { if (it.id == id) it.copy(rotationDeg = (it.rotationDeg + 90f) % 360f) else it }
-                        }
-                        ToolbarBtn("⇄", "Flip") {
-                            val id = selectedClipId ?: return@ToolbarBtn
-                            pushUndo(); clips = clips.map { if (it.id == id) it.copy(flipH = !it.flipH) else it }
-                        }
-                        ToolbarBtn("🎵", "Extract") { extractAudioFromSelectedVideo(unlink = false) }
-                        ToolbarBtn("🔗", "Unlink") { extractAudioFromSelectedVideo(unlink = true) }
-                        ToolbarBtn("❄", "Freeze") { freezeCurrentFrame() }
-                        ToolbarBtn("🎭", "Mask") { activeProToolTab = if (activeProToolTab == "Mask") null else "Mask" }
-                        ToolbarBtn("🟩", "Chroma") { activeProToolTab = if (activeProToolTab == "Chroma") null else "Chroma" }
-                        ToolbarBtn("✨", "Anim") { activeProToolTab = if (activeProToolTab == "Anim") null else "Anim" }
-                        ToolbarBtn("📈", "Curve") { activeProToolTab = if (activeProToolTab == "Speed Curve") null else "Speed Curve" }
-                        ToolbarBtn("✂️", "Crop") { activeProToolTab = if (activeProToolTab == "Crop") null else "Crop" }
-                        ToolbarBtn("⏪", "Reverse") {
-                            val id = selectedClipId ?: return@ToolbarBtn
-                            val cur = clipProExtrasMap[id] ?: ClipProExtras()
-                            clipProExtrasMap[id] = cur.copy(reversed = !cur.reversed)
-                            Toast.makeText(context, if (!cur.reversed) "Reverse queued (export pass)" else "Reverse OFF", Toast.LENGTH_SHORT).show()
-                        }
-                        ToolbarBtn("📄", "Copy") { copiedVideoClip = selectedClip; Toast.makeText(context, "Clip copied", Toast.LENGTH_SHORT).show() }
-                        if (copiedVideoClip != null) {
-                            ToolbarBtn("📌", "Paste") {
-                                val cp = copiedVideoClip ?: return@ToolbarBtn
-                                pushUndo(); val p = cp.copy(id = UUID.randomUUID().toString()); clips = clips + p; selectedClipId = p.id
-                            }
-                        }
-                        ToolbarBtn("📋", "Duplicate") {
-                            val idx = clips.indexOfFirst { it.id == selectedClipId }
-                            if (idx >= 0) {
-                                pushUndo(); val copy = clips[idx].copy(id = UUID.randomUUID().toString())
-                                val m = clips.toMutableList(); m.add(idx + 1, copy); clips = m; selectedClipId = copy.id
-                            }
-                        }
-                        ToolbarBtn("🔁", "Replace") { replaceMode = true; videoPicker.launch(arrayOf("video/*")) }
-                        ToolbarBtn("🗑️", "Delete") {
-                            val id = selectedClipId ?: return@ToolbarBtn
-                            if (clips.size <= 1) Toast.makeText(context, "Min 1 clip required", Toast.LENGTH_SHORT).show()
-                            else { pushUndo(); clips = clips.filterNot { it.id == id }; clearAllSelection() }
-                        }
-                    }
-
-                    toolbarMode == ToolbarMode.AUDIO_TOOLS -> {
-                        BackToolbarBtn { toolbarMode = ToolbarMode.MAIN; activeSheet = EditorSubSheet.NONE }
-                        ToolbarBtn("🎵", "Sounds") { audioPicker.launch(arrayOf("audio/*")) }
-                        ToolbarBtn("📤", "Extract") { extractAudioFromSelectedVideo(unlink = false) }
-                        ToolbarBtn("🎙", "Record") { activeSheet = EditorSubSheet.VOICEOVER_RECORD }
-                        if (copiedAudioClip != null) {
-                            ToolbarBtn("📌", "Paste") {
-                                val cp = copiedAudioClip ?: return@ToolbarBtn
-                                pushUndo(); val p = cp.copy(id = UUID.randomUUID().toString(), startTimelineMs = playheadMs)
-                                audioClips = audioClips + p; selectedAudioClipId = p.id
-                            }
-                        }
-                    }
-
-                    toolbarMode == ToolbarMode.TEXT_TOOLS -> {
-                        BackToolbarBtn { toolbarMode = ToolbarMode.MAIN; activeSheet = EditorSubSheet.NONE }
-                        ToolbarBtn("➕", "Add text") { addNewText() }
-                        ToolbarBtn("📥", "SRT In") { srtImportLauncher.launch(arrayOf("*/*")) }
-                        ToolbarBtn("🎨", "Templates") { activeBatchBTab = if (activeBatchBTab == "Text Templates") null else "Text Templates" }
-                        ToolbarBtn("📤", "SRT Out") {
-                            if (textItems.isEmpty()) Toast.makeText(context, "Export ke liye text/captions add karo", Toast.LENGTH_SHORT).show()
-                            else srtExportLauncher.launch("NEXORA_${System.currentTimeMillis()}.srt")
-                        }
-                    }
-
-                    toolbarMode == ToolbarMode.EFFECT_TOOLS -> {
-                        BackToolbarBtn { toolbarMode = ToolbarMode.MAIN; activeSheet = EditorSubSheet.NONE }
-                        ToolbarBtn("✦", "Video FX") { activeSheet = EditorSubSheet.EFFECT_PICKER }
-                    }
-
-                    toolbarMode == ToolbarMode.OVERLAY_TOOLS -> {
-                        BackToolbarBtn { toolbarMode = ToolbarMode.MAIN; activeSheet = EditorSubSheet.NONE }
-                        ToolbarBtn("⧉", "Add PIP") { overlayPicker.launch(arrayOf("image/*", "video/*")) }
-                    }
-
-                    // Main Bottom Toolbar
-                    else -> {
-                        ToolbarBtn("✂️", "Edit") { clearAllSelection(); selectedClipId = activeClip?.id }
-                        ToolbarBtn("⚡", "AutoCut") { runOfflineAutoCut() }
-                        ToolbarBtn("🎵", "Audio") { toolbarMode = ToolbarMode.AUDIO_TOOLS }
-                        ToolbarBtn("T", "Text") { toolbarMode = ToolbarMode.TEXT_TOOLS }
-                        ToolbarBtn("✦", "Effects") { toolbarMode = ToolbarMode.EFFECT_TOOLS; activeSheet = EditorSubSheet.EFFECT_PICKER }
-                        ToolbarBtn("⧉", "Overlay") { toolbarMode = ToolbarMode.OVERLAY_TOOLS }
-                        ToolbarBtn("🎨", "Filters") { pushUndo(); activeSheet = EditorSubSheet.FILTERS_ADJUST }
-                        ToolbarBtn("🖼️", "Bg") { pushUndo(); activeSheet = EditorSubSheet.BACKGROUND }
-                        ToolbarBtn("🗂️", "Tracks") { activeProToolTab = null; activeBatchBTab = if (activeBatchBTab == "Tracks") null else "Tracks" }
-                        ToolbarBtn("🛠️", "NLE") { activeProToolTab = null; activeBatchBTab = if (activeBatchBTab == "NLE") null else "NLE" }
-                        ToolbarBtn("😄", "Stickers") { activeProToolTab = null; activeBatchBTab = if (activeBatchBTab == "Stickers") null else "Stickers" }
-                        ToolbarBtn("✏️", "Draw") { activeProToolTab = null; activeBatchBTab = if (activeBatchBTab == "Draw") null else "Draw" }
-                        ToolbarBtn("📁", "Project") { showProjectManagerDialog = true }
-                        ToolbarBtn("📐", "Ratio") { activeSheet = if (activeSheet == EditorSubSheet.RATIO) EditorSubSheet.NONE else EditorSubSheet.RATIO }
-                        ToolbarBtn("🚩", "Markers") { activeSheet = if (activeSheet == EditorSubSheet.MARKERS) EditorSubSheet.NONE else EditorSubSheet.MARKERS }
-                        ToolbarBtn("↔", "Fit") { timelineZoom = 1f }
-                        ToolbarBtn(if (loopPlayback) "🔂" else "🔁", if (loopPlayback) "Loop ON" else "Loop") { loopPlayback = !loopPlayback }
-                        ToolbarBtn("◀", "-1f") { if (isPlaying) startOrPausePlayback(); seekTimelineTo(playheadMs - 33L) }
-                        ToolbarBtn("▶", "+1f") { if (isPlaying) startOrPausePlayback(); seekTimelineTo(playheadMs + 33L) }
+                    "Stabilize" -> if (target != null) {
+                        NexoraStabilizeSheet(
+                            current = clipStabilizeMap[target.id] ?: StabilizeLevel.NONE,
+                            onSelect = { lvl -> clipStabilizeMap[target.id] = lvl },
+                            onClose = { activeParitySheet = null }
+                        )
                     }
                 }
             }
+
+            // === 6. CONTEXT-SWITCHING BOTTOM TOOLBAR (Extracted to prevent VerifyError) ===
+            NexoraBottomToolbar(
+                context = context,
+                selectedTextId = selectedTextId,
+                selectedText = selectedText,
+                textItems = textItems,
+                selectedEffectId = selectedEffectId,
+                selectedEffect = selectedEffect,
+                effectItems = effectItems,
+                selectedOverlayId = selectedOverlayId,
+                selectedOverlay = selectedOverlay,
+                overlayItems = overlayItems,
+                selectedAudioClipId = selectedAudioClipId,
+                selectedAudio = selectedAudio,
+                audioClips = audioClips,
+                selectedClipId = selectedClipId,
+                selectedClip = selectedClip,
+                activeClip = activeClip,
+                clips = clips,
+                copiedVideoClip = copiedVideoClip,
+                copiedAudioClip = copiedAudioClip,
+                clipProExtrasMap = clipProExtrasMap,
+                toolbarMode = toolbarMode,
+                activeSheet = activeSheet,
+                activeProToolTab = activeProToolTab,
+                activeBatchBTab = activeBatchBTab,
+                activeParitySheet = activeParitySheet,
+                magneticLinked = magneticLinked,
+                loopPlayback = loopPlayback,
+                isPlaying = isPlaying,
+                playheadMs = playheadMs,
+                onClearAllSelection = { clearAllSelection() },
+                onPushUndo = { pushUndo() },
+                onActiveSheet = { activeSheet = it },
+                onTextItems = { textItems = it },
+                onSelectedTextId = { selectedTextId = it },
+                onEffectItems = { effectItems = it },
+                onSelectedEffectId = { selectedEffectId = it },
+                onOverlayItems = { overlayItems = it },
+                onSelectedOverlayId = { selectedOverlayId = it },
+                onAudioClips = { audioClips = it },
+                onSelectedAudioClipId = { selectedAudioClipId = it },
+                onClips = { clips = it },
+                onSelectedClipId = { selectedClipId = it },
+                onCopiedVideoClip = { copiedVideoClip = it },
+                onCopiedAudioClip = { copiedAudioClip = it },
+                onToolbarMode = { toolbarMode = it },
+                onActiveProToolTab = { activeProToolTab = it },
+                onActiveBatchBTab = { activeBatchBTab = it },
+                onActiveParitySheet = { activeParitySheet = it },
+                onMagneticLinked = { magneticLinked = it },
+                onShowProjectManager = { showProjectManagerDialog = true },
+                onTimelineZoomFit = { timelineZoom = 1f },
+                onToggleLoopPlayback = { loopPlayback = !loopPlayback },
+                onStepFrame = { delta ->
+                    if (isPlaying) startOrPausePlayback()
+                    seekTimelineTo(playheadMs + delta)
+                },
+                onLaunchOverlayPicker = { overlayPicker.launch(arrayOf("image/*", "video/*")) },
+                onLaunchAudioPicker = { audioPicker.launch(arrayOf("audio/*")) },
+                onLaunchVideoReplace = { replaceMode = true; videoPicker.launch(arrayOf("video/*")) },
+                onLaunchSrtImport = { srtImportLauncher.launch(arrayOf("*/*")) },
+                onLaunchSrtExport = { name -> srtExportLauncher.launch(name) },
+                onSplitSelectedAudio = { splitSelectedAudio() },
+                onSplitVideoClip = { splitVideoClip() },
+                onExtractAudio = { unlink -> extractAudioFromSelectedVideo(unlink = unlink) },
+                onFreezeCurrentFrame = { freezeCurrentFrame() },
+                onAddNewText = { addNewText() },
+                onRunOfflineAutoCut = { runOfflineAutoCut() }
+            )
         }
     }
 
@@ -1760,5 +1694,299 @@ private fun queryFileName(context: Context, uri: Uri): String {
         } ?: uri.lastPathSegment ?: "clip"
     } catch (_: Exception) {
         uri.lastPathSegment ?: "clip"
+    }
+}
+
+
+@Composable
+private fun NexoraBottomToolbar(
+    context: Context,
+    selectedTextId: String?,
+    selectedText: EditorTextItem?,
+    textItems: List<EditorTextItem>,
+    selectedEffectId: String?,
+    selectedEffect: EditorEffectItem?,
+    effectItems: List<EditorEffectItem>,
+    selectedOverlayId: String?,
+    selectedOverlay: EditorOverlayItem?,
+    overlayItems: List<EditorOverlayItem>,
+    selectedAudioClipId: String?,
+    selectedAudio: EditorAudioClip?,
+    audioClips: List<EditorAudioClip>,
+    selectedClipId: String?,
+    selectedClip: EditorClip?,
+    activeClip: EditorClip?,
+    clips: List<EditorClip>,
+    copiedVideoClip: EditorClip?,
+    copiedAudioClip: EditorAudioClip?,
+    clipProExtrasMap: MutableMap<String, ClipProExtras>,
+    toolbarMode: ToolbarMode,
+    activeSheet: EditorSubSheet,
+    activeProToolTab: String?,
+    activeBatchBTab: String?,
+    activeParitySheet: String?,
+    magneticLinked: Boolean,
+    loopPlayback: Boolean,
+    isPlaying: Boolean,
+    playheadMs: Long,
+    onClearAllSelection: () -> Unit,
+    onPushUndo: () -> Unit,
+    onActiveSheet: (EditorSubSheet) -> Unit,
+    onTextItems: (List<EditorTextItem>) -> Unit,
+    onSelectedTextId: (String?) -> Unit,
+    onEffectItems: (List<EditorEffectItem>) -> Unit,
+    onSelectedEffectId: (String?) -> Unit,
+    onOverlayItems: (List<EditorOverlayItem>) -> Unit,
+    onSelectedOverlayId: (String?) -> Unit,
+    onAudioClips: (List<EditorAudioClip>) -> Unit,
+    onSelectedAudioClipId: (String?) -> Unit,
+    onClips: (List<EditorClip>) -> Unit,
+    onSelectedClipId: (String?) -> Unit,
+    onCopiedVideoClip: (EditorClip?) -> Unit,
+    onCopiedAudioClip: (EditorAudioClip?) -> Unit,
+    onToolbarMode: (ToolbarMode) -> Unit,
+    onActiveProToolTab: (String?) -> Unit,
+    onActiveBatchBTab: (String?) -> Unit,
+    onActiveParitySheet: (String?) -> Unit,
+    onMagneticLinked: (Boolean) -> Unit,
+    onShowProjectManager: () -> Unit,
+    onTimelineZoomFit: () -> Unit,
+    onToggleLoopPlayback: () -> Unit,
+    onStepFrame: (Long) -> Unit,
+    onLaunchOverlayPicker: () -> Unit,
+    onLaunchAudioPicker: () -> Unit,
+    onLaunchVideoReplace: () -> Unit,
+    onLaunchSrtImport: () -> Unit,
+    onLaunchSrtExport: (String) -> Unit,
+    onSplitSelectedAudio: () -> Unit,
+    onSplitVideoClip: () -> Unit,
+    onExtractAudio: (Boolean) -> Unit,
+    onFreezeCurrentFrame: () -> Unit,
+    onAddNewText: () -> Unit,
+    onRunOfflineAutoCut: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(60.dp).background(Color(0xFF0E111A)).border(0.5.dp, Color(0xFF1F2937))
+            .horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        when {
+            selectedTextId != null -> {
+                BackToolbarBtn { onClearAllSelection() }
+                ToolbarBtn("✏️", "Edit") { onActiveSheet(EditorSubSheet.TEXT_EDITOR) }
+                ToolbarBtn("🎨", "Style") { onPushUndo(); onActiveSheet(EditorSubSheet.TEXT_STYLE) }
+                ToolbarBtn("✨", "Anim") { onPushUndo(); onActiveSheet(EditorSubSheet.TEXT_ANIM) }
+                ToolbarBtn("✂️", "Split") {
+                    val t = selectedText ?: return@ToolbarBtn
+                    val local = playheadMs - t.startTimelineMs
+                    if (local > 300L && t.durationMs - local > 300L) {
+                        onPushUndo()
+                        val left = t.copy(durationMs = local)
+                        val right = t.copy(id = UUID.randomUUID().toString(), startTimelineMs = playheadMs, durationMs = t.durationMs - local)
+                        onTextItems(textItems.flatMap { if (it.id == t.id) listOf(left, right) else listOf(it) })
+                        onSelectedTextId(right.id)
+                    }
+                }
+                ToolbarBtn("📋", "Duplicate") {
+                    val t = selectedText ?: return@ToolbarBtn
+                    onPushUndo()
+                    val copy = t.copy(id = UUID.randomUUID().toString(), startTimelineMs = t.endTimelineMs)
+                    onTextItems(textItems + copy); onSelectedTextId(copy.id)
+                }
+                ToolbarBtn("🗑️", "Delete") {
+                    onPushUndo(); onTextItems(textItems.filterNot { it.id == selectedTextId }); onClearAllSelection()
+                }
+            }
+
+            selectedEffectId != null -> {
+                BackToolbarBtn { onClearAllSelection() }
+                ToolbarBtn("🎛️", "Adjust") { onPushUndo(); onActiveSheet(EditorSubSheet.EFFECT_ADJUST) }
+                ToolbarBtn("🔁", "Replace") { onActiveSheet(EditorSubSheet.EFFECT_PICKER) }
+                ToolbarBtn("🎯", "Object") {
+                    val fx = selectedEffect ?: return@ToolbarBtn
+                    onPushUndo()
+                    val next = if (fx.targetObject == "Main video") "All" else "Main video"
+                    onEffectItems(effectItems.map { if (it.id == fx.id) it.copy(targetObject = next) else it })
+                }
+                ToolbarBtn("📋", "Duplicate") {
+                    val fx = selectedEffect ?: return@ToolbarBtn
+                    onPushUndo()
+                    val copy = fx.copy(id = UUID.randomUUID().toString(), startTimelineMs = fx.endTimelineMs)
+                    onEffectItems(effectItems + copy); onSelectedEffectId(copy.id)
+                }
+                ToolbarBtn("🗑️", "Delete") {
+                    onPushUndo(); onEffectItems(effectItems.filterNot { it.id == selectedEffectId }); onClearAllSelection()
+                }
+            }
+
+            selectedOverlayId != null -> {
+                BackToolbarBtn { onClearAllSelection() }
+                ToolbarBtn("➕", "Add") { onLaunchOverlayPicker() }
+                ToolbarBtn("🔀", "Splice") { onPushUndo(); onActiveSheet(EditorSubSheet.OVERLAY_SPLICE) }
+                ToolbarBtn("💧", "Opacity") { onPushUndo(); onActiveSheet(EditorSubSheet.OVERLAY_OPACITY) }
+                ToolbarBtn("🔄", "Rotate") {
+                    val ov = selectedOverlay ?: return@ToolbarBtn
+                    onPushUndo(); onOverlayItems(overlayItems.map { if (it.id == ov.id) it.copy(rotationDeg = (it.rotationDeg + 45f) % 360f) else it })
+                }
+                ToolbarBtn("✂️", "Split") {
+                    val ov = selectedOverlay ?: return@ToolbarBtn
+                    val local = playheadMs - ov.startTimelineMs
+                    if (local > 300L && ov.durationMs - local > 300L) {
+                        onPushUndo()
+                        val left = ov.copy(durationMs = local)
+                        val right = ov.copy(id = UUID.randomUUID().toString(), startTimelineMs = playheadMs, durationMs = ov.durationMs - local)
+                        onOverlayItems(overlayItems.flatMap { if (it.id == ov.id) listOf(left, right) else listOf(it) })
+                        onSelectedOverlayId(right.id)
+                    }
+                }
+                ToolbarBtn("📋", "Duplicate") {
+                    val ov = selectedOverlay ?: return@ToolbarBtn
+                    onPushUndo()
+                    val copy = ov.copy(id = UUID.randomUUID().toString(), startTimelineMs = ov.endTimelineMs)
+                    onOverlayItems(overlayItems + copy); onSelectedOverlayId(copy.id)
+                }
+                ToolbarBtn("🗑️", "Delete") {
+                    onPushUndo(); onOverlayItems(overlayItems.filterNot { it.id == selectedOverlayId }); onClearAllSelection()
+                }
+            }
+
+            selectedAudioClipId != null -> {
+                BackToolbarBtn { onClearAllSelection() }
+                ToolbarBtn("✂️", "Split") { onSplitSelectedAudio() }
+                ToolbarBtn("🔊", "Volume") { onPushUndo(); onActiveSheet(EditorSubSheet.AUDIO_VOLUME) }
+                ToolbarBtn("📉", "Fade") { onPushUndo(); onActiveSheet(EditorSubSheet.AUDIO_FADE) }
+                ToolbarBtn("⚡", "Speed") { onPushUndo(); onActiveSheet(EditorSubSheet.AUDIO_SPEED) }
+                ToolbarBtn("🥁", "Beats") { onActiveProToolTab(null); onActiveBatchBTab(null); onActiveParitySheet(if (activeParitySheet == "ProBeats") null else "ProBeats") }
+                ToolbarBtn("🎚️", "EQ/Voice") { onActiveProToolTab(if (activeProToolTab == "EQ & Voice") null else "EQ & Voice") }
+                ToolbarBtn("🔁", "Loop") {
+                    val a = selectedAudio ?: return@ToolbarBtn
+                    onPushUndo(); onAudioClips(audioClips.map { if (it.id == a.id) it.copy(loop = !it.loop) else it })
+                }
+                ToolbarBtn("📋", "Duplicate") {
+                    val a = selectedAudio ?: return@ToolbarBtn
+                    onPushUndo()
+                    val copy = a.copy(id = UUID.randomUUID().toString(), startTimelineMs = a.endTimelineMs)
+                    onAudioClips(audioClips + copy); onSelectedAudioClipId(copy.id)
+                }
+                ToolbarBtn("📄", "Copy") { onCopiedAudioClip(selectedAudio); Toast.makeText(context, "Audio copied", Toast.LENGTH_SHORT).show() }
+                ToolbarBtn("🗑️", "Delete") {
+                    onPushUndo(); onAudioClips(audioClips.filterNot { it.id == selectedAudioClipId }); onClearAllSelection()
+                }
+            }
+
+            selectedClipId != null -> {
+                BackToolbarBtn { onClearAllSelection() }
+                ToolbarBtn("✂️", "Split") { onSplitVideoClip() }
+                ToolbarBtn("🔊", "Volume") { onPushUndo(); onActiveSheet(EditorSubSheet.VOLUME) }
+                ToolbarBtn("⚡", "Speed") { onPushUndo(); onActiveSheet(EditorSubSheet.SPEED) }
+                ToolbarBtn("🎨", "Filters") { onPushUndo(); onActiveSheet(EditorSubSheet.FILTERS_ADJUST) }
+                ToolbarBtn("◆", "Curve") { onPushUndo(); onActiveSheet(EditorSubSheet.KEYFRAME_CURVE) }
+                ToolbarBtn("💧", "Opacity") { onPushUndo(); onActiveSheet(EditorSubSheet.OPACITY) }
+                ToolbarBtn("🔄", "Rotate") {
+                    onPushUndo(); onClips(clips.map { if (it.id == selectedClipId) it.copy(rotationDeg = (it.rotationDeg + 90f) % 360f) else it })
+                }
+                ToolbarBtn("⇄", "Flip") {
+                    onPushUndo(); onClips(clips.map { if (it.id == selectedClipId) it.copy(flipH = !it.flipH) else it })
+                }
+                ToolbarBtn("🎵", "Extract") { onExtractAudio(false) }
+                ToolbarBtn("🔗", "Unlink") { onExtractAudio(true) }
+                ToolbarBtn("❄", "Freeze") { onFreezeCurrentFrame() }
+                ToolbarBtn("🎭", "Mask") { onActiveProToolTab(if (activeProToolTab == "Mask") null else "Mask") }
+                ToolbarBtn("🟩", "Chroma") { onActiveProToolTab(if (activeProToolTab == "Chroma") null else "Chroma") }
+                ToolbarBtn("✨", "Anim") { onActiveProToolTab(null); onActiveBatchBTab(null); onActiveParitySheet(if (activeParitySheet == "ProAnim") null else "ProAnim") }
+                ToolbarBtn("📈", "Curve") { onActiveProToolTab(if (activeProToolTab == "Speed Curve") null else "Speed Curve") }
+                ToolbarBtn("✂️", "Crop") { onActiveProToolTab(if (activeProToolTab == "Crop") null else "Crop") }
+                ToolbarBtn("⏪", "Reverse") {
+                    val cur = clipProExtrasMap[selectedClipId] ?: ClipProExtras()
+                    clipProExtrasMap[selectedClipId] = cur.copy(reversed = !cur.reversed)
+                    Toast.makeText(context, if (!cur.reversed) "Reverse queued (export pass)" else "Reverse OFF", Toast.LENGTH_SHORT).show()
+                }
+                ToolbarBtn("📄", "Copy") { onCopiedVideoClip(selectedClip); Toast.makeText(context, "Clip copied", Toast.LENGTH_SHORT).show() }
+                if (copiedVideoClip != null) {
+                    ToolbarBtn("📌", "Paste") {
+                        onPushUndo(); val p = copiedVideoClip.copy(id = UUID.randomUUID().toString()); onClips(clips + p); onSelectedClipId(p.id)
+                    }
+                }
+                ToolbarBtn("📋", "Duplicate") {
+                    val idx = clips.indexOfFirst { it.id == selectedClipId }
+                    if (idx >= 0) {
+                        onPushUndo(); val copy = clips[idx].copy(id = UUID.randomUUID().toString())
+                        val m = clips.toMutableList(); m.add(idx + 1, copy); onClips(m); onSelectedClipId(copy.id)
+                    }
+                }
+                ToolbarBtn("🔁", "Replace") { onLaunchVideoReplace() }
+                ToolbarBtn("🗑️", "Delete") {
+                    if (clips.size <= 1) Toast.makeText(context, "Min 1 clip required", Toast.LENGTH_SHORT).show()
+                    else { onPushUndo(); onClips(clips.filterNot { it.id == selectedClipId }); onClearAllSelection() }
+                }
+            }
+
+            toolbarMode == ToolbarMode.AUDIO_TOOLS -> {
+                BackToolbarBtn { onToolbarMode(ToolbarMode.MAIN); onActiveSheet(EditorSubSheet.NONE) }
+                ToolbarBtn("🎵", "Sounds") { onLaunchAudioPicker() }
+                ToolbarBtn("📤", "Extract") { onExtractAudio(false) }
+                ToolbarBtn("🎙", "Record") { onActiveSheet(EditorSubSheet.VOICEOVER_RECORD) }
+                if (copiedAudioClip != null) {
+                    ToolbarBtn("📌", "Paste") {
+                        onPushUndo(); val p = copiedAudioClip.copy(id = UUID.randomUUID().toString(), startTimelineMs = playheadMs)
+                        onAudioClips(audioClips + p); onSelectedAudioClipId(p.id)
+                    }
+                }
+            }
+
+            toolbarMode == ToolbarMode.TEXT_TOOLS -> {
+                BackToolbarBtn { onToolbarMode(ToolbarMode.MAIN); onActiveSheet(EditorSubSheet.NONE) }
+                ToolbarBtn("➕", "Add text") { onAddNewText() }
+                ToolbarBtn("📥", "SRT In") { onLaunchSrtImport() }
+                ToolbarBtn("🎨", "Templates") { onActiveBatchBTab(if (activeBatchBTab == "Text Templates") null else "Text Templates") }
+                ToolbarBtn("📤", "SRT Out") {
+                    if (textItems.isEmpty()) Toast.makeText(context, "Export ke liye text/captions add karo", Toast.LENGTH_SHORT).show()
+                    else onLaunchSrtExport("NEXORA_${System.currentTimeMillis()}.srt")
+                }
+            }
+
+            toolbarMode == ToolbarMode.EFFECT_TOOLS -> {
+                BackToolbarBtn { onToolbarMode(ToolbarMode.MAIN); onActiveSheet(EditorSubSheet.NONE) }
+                ToolbarBtn("✦", "Video FX") { onActiveSheet(EditorSubSheet.EFFECT_PICKER) }
+            }
+
+            toolbarMode == ToolbarMode.OVERLAY_TOOLS -> {
+                BackToolbarBtn { onToolbarMode(ToolbarMode.MAIN); onActiveSheet(EditorSubSheet.NONE) }
+                ToolbarBtn("⧉", "Add PIP") { onLaunchOverlayPicker() }
+            }
+
+            else -> {
+                ToolbarBtn("✂️", "Edit") { onClearAllSelection(); onSelectedClipId(activeClip?.id) }
+                ToolbarBtn("⚡", "AutoCut") { onRunOfflineAutoCut() }
+                ToolbarBtn("🎵", "Audio") { onToolbarMode(ToolbarMode.AUDIO_TOOLS) }
+                ToolbarBtn("T", "Text") { onToolbarMode(ToolbarMode.TEXT_TOOLS) }
+                ToolbarBtn("✦", "Effects") { onToolbarMode(ToolbarMode.EFFECT_TOOLS); onActiveSheet(EditorSubSheet.EFFECT_PICKER) }
+                ToolbarBtn("⧉", "Overlay") { onToolbarMode(ToolbarMode.OVERLAY_TOOLS) }
+                ToolbarBtn("🎨", "Filters") { onPushUndo(); onActiveSheet(EditorSubSheet.FILTERS_ADJUST) }
+                ToolbarBtn("🖼️", "Bg") { onPushUndo(); onActiveSheet(EditorSubSheet.BACKGROUND) }
+                ToolbarBtn("🗂️", "Tracks") { onActiveProToolTab(null); onActiveBatchBTab(if (activeBatchBTab == "Tracks") null else "Tracks") }
+                ToolbarBtn("🛠️", "NLE") { onActiveProToolTab(null); onActiveBatchBTab(if (activeBatchBTab == "NLE") null else "NLE") }
+                ToolbarBtn("😄", "Stickers") { onActiveProToolTab(null); onActiveBatchBTab(if (activeBatchBTab == "Stickers") null else "Stickers") }
+                ToolbarBtn("✏️", "Draw") { onActiveProToolTab(null); onActiveBatchBTab(if (activeBatchBTab == "Draw") null else "Draw") }
+                ToolbarBtn("📁", "Project") { onShowProjectManager() }
+                ToolbarBtn(if (magneticLinked) "🔗" else "⛓️‍💥", if (magneticLinked) "Linked" else "Unlinked") {
+                    val next = !magneticLinked
+                    onMagneticLinked(next)
+                    Toast.makeText(
+                        context,
+                        if (next) "Linked: Text, effects & overlays sync with main track" else "Unlinked: Layers stay fixed",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                ToolbarBtn("⚙️", "Quality") { onActiveProToolTab(null); onActiveBatchBTab(null); onActiveParitySheet(if (activeParitySheet == "ExportSettings") null else "ExportSettings") }
+                ToolbarBtn("📐", "Ratio") { onActiveSheet(if (activeSheet == EditorSubSheet.RATIO) EditorSubSheet.NONE else EditorSubSheet.RATIO) }
+                ToolbarBtn("🚩", "Markers") { onActiveSheet(if (activeSheet == EditorSubSheet.MARKERS) EditorSubSheet.NONE else EditorSubSheet.MARKERS) }
+                ToolbarBtn("↔", "Fit") { onTimelineZoomFit() }
+                ToolbarBtn(if (loopPlayback) "🔂" else "🔁", if (loopPlayback) "Loop ON" else "Loop") { onToggleLoopPlayback() }
+                ToolbarBtn("◀", "-1f") { onStepFrame(-33L) }
+                ToolbarBtn("▶", "+1f") { onStepFrame(33L) }
+            }
+        }
     }
 }

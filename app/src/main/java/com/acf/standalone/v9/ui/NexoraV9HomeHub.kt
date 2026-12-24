@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.acf.standalone.v9.engine.NexoraCrashReporter
 import com.acf.standalone.v9.engine.NexoraV9AiConfig
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -91,6 +92,8 @@ fun NexoraV9HomeHub(
     var searchQuery by remember { mutableStateOf("") }
     var showAiDialog by remember { mutableStateOf(false) }
     var showSpaceDialog by remember { mutableStateOf(false) }
+    var showCrashDialog by remember { mutableStateOf(false) }
+    var crashTick by remember { mutableIntStateOf(0) }
     var showAiGenDialog by remember { mutableStateOf(false) }
     var coverBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var inspectInfo by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -589,6 +592,23 @@ fun NexoraV9HomeHub(
                             Text("Device Storage Status", color = Color.White, fontSize = 14.sp)
                             Text("Check ›", color = Color(0xFF22D3EE))
                         }
+                        val crashCount = remember(crashTick) { NexoraCrashReporter.getCrashFiles(context).size }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(surface)
+                                .clickable { showCrashDialog = true }
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Beta Crash Logs", color = Color.White, fontSize = 14.sp)
+                            Text(
+                                if (crashCount > 0) "$crashCount log(s) ›" else "Clean (0)",
+                                color = if (crashCount > 0) Color(0xFFF59E0B) else Color(0xFF10B981),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }
@@ -672,6 +692,56 @@ fun NexoraV9HomeHub(
     }
 
     // === SPACE / STORAGE DIALOG ===
+    if (showCrashDialog) {
+        val crashFiles = remember(crashTick) { NexoraCrashReporter.getCrashFiles(context) }
+        val latest = crashFiles.firstOrNull()
+        val previewText = remember(latest) {
+            if (latest == null) "No crashes recorded."
+            else runCatching { latest.readText().take(1800) }.getOrDefault("Unable to read log file.")
+        }
+        AlertDialog(
+            onDismissRequest = { showCrashDialog = false },
+            containerColor = Color(0xFF141923),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFCBD5E1),
+            title = { Text("Beta Crash Logs (${crashFiles.size})", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (latest != null) {
+                        Text("Latest: ${latest.name}", color = Color(0xFF22D3EE), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text(previewText, fontSize = 10.sp)
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (latest != null) {
+                        TextButton(onClick = {
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, "NEXORA Crash Log: ${latest.name}")
+                                putExtra(Intent.EXTRA_TEXT, runCatching { latest.readText() }.getOrDefault(""))
+                            }
+                            runCatching { context.startActivity(Intent.createChooser(share, "Share Crash Log")) }
+                        }) { Text("Share", color = Color(0xFF22D3EE)) }
+                    }
+                    TextButton(onClick = { showCrashDialog = false }) { Text("Close", color = Color.White) }
+                }
+            },
+            dismissButton = {
+                if (crashFiles.isNotEmpty()) {
+                    TextButton(onClick = {
+                        NexoraCrashReporter.clearAll(context)
+                        crashTick++
+                    }) { Text("Clear", color = Color(0xFFEF4444)) }
+                }
+            }
+        )
+    }
+
     if (showSpaceDialog) {
         val stat = remember { StatFs(Environment.getDataDirectory().path) }
         val freeGb = (stat.availableBytes / (1024.0 * 1024.0 * 1024.0))

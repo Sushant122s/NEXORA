@@ -128,4 +128,36 @@ class NexoraEditorEngineUnitTest {
         assertEquals(1000L, NexoraNleOps.rippleShiftStart(startMs = 5000L, cutStartMs = 0L, removedDurMs = 4000L))
         assertEquals(1500L, NexoraNleOps.rippleShiftStart(startMs = 1500L, cutStartMs = 0L, removedDurMs = 4000L))
     }
+
+    @Test
+    fun testExportEstimatedSizeMb() {
+        val mb30 = NexoraVideoParityMath.estimateExportSizeMb(durationMs = 22_000L, bitrateMbps = 19, fps = 30, opticalFlow = false)
+        val mb60 = NexoraVideoParityMath.estimateExportSizeMb(durationMs = 22_000L, bitrateMbps = 60, fps = 60, opticalFlow = true)
+        assertTrue("30fps 19Mbps 22s should be ~50MB", mb30 in 45..60)
+        assertTrue("60fps 60Mbps should be larger than 30fps 19Mbps", mb60 > mb30 * 3)
+    }
+
+    @Test
+    fun testLiveSpinLoopAnimationEvaluation() {
+        val mid = NexoraVideoParityMath.evaluateComboAnim(ComboAnimPreset.SPIN_LOOP, localMs = 800L, animDurationMs = 5000L)
+        assertEquals(180f, mid.rotationDeg, 1f)
+        val after = NexoraVideoParityMath.evaluateComboAnim(ComboAnimPreset.SPIN_LOOP, localMs = 6000L, animDurationMs = 5000L)
+        assertEquals(0f, after.rotationDeg, 0.01f)
+    }
+
+    @Test
+    fun testCanvasSnapCrosshairDetection() {
+        val centered = NexoraVideoParityMath.detectCenterSnap(offsetX = 4f, offsetY = -3f)
+        assertTrue(centered.snapCenterX && centered.snapCenterY)
+        val off = NexoraVideoParityMath.detectCenterSnap(offsetX = 40f, offsetY = 2f)
+        assertFalse(off.snapCenterX)
+        assertTrue(off.snapCenterY)
+    }
+
+    @Test
+    fun testMagneticLinkRippleSync() {
+        assertEquals(1000L, NexoraVideoParityMath.shiftLinkedStartMs(5000L, cutStartMs = 0L, removedDurMs = 4000L))
+        assertEquals(null, NexoraVideoParityMath.shiftLinkedStartMs(2000L, cutStartMs = 0L, removedDurMs = 4000L))
+        assertEquals(500L, NexoraVideoParityMath.shiftLinkedStartMs(500L, cutStartMs = 1000L, removedDurMs = 3000L))
+    }
 }
