@@ -55,6 +55,15 @@ import com.acf.standalone.v9.ui.V9RenderSnapshot
 import java.io.File
 import kotlin.math.abs
 
+data class ExportStickerSpec(
+    val glyph: String,
+    val startMs: Long,
+    val endMs: Long,
+    val xNorm: Float = 0f,
+    val yNorm: Float = 0f,
+    val scale: Float = 1f
+)
+
 object NexoraV9ExportEngine {
 
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
@@ -209,6 +218,8 @@ object NexoraV9ExportEngine {
         stickerStartMs: Long = 0L,
         stickerEndMs: Long = 60000L,
         overlaySpliceName: String = "Normal",
+        extraStickers: List<ExportStickerSpec> = emptyList(),
+        drawOverlayBitmap: Bitmap? = null,
         onProgress: (Int) -> Unit = {},
         onResult: (String) -> Unit
     ) {
@@ -549,6 +560,31 @@ object NexoraV9ExportEngine {
                                 .build()
                         }
                     })
+                }
+                if (extraStickers.isNotEmpty()) {
+                    extraStickers.filter { it.glyph.isNotBlank() }.forEach { st ->
+                        val stBmp = NexoraCanvasBgCatalog.renderStickerBitmap(st.glyph, 200)
+                        val stX = (st.xNorm * 1.8f).coerceIn(-0.88f, 0.88f)
+                        val stY = (-st.yNorm * 1.8f).coerceIn(-0.88f, 0.88f)
+                        val stScale = (st.scale * 0.65f).coerceIn(0.25f, 2.5f)
+                        val sStart = st.startMs.coerceAtLeast(0L)
+                        val sEnd = st.endMs.coerceAtLeast(sStart + 200L)
+                        overlays.add(object : BitmapOverlay() {
+                            override fun getBitmap(presentationTimeUs: Long): Bitmap = stBmp
+                            override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+                                val playMs = (presentationTimeUs / 1000L).coerceAtLeast(0L)
+                                val visible = playMs in sStart..sEnd
+                                return OverlaySettings.Builder()
+                                    .setBackgroundFrameAnchor(stX, stY)
+                                    .setScale(stScale, stScale)
+                                    .setAlphaScale(if (visible) 1f else 0f)
+                                    .build()
+                            }
+                        })
+                    }
+                }
+                if (drawOverlayBitmap != null && !drawOverlayBitmap.isRecycled) {
+                    overlays.add(BitmapOverlay.createStaticBitmapOverlay(drawOverlayBitmap))
                 }
                 if (overlays.isNotEmpty()) {
                     videoEffects.add(OverlayEffect(com.google.common.collect.ImmutableList.copyOf(overlays)))

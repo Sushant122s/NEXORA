@@ -3,6 +3,11 @@ package com.acf.standalone.v9.ui
 import android.content.Context
 import android.net.Uri
 import com.acf.standalone.v9.engine.NexoraAudioEqState
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import com.acf.standalone.v9.engine.ExportStickerSpec
 import com.acf.standalone.v9.engine.NexoraTextLayer
 import com.acf.standalone.v9.engine.NexoraV9ExportEngine
 import com.acf.standalone.v9.engine.ProTextStyle
@@ -36,6 +41,8 @@ object NexoraEditorExportEngine {
         bitrateMbps: Int = 19,
         opticalFlow: Boolean = false,
         clipExtras: Map<String, ClipProExtras> = emptyMap(),
+        stickers: List<NexoraStickerItem> = emptyList(),
+        drawStrokes: List<NexoraDrawStroke> = emptyList(),
         onProgress: (percent: Int, status: String) -> Unit
     ): ExportResult {
         val validClips = clips.filter { !it.isFreezeFrame && !it.disabled }
@@ -224,6 +231,17 @@ object NexoraEditorExportEngine {
                 extraTextLayers = mappedTextLayers,
                 canvasBgName = canvasBgName,
                 overlaySpliceName = videoOverlay?.blendMode?.label ?: "Normal",
+                extraStickers = stickers.map {
+                    ExportStickerSpec(
+                        glyph = it.glyph,
+                        startMs = it.startTimelineMs,
+                        endMs = it.startTimelineMs + it.durationMs,
+                        xNorm = it.xNorm,
+                        yNorm = it.yNorm,
+                        scale = it.scale
+                    )
+                },
+                drawOverlayBitmap = renderDrawStrokesBitmap(drawStrokes),
                 onProgress = { pct ->
                     onProgress(pct.coerceIn(0, 99), "Rendering $exportRes @ ${exportFps}fps...")
                 },
@@ -250,5 +268,37 @@ object NexoraEditorExportEngine {
                 }
             )
         }
+    }
+
+    private fun renderDrawStrokesBitmap(
+        strokes: List<NexoraDrawStroke>,
+        width: Int = 720,
+        height: Int = 1280
+    ): Bitmap? {
+        if (strokes.isEmpty()) return null
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val maxX = strokes.flatMap { it.points }.maxOfOrNull { it.x }?.coerceAtLeast(width.toFloat()) ?: width.toFloat()
+        val maxY = strokes.flatMap { it.points }.maxOfOrNull { it.y }?.coerceAtLeast(height.toFloat()) ?: height.toFloat()
+        val sx = width.toFloat() / maxX
+        val sy = height.toFloat() / maxY
+        strokes.forEach { st ->
+            if (st.points.size < 2) return@forEach
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = st.colorArgb.toInt()
+                style = Paint.Style.STROKE
+                strokeWidth = (st.strokeWidth * ((sx + sy) * 0.5f)).coerceAtLeast(3f)
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+            }
+            val path = Path().apply {
+                moveTo(st.points.first().x * sx, st.points.first().y * sy)
+                for (i in 1 until st.points.size) {
+                    lineTo(st.points[i].x * sx, st.points[i].y * sy)
+                }
+            }
+            canvas.drawPath(path, paint)
+        }
+        return bmp
     }
 }
