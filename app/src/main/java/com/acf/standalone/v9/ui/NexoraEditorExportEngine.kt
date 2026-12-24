@@ -230,7 +230,14 @@ object NexoraEditorExportEngine {
                 maskSize = primaryExtras.mask.size,
                 maskInvert = primaryExtras.mask.invert,
                 chromaColorMode = mappedChromaColor,
-                targetAspectRatio = aspect.ratio ?: 0f,
+                targetAspectRatio = when (primaryExtras.cropRatio) {
+                    "9:16" -> 9f / 16f
+                    "16:9" -> 16f / 9f
+                    "1:1" -> 1f
+                    "4:5" -> 4f / 5f
+                    "3:4" -> 3f / 4f
+                    else -> aspect.ratio ?: 0f
+                },
                 dreamyGlow = if (hasGlow) 0.55f else 0f,
                 cinemaBars = hasCinemaBars,
                 beatFlash = hasFlash,

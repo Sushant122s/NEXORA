@@ -2038,7 +2038,15 @@ private fun ColumnScope.NexoraPreviewSection(
             .clickable { if (!isFullscreen) onClearAllSelection() },
         contentAlignment = Alignment.Center
     ) {
-        val previewMod = if (aspect.ratio != null) Modifier.fillMaxHeight(0.94f).aspectRatio(aspect.ratio!!)
+        val activeCropRatio = when (activeClip?.let { clipProExtrasMap[it.id]?.cropRatio }) {
+            "9:16" -> 9f / 16f
+            "16:9" -> 16f / 9f
+            "1:1" -> 1f
+            "4:5" -> 4f / 5f
+            "3:4" -> 3f / 4f
+            else -> aspect.ratio
+        }
+        val previewMod = if (activeCropRatio != null) Modifier.fillMaxHeight(0.94f).aspectRatio(activeCropRatio)
         else Modifier.fillMaxSize(0.94f)
         val sampleThumb = activeClip?.let { thumbCache[it.uri.toString()]?.firstOrNull() }
 
