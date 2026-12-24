@@ -26,6 +26,8 @@ data class V9DraftData(
     val canvasRatio: String = "Original",
     val activeTransitionId: String = "none",
     val activeAnimationId: String = "none",
+    val clipAnimationsJson: String = "",
+    val clipEffectsJson: String = "",
     val keyframeTimesMs: List<Long> = emptyList(),
     val keyframes: List<V9Keyframe> = emptyList(),
     val overlayVideoUriString: String? = null,
@@ -123,6 +125,8 @@ object NexoraV9ProjectStore {
             put("canvasRatio", draft.canvasRatio)
             put("activeTransitionId", draft.activeTransitionId)
             put("activeAnimationId", draft.activeAnimationId)
+            put("clipAnimationsJson", draft.clipAnimationsJson)
+            put("clipEffectsJson", draft.clipEffectsJson)
             put("shakeEnabled", draft.shakeEnabled)
             put("shakeStartMs", draft.shakeStartMs)
             put("shakeEndMs", draft.shakeEndMs)
@@ -233,6 +237,15 @@ object NexoraV9ProjectStore {
                         if (!c.sourceUri.isNullOrBlank()) put("sourceUri", c.sourceUri)
                         put("isReversed", c.isReversed)
                         put("isMuted", c.isMuted)
+                        put("sourceDurationMs", c.sourceDurationMs)
+                        put("speed", c.speed.toDouble())
+                        put("volume", c.volume.toDouble())
+                        put("isLocked", c.isLocked)
+                        put("isDisabled", c.isDisabled)
+                        put("colorTag", c.colorTag)
+                        if (!c.groupId.isNullOrBlank()) put("groupId", c.groupId)
+                        if (!c.linkedClipId.isNullOrBlank()) put("linkedClipId", c.linkedClipId)
+                        put("isFreezeFrame", c.isFreezeFrame)
                     })
                 }
             })
@@ -304,7 +317,16 @@ object NexoraV9ProjectStore {
                         trimOutMs = co.optLong("trimOutMs", 1000L),
                         sourceUri = co.optString("sourceUri", "").takeIf { it.isNotBlank() },
                         isReversed = co.optBoolean("isReversed", false),
-                        isMuted = co.optBoolean("isMuted", false)
+                        isMuted = co.optBoolean("isMuted", false),
+                        sourceDurationMs = co.optLong("sourceDurationMs", co.optLong("trimOutMs", 1000L)),
+                        speed = co.optDouble("speed", 1.0).toFloat(),
+                        volume = co.optDouble("volume", 1.0).toFloat(),
+                        isLocked = co.optBoolean("isLocked", false),
+                        isDisabled = co.optBoolean("isDisabled", false),
+                        colorTag = co.optInt("colorTag", 0),
+                        groupId = co.optString("groupId", "").takeIf { it.isNotBlank() },
+                        linkedClipId = co.optString("linkedClipId", "").takeIf { it.isNotBlank() },
+                        isFreezeFrame = co.optBoolean("isFreezeFrame", false)
                     )
                 )
             }
@@ -329,6 +351,8 @@ object NexoraV9ProjectStore {
             canvasRatio = obj.optString("canvasRatio", "Original"),
             activeTransitionId = obj.optString("activeTransitionId", "none"),
             activeAnimationId = obj.optString("activeAnimationId", "none"),
+            clipAnimationsJson = obj.optString("clipAnimationsJson", ""),
+            clipEffectsJson = obj.optString("clipEffectsJson", ""),
             shakeEnabled = obj.optBoolean("shakeEnabled", false),
             shakeStartMs = obj.optLong("shakeStartMs", 0L),
             shakeEndMs = obj.optLong("shakeEndMs", 4000L),
@@ -479,7 +503,7 @@ object NexoraV9ProjectStore {
         if (bak.exists() && bak.length() > 0L) {
             runCatching { deserializeDraft(bak.readText(Charsets.UTF_8)) }.getOrNull()?.let { return it }
         }
-        return loadDraft(context)
+        return null
     }
 
     fun duplicateProjectDraft(context: Context, srcId: String, dstId: String): Boolean {

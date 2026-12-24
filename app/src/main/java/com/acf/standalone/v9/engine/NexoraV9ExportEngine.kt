@@ -33,6 +33,7 @@ import androidx.media3.effect.FrameDropEffect
 import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.RgbAdjustment
 import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.effect.TextOverlay
@@ -167,6 +168,8 @@ object NexoraV9ExportEngine {
         filmGrain: Float = 0f,
         dreamyGlow: Float = 0f,
         videoFadeSec: Float = 0f,
+        clipAnimationsJson: String = "",
+        clipEffectsJson: String = "",
         cinemaBars: Boolean = false,
         beatFlash: Boolean = false,
         proGradeId: Int = 0,
@@ -575,7 +578,32 @@ object NexoraV9ExportEngine {
                         val clipDurMs = (c.trimOutMs - c.trimInMs).coerceAtLeast(200L)
                         val cFadeIn = if (idx == 0) audioFadeMs else 0L
                         val cFadeOut = if (idx == clips.lastIndex) audioFadeMs else 0L
-                        val clipEffects = Effects(buildMainAudioProcessors(clipDurMs, cFadeIn, cFadeOut), videoEffects)
+                        val clipVideoEffects = videoEffects.toMutableList()
+                        val exportAnimStack = NexoraAnimationEngine.fromJson(clipAnimationsJson)
+                        val exportFxStack = NexoraEffectsEngine.fromJson(clipEffectsJson)
+                        if (exportAnimStack.isNotEmpty() || exportFxStack.isNotEmpty()) {
+                            clipVideoEffects.add(object : MatrixTransformation {
+                                override fun getMatrix(presentationTimeUs: Long): android.graphics.Matrix {
+                                    val tMs = (presentationTimeUs / 1000L).coerceAtLeast(0L)
+                                    val af = NexoraAnimationEngine.evaluateStack(
+                                        animations = exportAnimStack,
+                                        playheadMs = tMs,
+                                        clipStartMs = 0L,
+                                        clipEndMs = clipDurMs.coerceAtLeast(100L)
+                                    )
+                                    val fxu = NexoraEffectsEngine.evaluateStack(exportFxStack, tMs)
+                                    return android.graphics.Matrix().apply {
+                                        postScale((af.scaleX * fxu.shakeZoom).coerceIn(0.1f, 4f), (af.scaleY * fxu.shakeZoom).coerceIn(0.1f, 4f))
+                                        postRotate(af.rotZDeg + fxu.shakeRot)
+                                        postTranslate(
+                                            ((af.txPx + fxu.shakeX) / 540f).coerceIn(-2f, 2f),
+                                            (-(af.tyPx + fxu.shakeY) / 960f).coerceIn(-2f, 2f)
+                                        )
+                                    }
+                                }
+                            })
+                        }
+                        val clipEffects = Effects(buildMainAudioProcessors(clipDurMs, cFadeIn, cFadeOut), clipVideoEffects)
                         val mi = MediaItem.Builder()
                             .setUri(clipUri)
                             .setClippingConfiguration(

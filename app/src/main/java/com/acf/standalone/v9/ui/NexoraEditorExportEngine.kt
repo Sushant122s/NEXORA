@@ -1,0 +1,238 @@
+package com.acf.standalone.v9.ui
+
+import android.content.Context
+import android.net.Uri
+import com.acf.standalone.v9.engine.NexoraTextLayer
+import com.acf.standalone.v9.engine.NexoraV9ExportEngine
+import com.acf.standalone.v9.engine.ProTextStyle
+import com.acf.standalone.v9.engine.V9TimelineClip
+import kotlinx.coroutines.suspendCancellableCoroutine
+import java.io.File
+import kotlin.coroutines.resume
+
+data class ExportResult(
+    val success: Boolean,
+    val outputUri: Uri? = null,
+    val displayPath: String = "",
+    val message: String = ""
+)
+
+object NexoraEditorExportEngine {
+
+    suspend fun exportProject(
+        context: Context,
+        clips: List<EditorClip>,
+        audioClips: List<EditorAudioClip>,
+        textItems: List<EditorTextItem> = emptyList(),
+        effectItems: List<EditorEffectItem> = emptyList(),
+        overlayItems: List<EditorOverlayItem> = emptyList(),
+        mainTrackMuted: Boolean,
+        audioTrackMuted: Boolean,
+        aspect: PreviewAspect = PreviewAspect.ORIGINAL,
+        canvasBg: CanvasBackgroundState = CanvasBackgroundState(),
+        exportRes: String = "1080P",
+        exportFps: Int = 30,
+        clipExtras: Map<String, ClipProExtras> = emptyMap(),
+        onProgress: (percent: Int, status: String) -> Unit
+    ): ExportResult {
+        val validClips = clips.filter { !it.isFreezeFrame && !it.disabled }
+        if (validClips.isEmpty()) {
+            return ExportResult(false, message = "Export ke liye kam se kam 1 active video clip chahiye.")
+        }
+
+        val primary = validClips.first()
+        val primaryExtras = clipExtras[primary.id] ?: ClipProExtras()
+        val mappedMaskType = when (primaryExtras.mask.shape) {
+            NexoraMaskShape.NONE -> 0
+            NexoraMaskShape.CIRCLE -> 1
+            NexoraMaskShape.RECT -> 2
+            NexoraMaskShape.LINEAR -> 3
+            NexoraMaskShape.MIRROR -> 4
+            NexoraMaskShape.SPLIT -> 5
+        }
+        val mappedChromaColor = when (primaryExtras.chromaColor) {
+            "Blue" -> 1
+            "Black" -> 2
+            else -> 0
+        }
+        val adj = primary.adjust
+
+        // Map FilterPreset -> proGradeId & tonal boosts for Media3 GL pipeline
+        val proGradeId = when (primary.filter) {
+            FilterPreset.CINEMA -> 1
+            FilterPreset.WARM -> 2
+            FilterPreset.COOL -> 3
+            FilterPreset.NOIR -> 4
+            FilterPreset.VIVID -> 5
+            FilterPreset.FADE -> 6
+            FilterPreset.GOLDEN -> 7
+            FilterPreset.MOODY -> 8
+            FilterPreset.CYBER -> 9
+            FilterPreset.NONE -> 0
+        }
+
+        val hasVhs = effectItems.any { it.preset == EffectPreset.VHS_RETRO }
+        val hasGlitch = effectItems.any { it.preset == EffectPreset.GLITCH }
+        val hasShake = effectItems.firstOrNull { it.preset == EffectPreset.SHAKE }
+        val hasCinemaBars = effectItems.any { it.preset == EffectPreset.CINEMA_BARS }
+        val hasFlash = effectItems.any { it.preset == EffectPreset.FLASH_PULSE }
+        val hasGlow = effectItems.any { it.preset == EffectPreset.NEON_GLOW }
+        val hasVignetteFx = effectItems.firstOrNull { it.preset == EffectPreset.VIGNETTE }
+
+        fun mapTextAnim(anim: TextAnimType): String = when (anim) {
+            TextAnimType.FADE -> "fade"
+            TextAnimType.POP -> "pop"
+            TextAnimType.SLIDE_UP -> "slide_up"
+            TextAnimType.TYPEWRITER -> "typewriter"
+            TextAnimType.BOUNCE -> "bounce"
+            TextAnimType.NONE -> "none"
+        }
+
+        fun toProTextStyle(t: EditorTextItem): ProTextStyle = ProTextStyle(
+            fontSizeSp = t.fontSizeSp.coerceIn(12f, 52f),
+            textColorArgb = t.colorArgb.toInt(),
+            bgColorArgb = t.bgColorArgb.toInt(),
+            bgAlpha = ((t.bgColorArgb ushr 24) and 0xFF) / 255f,
+            bold = t.bold,
+            italic = t.italic,
+            animationId = mapTextAnim(t.animation)
+        )
+
+        val mappedTextLayers = textItems.map { t ->
+            NexoraTextLayer(
+                id = t.id,
+                text = t.text,
+                startMs = t.startTimelineMs,
+                endMs = t.endTimelineMs,
+                offsetX = t.xNorm * 240f,
+                offsetY = t.yNorm * 240f,
+                style = toProTextStyle(t)
+            )
+        }
+        val primaryText = textItems.firstOrNull()
+        val primaryTextStyle = primaryText?.let { toProTextStyle(it) } ?: ProTextStyle()
+
+        val snap = V9RenderSnapshot(
+            brightness = (adj.brightness + if (adj.autoEnhance) 0.08f else 0f).coerceIn(-1f, 1f),
+            contrast = (1f + adj.contrast + if (adj.autoEnhance) 0.22f else 0f).coerceIn(0.2f, 2.5f),
+            saturation = (1f + adj.saturation + if (adj.autoEnhance) 0.15f else 0f).coerceIn(0f, 2.5f),
+            warmth = adj.warmth.coerceIn(-1f, 1f),
+            rgbSplit = if (hasGlitch) 0.7f else 0f,
+            vhsAmount = if (hasVhs) 0.75f else 0f,
+            vignette = maxOf(adj.vignette, hasVignetteFx?.intensity ?: 0f).coerceIn(0f, 1f),
+            chromaKey = if (primaryExtras.chromaEnabled) primaryExtras.chromaStrength.coerceIn(0f, 1f) else 0f,
+            sharpness = (adj.clarity + if (adj.autoEnhance) 0.2f else 0f).coerceIn(0f, 1f),
+            speed = primary.speed.coerceIn(0.25f, 4f),
+            volume = if (mainTrackMuted || primary.muted) 0f else primary.volume.coerceIn(0f, 1f),
+            customText = primaryText?.text.orEmpty(),
+            captionCount = textItems.size
+        )
+
+        var cursorMs = 0L
+        val v9Clips = validClips.map { c ->
+            val dur = c.timelineDurationMs
+            val mapped = V9TimelineClip(
+                id = c.id,
+                label = c.label,
+                startMs = cursorMs,
+                endMs = cursorMs + dur,
+                trimInMs = c.trimStartMs,
+                trimOutMs = c.trimEndMs,
+                sourceUri = c.uri.toString(),
+                isMuted = mainTrackMuted || c.muted
+            )
+            cursorMs += dur
+            mapped
+        }
+
+        val customAudio = audioClips.firstOrNull { !it.muted }?.takeIf { !audioTrackMuted }
+        val videoOverlay = overlayItems.firstOrNull { !it.isImage }
+
+        val targetHeight = when (exportRes.uppercase()) {
+            "720P" -> 720
+            "2K", "1440P" -> 1440
+            "4K", "2160P" -> 2160
+            else -> 1080
+        }
+
+        val canvasBgName = when (canvasBg.mode) {
+            CanvasBgMode.BLUR -> "Blur"
+            CanvasBgMode.COLOR -> "Color"
+            CanvasBgMode.GRADIENT -> "Gradient"
+            CanvasBgMode.BLACK -> "Black"
+        }
+
+        onProgress(5, "Rendering GL effects & exporting...")
+
+        return suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation {
+                runCatching { NexoraV9ExportEngine.cancelExport() }
+            }
+
+            NexoraV9ExportEngine.exportAsync(
+                context = context,
+                videoUri = primary.uri,
+                snap = snap,
+                rotationDeg = primary.rotationDeg,
+                flipX = primary.flipH,
+                targetFps = exportFps,
+                targetHeight = targetHeight,
+                attachedAudioUri = customAudio?.uri,
+                clips = v9Clips,
+                overlayVideoUri = videoOverlay?.uri,
+                overlayStartMs = videoOverlay?.startTimelineMs ?: 0L,
+                overlayEndMs = videoOverlay?.endTimelineMs ?: 0L,
+                pipOffsetX = videoOverlay?.xNorm ?: 0f,
+                pipOffsetY = videoOverlay?.yNorm ?: 0f,
+                overlayScale = videoOverlay?.scale ?: 0.42f,
+                overlayOpacity = videoOverlay?.opacity ?: 1f,
+                mainClipMuted = mainTrackMuted || primary.muted,
+                audioMuted = audioTrackMuted,
+                audioPitch = primaryExtras.audioPitch.coerceIn(0.5f, 2f),
+                maskType = mappedMaskType,
+                maskFeather = primaryExtras.mask.feather,
+                maskSize = primaryExtras.mask.size,
+                maskInvert = primaryExtras.mask.invert,
+                chromaColorMode = mappedChromaColor,
+                targetAspectRatio = aspect.ratio ?: 0f,
+                dreamyGlow = if (hasGlow) 0.55f else 0f,
+                cinemaBars = hasCinemaBars,
+                beatFlash = hasFlash,
+                proGradeId = proGradeId,
+                shakeIntensity = hasShake?.intensity ?: 0f,
+                shakeStartMs = hasShake?.startTimelineMs ?: 0L,
+                shakeEndMs = hasShake?.endTimelineMs ?: 0L,
+                clipOpacity = primary.opacity.coerceIn(0.05f, 1f),
+                audioFadeMs = customAudio?.fadeOutMs ?: 0L,
+                proTextStyle = primaryTextStyle,
+                extraTextLayers = mappedTextLayers,
+                canvasBgName = canvasBgName,
+                overlaySpliceName = videoOverlay?.blendMode?.label ?: "Normal",
+                onProgress = { pct ->
+                    onProgress(pct.coerceIn(0, 99), "Rendering $exportRes @ ${exportFps}fps...")
+                },
+                onResult = { msg ->
+                    val ok = !msg.startsWith("ERROR", ignoreCase = true) &&
+                        !msg.contains("fail", ignoreCase = true) &&
+                        !msg.contains("cancel", ignoreCase = true)
+                    val pathCandidate = msg.substringAfter("Saved: ", "").trim()
+                        .ifEmpty { msg.substringAfter("path=", "").trim() }
+                    val uri = if (ok && pathCandidate.isNotEmpty()) {
+                        val f = File(pathCandidate)
+                        if (f.exists()) Uri.fromFile(f) else null
+                    } else null
+                    if (cont.isActive) {
+                        cont.resume(
+                            ExportResult(
+                                success = ok,
+                                outputUri = uri,
+                                displayPath = pathCandidate.ifEmpty { "Movies/NEXORA" },
+                                message = msg
+                            )
+                        )
+                    }
+                }
+            )
+        }
+    }
+}

@@ -1,0 +1,379 @@
+package com.acf.standalone.v9.ui
+
+import android.content.Context
+import android.net.Uri
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import kotlin.math.abs
+
+data class SavedProjectState(
+    val clips: List<EditorClip>,
+    val audioClips: List<EditorAudioClip>,
+    val textItems: List<EditorTextItem>,
+    val effectItems: List<EditorEffectItem>,
+    val overlayItems: List<EditorOverlayItem>,
+    val markers: List<TimelineMarker>,
+    val mainTrackMuted: Boolean,
+    val audioTrackMuted: Boolean,
+    val audioTrackSolo: Boolean,
+    val aspect: PreviewAspect,
+    val canvasBg: CanvasBackgroundState
+)
+
+object NexoraProjectPersistence {
+    private fun projectFile(context: Context, projectKey: String): File {
+        val dir = File(context.filesDir, "nexora_v9_projects").apply { mkdirs() }
+        val safeName = "proj_${abs(projectKey.hashCode())}.json"
+        return File(dir, safeName)
+    }
+
+    fun save(context: Context, projectKey: String, state: SavedProjectState): Boolean {
+        return try {
+            val root = JSONObject()
+            root.put("version", 1)
+            root.put("savedAt", System.currentTimeMillis())
+            root.put("mainTrackMuted", state.mainTrackMuted)
+            root.put("audioTrackMuted", state.audioTrackMuted)
+            root.put("audioTrackSolo", state.audioTrackSolo)
+            root.put("aspect", state.aspect.name)
+
+            val bgObj = JSONObject().apply {
+                put("mode", state.canvasBg.mode.name)
+                put("colorArgb", state.canvasBg.colorArgb)
+                put("gradientIndex", state.canvasBg.gradientIndex)
+                put("blurIntensity", state.canvasBg.blurIntensity.toDouble())
+            }
+            root.put("canvasBg", bgObj)
+
+            val clipsArr = JSONArray()
+            state.clips.forEach { c ->
+                val obj = JSONObject().apply {
+                    put("id", c.id)
+                    put("uri", c.uri.toString())
+                    put("label", c.label)
+                    put("sourceDurationMs", c.sourceDurationMs)
+                    put("trimStartMs", c.trimStartMs)
+                    put("trimEndMs", c.trimEndMs)
+                    put("speed", c.speed.toDouble())
+                    put("volume", c.volume.toDouble())
+                    put("muted", c.muted)
+                    put("opacity", c.opacity.toDouble())
+                    put("rotationDeg", c.rotationDeg.toDouble())
+                    put("flipH", c.flipH)
+                    put("scale", c.scale.toDouble())
+                    put("offsetX", c.offsetX.toDouble())
+                    put("offsetY", c.offsetY.toDouble())
+                    put("isFreezeFrame", c.isFreezeFrame)
+                    put("freezeAtMs", c.freezeAtMs)
+                    put("freezeDurationMs", c.freezeDurationMs)
+                    put("filter", c.filter.name)
+                    put("filterIntensity", c.filterIntensity.toDouble())
+                    put("outTrType", c.outTransition.type.name)
+                    put("outTrDur", c.outTransition.durationMs)
+                    put("adjust", JSONObject().apply {
+                        put("brightness", c.adjust.brightness.toDouble())
+                        put("contrast", c.adjust.contrast.toDouble())
+                        put("saturation", c.adjust.saturation.toDouble())
+                        put("warmth", c.adjust.warmth.toDouble())
+                        put("vignette", c.adjust.vignette.toDouble())
+                        put("clarity", c.adjust.clarity.toDouble())
+                        put("autoEnhance", c.adjust.autoEnhance)
+                    })
+                    val kfArr = JSONArray()
+                    c.keyframes.forEach { kf ->
+                        kfArr.put(JSONObject().apply {
+                            put("timeMs", kf.timeMs)
+                            put("scale", kf.scale.toDouble())
+                            put("offsetX", kf.offsetX.toDouble())
+                            put("offsetY", kf.offsetY.toDouble())
+                            put("rotationDeg", kf.rotationDeg.toDouble())
+                            put("opacity", kf.opacity.toDouble())
+                            put("easing", kf.easing.name)
+                        })
+                    }
+                    put("keyframes", kfArr)
+                }
+                clipsArr.put(obj)
+            }
+            root.put("clips", clipsArr)
+
+            val audioArr = JSONArray()
+            state.audioClips.forEach { a ->
+                audioArr.put(JSONObject().apply {
+                    put("id", a.id)
+                    put("uri", a.uri.toString())
+                    put("label", a.label)
+                    put("kind", a.kind.name)
+                    put("startTimelineMs", a.startTimelineMs)
+                    put("sourceDurationMs", a.sourceDurationMs)
+                    put("trimStartMs", a.trimStartMs)
+                    put("trimEndMs", a.trimEndMs)
+                    put("volume", a.volume.toDouble())
+                    put("fadeInMs", a.fadeInMs)
+                    put("fadeOutMs", a.fadeOutMs)
+                    put("speed", a.speed.toDouble())
+                    put("muted", a.muted)
+                    put("loop", a.loop)
+                })
+            }
+            root.put("audioClips", audioArr)
+
+            val textArr = JSONArray()
+            state.textItems.forEach { t ->
+                textArr.put(JSONObject().apply {
+                    put("id", t.id)
+                    put("text", t.text)
+                    put("startTimelineMs", t.startTimelineMs)
+                    put("durationMs", t.durationMs)
+                    put("xNorm", t.xNorm.toDouble())
+                    put("yNorm", t.yNorm.toDouble())
+                    put("fontSizeSp", t.fontSizeSp.toDouble())
+                    put("colorArgb", t.colorArgb)
+                    put("bgColorArgb", t.bgColorArgb)
+                    put("bold", t.bold)
+                    put("italic", t.italic)
+                    put("animation", t.animation.name)
+                    put("opacity", t.opacity.toDouble())
+                    put("rotationDeg", t.rotationDeg.toDouble())
+                })
+            }
+            root.put("textItems", textArr)
+
+            val fxArr = JSONArray()
+            state.effectItems.forEach { fx ->
+                fxArr.put(JSONObject().apply {
+                    put("id", fx.id)
+                    put("preset", fx.preset.name)
+                    put("startTimelineMs", fx.startTimelineMs)
+                    put("durationMs", fx.durationMs)
+                    put("intensity", fx.intensity.toDouble())
+                    put("targetObject", fx.targetObject)
+                })
+            }
+            root.put("effectItems", fxArr)
+
+            val ovArr = JSONArray()
+            state.overlayItems.forEach { ov ->
+                ovArr.put(JSONObject().apply {
+                    put("id", ov.id)
+                    put("uri", ov.uri.toString())
+                    put("label", ov.label)
+                    put("isImage", ov.isImage)
+                    put("startTimelineMs", ov.startTimelineMs)
+                    put("durationMs", ov.durationMs)
+                    put("xNorm", ov.xNorm.toDouble())
+                    put("yNorm", ov.yNorm.toDouble())
+                    put("scale", ov.scale.toDouble())
+                    put("rotationDeg", ov.rotationDeg.toDouble())
+                    put("opacity", ov.opacity.toDouble())
+                    put("blendMode", ov.blendMode.name)
+                    put("rowIndex", ov.rowIndex)
+                })
+            }
+            root.put("overlayItems", ovArr)
+
+            val mkArr = JSONArray()
+            state.markers.forEach { m ->
+                mkArr.put(JSONObject().apply {
+                    put("id", m.id)
+                    put("timeMs", m.timeMs)
+                    put("label", m.label)
+                })
+            }
+            root.put("markers", mkArr)
+
+            projectFile(context, projectKey).writeText(root.toString())
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun load(context: Context, projectKey: String): SavedProjectState? {
+        val file = projectFile(context, projectKey)
+        if (!file.exists()) return null
+        return try {
+            val root = JSONObject(file.readText())
+            val clips = mutableListOf<EditorClip>()
+            val cArr = root.optJSONArray("clips") ?: JSONArray()
+            for (i in 0 until cArr.length()) {
+                val o = cArr.getJSONObject(i)
+                val adjO = o.optJSONObject("adjust")
+                val kfs = mutableListOf<ClipKeyframe>()
+                val kfArr = o.optJSONArray("keyframes") ?: JSONArray()
+                for (k in 0 until kfArr.length()) {
+                    val ko = kfArr.getJSONObject(k)
+                    kfs.add(
+                        ClipKeyframe(
+                            timeMs = ko.optLong("timeMs"),
+                            scale = ko.optDouble("scale", 1.0).toFloat(),
+                            offsetX = ko.optDouble("offsetX", 0.0).toFloat(),
+                            offsetY = ko.optDouble("offsetY", 0.0).toFloat(),
+                            rotationDeg = ko.optDouble("rotationDeg", 0.0).toFloat(),
+                            opacity = ko.optDouble("opacity", 1.0).toFloat(),
+                            easing = runCatching { KeyframeEasing.valueOf(ko.optString("easing")) }.getOrDefault(KeyframeEasing.EASE_IN_OUT)
+                        )
+                    )
+                }
+                clips.add(
+                    EditorClip(
+                        id = o.optString("id"),
+                        uri = Uri.parse(o.optString("uri")),
+                        label = o.optString("label", "clip"),
+                        sourceDurationMs = o.optLong("sourceDurationMs", 5000L),
+                        trimStartMs = o.optLong("trimStartMs", 0L),
+                        trimEndMs = o.optLong("trimEndMs", 5000L),
+                        speed = o.optDouble("speed", 1.0).toFloat(),
+                        volume = o.optDouble("volume", 1.0).toFloat(),
+                        muted = o.optBoolean("muted", false),
+                        opacity = o.optDouble("opacity", 1.0).toFloat(),
+                        rotationDeg = o.optDouble("rotationDeg", 0.0).toFloat(),
+                        flipH = o.optBoolean("flipH", false),
+                        scale = o.optDouble("scale", 1.0).toFloat(),
+                        offsetX = o.optDouble("offsetX", 0.0).toFloat(),
+                        offsetY = o.optDouble("offsetY", 0.0).toFloat(),
+                        isFreezeFrame = o.optBoolean("isFreezeFrame", false),
+                        freezeAtMs = o.optLong("freezeAtMs", 0L),
+                        freezeDurationMs = o.optLong("freezeDurationMs", 3000L),
+                        keyframes = kfs,
+                        filter = runCatching { FilterPreset.valueOf(o.optString("filter")) }.getOrDefault(FilterPreset.NONE),
+                        filterIntensity = o.optDouble("filterIntensity", 0.7).toFloat(),
+                        adjust = if (adjO != null) ColorAdjustState(
+                            brightness = adjO.optDouble("brightness", 0.0).toFloat(),
+                            contrast = adjO.optDouble("contrast", 0.0).toFloat(),
+                            saturation = adjO.optDouble("saturation", 0.0).toFloat(),
+                            warmth = adjO.optDouble("warmth", 0.0).toFloat(),
+                            vignette = adjO.optDouble("vignette", 0.0).toFloat(),
+                            clarity = adjO.optDouble("clarity", 0.0).toFloat(),
+                            autoEnhance = adjO.optBoolean("autoEnhance", false)
+                        ) else ColorAdjustState(),
+                        outTransition = ClipTransition(
+                            type = runCatching { TransitionType.valueOf(o.optString("outTrType")) }.getOrDefault(TransitionType.NONE),
+                            durationMs = o.optLong("outTrDur", 500L)
+                        )
+                    )
+                )
+            }
+            if (clips.isEmpty()) return null
+
+            val audioClips = mutableListOf<EditorAudioClip>()
+            val aArr = root.optJSONArray("audioClips") ?: JSONArray()
+            for (i in 0 until aArr.length()) {
+                val o = aArr.getJSONObject(i)
+                audioClips.add(
+                    EditorAudioClip(
+                        id = o.optString("id"),
+                        uri = Uri.parse(o.optString("uri")),
+                        label = o.optString("label", "audio"),
+                        kind = runCatching { AudioTrackKind.valueOf(o.optString("kind")) }.getOrDefault(AudioTrackKind.MUSIC),
+                        startTimelineMs = o.optLong("startTimelineMs"),
+                        sourceDurationMs = o.optLong("sourceDurationMs", 8000L),
+                        trimStartMs = o.optLong("trimStartMs"),
+                        trimEndMs = o.optLong("trimEndMs", 8000L),
+                        volume = o.optDouble("volume", 1.0).toFloat(),
+                        fadeInMs = o.optLong("fadeInMs"),
+                        fadeOutMs = o.optLong("fadeOutMs"),
+                        speed = o.optDouble("speed", 1.0).toFloat(),
+                        muted = o.optBoolean("muted", false),
+                        loop = o.optBoolean("loop", false)
+                    )
+                )
+            }
+
+            val textItems = mutableListOf<EditorTextItem>()
+            val tArr = root.optJSONArray("textItems") ?: JSONArray()
+            for (i in 0 until tArr.length()) {
+                val o = tArr.getJSONObject(i)
+                textItems.add(
+                    EditorTextItem(
+                        id = o.optString("id"),
+                        text = o.optString("text", "NEXORA"),
+                        startTimelineMs = o.optLong("startTimelineMs"),
+                        durationMs = o.optLong("durationMs", 3000L),
+                        xNorm = o.optDouble("xNorm", 0.0).toFloat(),
+                        yNorm = o.optDouble("yNorm", 0.25).toFloat(),
+                        fontSizeSp = o.optDouble("fontSizeSp", 22.0).toFloat(),
+                        colorArgb = o.optLong("colorArgb", 0xFFFFFFFF),
+                        bgColorArgb = o.optLong("bgColorArgb", 0x99000000),
+                        bold = o.optBoolean("bold", true),
+                        italic = o.optBoolean("italic", false),
+                        animation = runCatching { TextAnimType.valueOf(o.optString("animation")) }.getOrDefault(TextAnimType.FADE),
+                        opacity = o.optDouble("opacity", 1.0).toFloat(),
+                        rotationDeg = o.optDouble("rotationDeg", 0.0).toFloat()
+                    )
+                )
+            }
+
+            val effectItems = mutableListOf<EditorEffectItem>()
+            val fxArr = root.optJSONArray("effectItems") ?: JSONArray()
+            for (i in 0 until fxArr.length()) {
+                val o = fxArr.getJSONObject(i)
+                effectItems.add(
+                    EditorEffectItem(
+                        id = o.optString("id"),
+                        preset = runCatching { EffectPreset.valueOf(o.optString("preset")) }.getOrDefault(EffectPreset.SHAKE),
+                        startTimelineMs = o.optLong("startTimelineMs"),
+                        durationMs = o.optLong("durationMs", 3000L),
+                        intensity = o.optDouble("intensity", 0.65).toFloat(),
+                        targetObject = o.optString("targetObject", "Main video")
+                    )
+                )
+            }
+
+            val overlayItems = mutableListOf<EditorOverlayItem>()
+            val ovArr = root.optJSONArray("overlayItems") ?: JSONArray()
+            for (i in 0 until ovArr.length()) {
+                val o = ovArr.getJSONObject(i)
+                overlayItems.add(
+                    EditorOverlayItem(
+                        id = o.optString("id"),
+                        uri = Uri.parse(o.optString("uri")),
+                        label = o.optString("label", "overlay"),
+                        isImage = o.optBoolean("isImage", true),
+                        startTimelineMs = o.optLong("startTimelineMs"),
+                        durationMs = o.optLong("durationMs", 3500L),
+                        xNorm = o.optDouble("xNorm", 0.0).toFloat(),
+                        yNorm = o.optDouble("yNorm", -0.15).toFloat(),
+                        scale = o.optDouble("scale", 0.45).toFloat(),
+                        rotationDeg = o.optDouble("rotationDeg", 0.0).toFloat(),
+                        opacity = o.optDouble("opacity", 1.0).toFloat(),
+                        blendMode = runCatching { OverlayBlendMode.valueOf(o.optString("blendMode")) }.getOrDefault(OverlayBlendMode.NORMAL),
+                        rowIndex = o.optInt("rowIndex", 0)
+                    )
+                )
+            }
+
+            val markers = mutableListOf<TimelineMarker>()
+            val mArr = root.optJSONArray("markers") ?: JSONArray()
+            for (i in 0 until mArr.length()) {
+                val o = mArr.getJSONObject(i)
+                markers.add(TimelineMarker(id = o.optString("id"), timeMs = o.optLong("timeMs"), label = o.optString("label", "M")))
+            }
+
+            val bgO = root.optJSONObject("canvasBg")
+            val canvasBg = if (bgO != null) CanvasBackgroundState(
+                mode = runCatching { CanvasBgMode.valueOf(bgO.optString("mode")) }.getOrDefault(CanvasBgMode.BLACK),
+                colorArgb = bgO.optLong("colorArgb", 0xFF000000),
+                gradientIndex = bgO.optInt("gradientIndex", 0),
+                blurIntensity = bgO.optDouble("blurIntensity", 0.65).toFloat()
+            ) else CanvasBackgroundState()
+
+            SavedProjectState(
+                clips = clips,
+                audioClips = audioClips,
+                textItems = textItems,
+                effectItems = effectItems,
+                overlayItems = overlayItems,
+                markers = markers,
+                mainTrackMuted = root.optBoolean("mainTrackMuted", false),
+                audioTrackMuted = root.optBoolean("audioTrackMuted", false),
+                audioTrackSolo = root.optBoolean("audioTrackSolo", false),
+                aspect = runCatching { PreviewAspect.valueOf(root.optString("aspect")) }.getOrDefault(PreviewAspect.ORIGINAL),
+                canvasBg = canvasBg
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+}

@@ -1,0 +1,811 @@
+package com.acf.standalone.v9.ui
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Environment
+import android.os.StatFs
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.acf.standalone.v9.engine.NexoraV9AiConfig
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class NexoraToolItem(
+    val id: String,
+    val title: String,
+    val badge: String,
+    val icon: String,
+    val accent: Color
+)
+
+private val allTools = listOf(
+    NexoraToolItem("autocut", "AutoCut", "Offline", "⚡", Color(0xFF22D3EE)),
+    NexoraToolItem("retouch", "Retouch", "Live", "✨", Color(0xFFA855F7)),
+    NexoraToolItem("ai_gen", "AI Generator", "BYOK", "🤖", Color(0xFFEC4899)),
+    NexoraToolItem("photo_tools", "Photo tools", "Quick", "🖼️", Color(0xFF38BDF8)),
+    NexoraToolItem("shoot", "Shoot & record", "Cam", "🎥", Color(0xFFF43F5E)),
+    NexoraToolItem("auto_enhance", "Auto enhance", "HD", "🪄", Color(0xFF10B981)),
+    NexoraToolItem("cover_maker", "Cover maker", "Frame", "🗂️", Color(0xFFF59E0B)),
+    NexoraToolItem("auto_captions", "Auto captions", "CC", "💬", Color(0xFF818CF8)),
+    NexoraToolItem("ai_clipper", "AI clipper", "Smart", "✂️", Color(0xFF06B6D4)),
+    NexoraToolItem("remove_bg", "Remove BG", "Cut", "👤", Color(0xFF14B8A6)),
+    NexoraToolItem("ai_photo", "AI photo edit", "Edit", "🎨", Color(0xFFC084FC)),
+    NexoraToolItem("space", "Space", "Local", "💾", Color(0xFF60A5FA)),
+    NexoraToolItem("extract_audio", "Extract audio", "New", "🎵", Color(0xFFFB7185)),
+    NexoraToolItem("compress", "Compress", "New", "📦", Color(0xFF34D399)),
+    NexoraToolItem("video_gif", "Video to GIF", "New", "🎞️", Color(0xFFFBBF24))
+)
+
+enum class HomeTab(val label: String, val icon: String) {
+    EDIT("Edit", "✂️"),
+    TEMPLATES("Templates", "🎬"),
+    AI_LAB("AI Lab", "🤖"),
+    PROJECTS("Projects", "📁"),
+    ME("Me", "👤")
+}
+
+@Composable
+fun NexoraV9HomeHub(
+    onBack: () -> Unit,
+    onOpenWorkspace: (uri: Uri, toolId: String, label: String) -> Unit
+) {
+    val context = LocalContext.current
+    var activeTab by remember { mutableStateOf(HomeTab.EDIT) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var showAiDialog by remember { mutableStateOf(false) }
+    var showSpaceDialog by remember { mutableStateOf(false) }
+    var showAiGenDialog by remember { mutableStateOf(false) }
+    var coverBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var inspectInfo by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingToolId by remember { mutableStateOf("new_video") }
+    var aiConnected by remember { mutableStateOf(NexoraV9AiConfig.isEnabled(context)) }
+    var draftsTick by remember { mutableIntStateOf(0) }
+
+    val recentDrafts = remember(draftsTick) { NexoraV9AiConfig.getRecentDrafts(context) }
+
+    fun handlePickedMedia(uri: Uri, toolId: String) {
+        try {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: Exception) {}
+        val name = queryDisplayName(context, uri)
+        NexoraV9AiConfig.saveRecentDraft(context, uri.toString(), name)
+        draftsTick++
+
+        when (toolId) {
+            "cover_maker" -> {
+                val bmp = extractVideoFrame(context, uri)
+                if (bmp != null) coverBitmap = bmp
+                else Toast.makeText(context, "Frame extract nahi hua", Toast.LENGTH_SHORT).show()
+            }
+            "compress", "extract_audio" -> {
+                inspectInfo = if (toolId == "compress") {
+                    "Video Compress Info" to getMediaMetadataSummary(context, uri, name)
+                } else {
+                    "Audio Extract Info" to getMediaMetadataSummary(context, uri, name)
+                }
+            }
+            else -> onOpenWorkspace(uri, toolId, name)
+        }
+    }
+
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) handlePickedMedia(uri, pendingToolId)
+    }
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) handlePickedMedia(uri, pendingToolId)
+    }
+
+    fun launchTool(toolId: String) {
+        pendingToolId = toolId
+        when (toolId) {
+            "shoot" -> {
+                try {
+                    val intent = Intent(MediaStore.ACTION_VIDEO_CAPTURE)
+                    context.startActivity(intent)
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Camera app nahi mila", Toast.LENGTH_SHORT).show()
+                }
+            }
+            "space" -> showSpaceDialog = true
+            "ai_gen" -> showAiGenDialog = true
+            "photo_tools", "remove_bg", "ai_photo", "edit_photo" -> {
+                imagePicker.launch(arrayOf("image/*"))
+            }
+            else -> {
+                videoPicker.launch(arrayOf("video/*"))
+            }
+        }
+    }
+
+    val obsidian = Color(0xFF0A0C12)
+    val surface = Color(0xFF141824)
+    val heroGradient = Brush.linearGradient(
+        colors = listOf(Color(0xFF1E1B4B), Color(0xFF6D28D9), Color(0xFF0284C7))
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(obsidian)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        // === MAIN CONTENT AREA ===
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when (activeTab) {
+                HomeTab.EDIT -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        // Top Gradient Header (matching screenshot layout + dark NEXORA colors)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(heroGradient)
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.Black.copy(alpha = 0.25f))
+                                                .clickable(onClick = onBack),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text("←", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        Text(
+                                            text = "NEXORA",
+                                            color = Color.White,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            letterSpacing = 1.sp
+                                        )
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(if (aiConnected) Color(0xFF0E7490) else Color.Black.copy(alpha = 0.3f))
+                                                .border(1.dp, if (aiConnected) Color(0xFF22D3EE) else Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                                                .clickable { showAiDialog = true }
+                                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                        ) {
+                                            Text(
+                                                text = if (aiConnected) "AI ON" else "AI Key",
+                                                color = Color.White,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.Black.copy(alpha = 0.3f))
+                                                .clickable { searchOpen = !searchOpen },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text("🔍", fontSize = 13.sp)
+                                        }
+                                    }
+                                }
+
+                                if (searchOpen) {
+                                    OutlinedTextField(
+                                        value = searchQuery,
+                                        onValueChange = { searchQuery = it },
+                                        placeholder = { Text("Search tools or drafts...", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedTextColor = Color.White,
+                                            unfocusedTextColor = Color.White,
+                                            focusedBorderColor = Color(0xFF22D3EE),
+                                            unfocusedBorderColor = Color.White.copy(alpha = 0.4f)
+                                        )
+                                    )
+                                }
+
+                                Column {
+                                    Text("Video create", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
+                                    Text(
+                                        text = "Get started ›",
+                                        color = Color.White,
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            // 2 Main Action Cards: New video + Edit photo
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1.25f)
+                                        .height(92.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(
+                                            Brush.linearGradient(listOf(Color(0xFF7C3AED), Color(0xFF2563EB)))
+                                        )
+                                        .clickable { launchTool("new_video") },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(30.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(Color.White.copy(alpha = 0.22f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text("+", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        Text("New video", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(92.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(surface)
+                                        .border(1.dp, Color(0xFF273043), RoundedCornerShape(16.dp))
+                                        .clickable { launchTool("edit_photo") }
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(6.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(0xFF0E7490))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("Tools", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                    Column(
+                                        modifier = Modifier.align(Alignment.Center),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text("🖼️", fontSize = 22.sp)
+                                        Text("Edit photo", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+
+                            // Recent Drafts Strip
+                            val filteredDrafts = recentDrafts.filter {
+                                searchQuery.isBlank() || it.second.contains(searchQuery, ignoreCase = true)
+                            }
+                            if (filteredDrafts.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Recent projects", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            "See all ›",
+                                            color = Color(0xFF22D3EE),
+                                            fontSize = 12.sp,
+                                            modifier = Modifier.clickable { activeTab = HomeTab.PROJECTS }
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        filteredDrafts.take(6).forEach { (uriStr, label, ts) ->
+                                            val dateStr = remember(ts) {
+                                                SimpleDateFormat("MMdd", Locale.getDefault()).format(Date(ts))
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(width = 76.dp, height = 76.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(Color(0xFF1E2536))
+                                                    .border(1.dp, Color(0xFF334155), RoundedCornerShape(12.dp))
+                                                    .clickable {
+                                                        onOpenWorkspace(Uri.parse(uriStr), "resume", label)
+                                                    }
+                                                    .padding(6.dp)
+                                            ) {
+                                                Text("🎬", fontSize = 20.sp, modifier = Modifier.align(Alignment.Center))
+                                                Text(
+                                                    text = "$dateStr-$label",
+                                                    color = Color.White.copy(alpha = 0.9f),
+                                                    fontSize = 8.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.align(Alignment.BottomStart)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 3-Column Working Tool Grid
+                            val filteredTools = allTools.filter {
+                                searchQuery.isBlank() || it.title.contains(searchQuery, ignoreCase = true)
+                            }
+                            Text("Tools", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                filteredTools.chunked(3).forEach { rowItems ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        rowItems.forEach { tool ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(surface)
+                                                    .border(1.dp, Color(0xFF232B3E), RoundedCornerShape(14.dp))
+                                                    .clickable { launchTool(tool.id) }
+                                                    .padding(vertical = 12.dp, horizontal = 6.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Column(
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(34.dp)
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .background(tool.accent.copy(alpha = 0.16f)),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Text(tool.icon, fontSize = 16.sp)
+                                                    }
+                                                    Text(
+                                                        text = tool.title,
+                                                        color = Color(0xFFE2E8F0),
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        textAlign = TextAlign.Center
+                                                    )
+                                                    Text(
+                                                        text = tool.badge,
+                                                        color = tool.accent,
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        repeat(3 - rowItems.size) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HomeTab.TEMPLATES -> {
+                    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Templates", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("Quick local presets — pick your video to apply:", color = Color(0xFF94A3B8), fontSize = 12.sp)
+                        val presets = listOf(
+                            "Reel Beat Sync (9:16)" to "autocut",
+                            "Cinematic Slow-Mo" to "auto_enhance",
+                            "Auto Captions Story" to "auto_captions",
+                            "Clean Photo Slideshow" to "edit_photo"
+                        )
+                        presets.forEach { (title, id) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(surface)
+                                    .border(1.dp, Color(0xFF273043), RoundedCornerShape(14.dp))
+                                    .clickable { launchTool(id) }
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Text("Use ›", color = Color(0xFF22D3EE), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                HomeTab.AI_LAB -> {
+                    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("AI Lab", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(heroGradient)
+                                .padding(16.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Hybrid AI Mode", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    if (aiConnected) "Gemini BYOK active — smart prompt tools enabled."
+                                    else "Offline mode active. Add optional Gemini API key for AI scripts & hooks.",
+                                    color = Color.White.copy(alpha = 0.9f),
+                                    fontSize = 12.sp
+                                )
+                                Button(
+                                    onClick = { showAiDialog = true },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color.Black.copy(alpha = 0.35f))
+                                ) {
+                                    Text(if (aiConnected) "Manage API Key" else "Add AI Key", color = Color.White)
+                                }
+                            }
+                        }
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(allTools.filter { it.id in listOf("autocut", "ai_gen", "auto_enhance", "auto_captions", "ai_clipper", "remove_bg") }) { tool ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(surface)
+                                        .border(1.dp, Color(0xFF273043), RoundedCornerShape(14.dp))
+                                        .clickable { launchTool(tool.id) }
+                                        .padding(14.dp)
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(tool.icon, fontSize = 20.sp)
+                                        Text(tool.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(tool.badge, color = tool.accent, fontSize = 10.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HomeTab.PROJECTS -> {
+                    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("My Projects", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        if (recentDrafts.isEmpty()) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("Koi project nahi hai abhi. 'New video' se shuru karo.", color = Color(0xFF64748B), fontSize = 13.sp)
+                            }
+                        } else {
+                            recentDrafts.forEach { (uriStr, label, ts) ->
+                                val d = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date(ts))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(surface)
+                                        .clickable { onOpenWorkspace(Uri.parse(uriStr), "resume", label) }
+                                        .padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(label, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(d, color = Color(0xFF94A3B8), fontSize = 11.sp)
+                                    }
+                                    Text("Open ›", color = Color(0xFF22D3EE), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HomeTab.ME -> {
+                    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Settings & Local Space", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(surface)
+                                .clickable { showAiDialog = true }
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Gemini BYOK API Key", color = Color.White, fontSize = 14.sp)
+                            Text(if (aiConnected) "ON" else "OFF", color = if (aiConnected) Color(0xFF10B981) else Color(0xFF94A3B8), fontWeight = FontWeight.Bold)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(surface)
+                                .clickable { showSpaceDialog = true }
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Device Storage Status", color = Color.White, fontSize = 14.sp)
+                            Text("Check ›", color = Color(0xFF22D3EE))
+                        }
+                    }
+                }
+            }
+        }
+
+        // === 5-TAB BOTTOM NAVIGATION BAR ===
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp)
+                .background(Color(0xFF10131C))
+                .border(0.5.dp, Color(0xFF1F2937)),
+            horizontalArrangement = Arrangement.SpaceAround,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            HomeTab.values().forEach { tab ->
+                val selected = tab == activeTab
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { activeTab = tab }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(tab.icon, fontSize = 16.sp)
+                    Text(
+                        text = tab.label,
+                        color = if (selected) Color(0xFF22D3EE) else Color(0xFF94A3B8),
+                        fontSize = 10.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                    )
+                }
+            }
+        }
+    }
+
+    // === BYOK GEMINI API KEY DIALOG ===
+    if (showAiDialog) {
+        var keyInput by remember { mutableStateOf(NexoraV9AiConfig.getApiKey(context)) }
+        var enabledInput by remember { mutableStateOf(NexoraV9AiConfig.isEnabled(context)) }
+        AlertDialog(
+            onDismissRequest = { showAiDialog = false },
+            containerColor = Color(0xFF141923),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFCBD5E1),
+            title = { Text("Gemini AI (Optional BYOK)", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Key sirf aapke phone mein save hoti hai. Khali chhodne par offline tools normal chalenge.", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                    OutlinedTextField(
+                        value = keyInput,
+                        onValueChange = { keyInput = it },
+                        label = { Text("Gemini API Key") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Enable AI Boost", fontSize = 13.sp, color = Color.White)
+                        Switch(checked = enabledInput, onCheckedChange = { enabledInput = it })
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    NexoraV9AiConfig.setApiKey(context, keyInput)
+                    NexoraV9AiConfig.setEnabled(context, enabledInput && keyInput.isNotBlank())
+                    aiConnected = NexoraV9AiConfig.isEnabled(context)
+                    showAiDialog = false
+                    Toast.makeText(context, if (aiConnected) "BYOK Gemini AI enabled" else "Offline mode active", Toast.LENGTH_SHORT).show()
+                }) { Text("Save", color = Color(0xFF22D3EE)) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    NexoraV9AiConfig.clear(context)
+                    aiConnected = false
+                    showAiDialog = false
+                }) { Text("Clear", color = Color(0xFFEF4444)) }
+            }
+        )
+    }
+
+    // === SPACE / STORAGE DIALOG ===
+    if (showSpaceDialog) {
+        val stat = remember { StatFs(Environment.getDataDirectory().path) }
+        val freeGb = (stat.availableBytes / (1024.0 * 1024.0 * 1024.0))
+        val totalGb = (stat.totalBytes / (1024.0 * 1024.0 * 1024.0))
+        AlertDialog(
+            onDismissRequest = { showSpaceDialog = false },
+            containerColor = Color(0xFF141923),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFCBD5E1),
+            title = { Text("Local Storage Space") },
+            text = {
+                Text(
+                    "Free: ${String.format(Locale.US, "%.2f", freeGb)} GB / ${String.format(Locale.US, "%.2f", totalGb)} GB\nRecent drafts saved: ${recentDrafts.size}",
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showSpaceDialog = false }) { Text("OK", color = Color(0xFF22D3EE)) }
+            }
+        )
+    }
+
+    // === AI GENERATOR QUICK SHEET ===
+    if (showAiGenDialog) {
+        var prompt by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAiGenDialog = false },
+            containerColor = Color(0xFF141923),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFCBD5E1),
+            title = { Text("AI Script / Caption Idea") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (aiConnected) "Gemini BYOK ready. Apna topic likho:"
+                        else "Tip: AI Key add karoge to Gemini live ideas dega.",
+                        fontSize = 12.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+                    OutlinedTextField(
+                        value = prompt,
+                        onValueChange = { prompt = it },
+                        label = { Text("Topic (e.g., Cinematic reel hook)") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showAiGenDialog = false
+                    if (!aiConnected) showAiDialog = true
+                    else Toast.makeText(context, "Prompt ready for AI Studio: ${prompt.take(30)}", Toast.LENGTH_SHORT).show()
+                }) { Text(if (aiConnected) "Generate" else "Add Key", color = Color(0xFF22D3EE)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAiGenDialog = false }) { Text("Close", color = Color(0xFF94A3B8)) }
+            }
+        )
+    }
+
+    // === COVER FRAME PREVIEW DIALOG ===
+    coverBitmap?.let { bmp ->
+        AlertDialog(
+            onDismissRequest = { coverBitmap = null },
+            containerColor = Color(0xFF141923),
+            titleContentColor = Color.White,
+            title = { Text("Extracted Cover Frame") },
+            text = {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "Cover preview",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(10.dp))
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { coverBitmap = null }) { Text("Done", color = Color(0xFF22D3EE)) }
+            }
+        )
+    }
+
+    // === MEDIA INSPECT DIALOG (COMPRESS / EXTRACT AUDIO) ===
+    inspectInfo?.let { (title, body) ->
+        AlertDialog(
+            onDismissRequest = { inspectInfo = null },
+            containerColor = Color(0xFF141923),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFCBD5E1),
+            title = { Text(title) },
+            text = { Text(body, fontSize = 13.sp) },
+            confirmButton = {
+                TextButton(onClick = { inspectInfo = null }) { Text("OK", color = Color(0xFF22D3EE)) }
+            }
+        )
+    }
+}
+
+private fun queryDisplayName(context: Context, uri: Uri): String {
+    return try {
+        context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+            val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
+        } ?: uri.lastPathSegment ?: "media"
+    } catch (_: Exception) {
+        uri.lastPathSegment ?: "media"
+    }
+}
+
+private fun extractVideoFrame(context: Context, uri: Uri): Bitmap? {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, uri)
+        retriever.getFrameAtTime(500_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+    } catch (_: Exception) {
+        null
+    } finally {
+        try { retriever.release() } catch (_: Exception) {}
+    }
+}
+
+private fun getMediaMetadataSummary(context: Context, uri: Uri, name: String): String {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, uri)
+        val durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH) ?: "?"
+        val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT) ?: "?"
+        val hasAudio = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
+        val sizeBytes = context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: 0L
+        val sizeMb = sizeBytes / (1024.0 * 1024.0)
+        "File: $name\nDuration: ${durMs / 1000}s\nResolution: ${w}x$h\nSize: ${String.format(Locale.US, "%.2f", sizeMb)} MB\nAudio track: ${if (hasAudio) "Yes" else "No"}"
+    } catch (e: Exception) {
+        "File: $name\nMetadata read nahi hua."
+    } finally {
+        try { retriever.release() } catch (_: Exception) {}
+    }
+}

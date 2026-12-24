@@ -1,0 +1,305 @@
+package com.acf.standalone.v9.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+enum class NexoraMaskShape(val label: String) {
+    NONE("None"),
+    CIRCLE("Circle"),
+    RECT("Rect"),
+    LINEAR("Linear"),
+    MIRROR("Mirror"),
+    SPLIT("Split")
+}
+
+data class ClipMaskConfig(
+    val shape: NexoraMaskShape = NexoraMaskShape.NONE,
+    val size: Float = 0.55f,
+    val feather: Float = 0.08f,
+    val invert: Boolean = false
+)
+
+enum class ClipAnimMode(val label: String) {
+    NONE("None"),
+    FADE("Fade"),
+    ZOOM_IN("Zoom In"),
+    ZOOM_OUT("Zoom Out"),
+    SLIDE_LEFT("Slide L"),
+    SLIDE_RIGHT("Slide R"),
+    BOUNCE("Bounce"),
+    SPIN("Spin")
+}
+
+data class ClipAnimConfig(
+    val inAnim: ClipAnimMode = ClipAnimMode.NONE,
+    val outAnim: ClipAnimMode = ClipAnimMode.NONE,
+    val durationMs: Long = 600L
+)
+
+enum class SpeedCurvePreset(val label: String, val avgSpeed: Float) {
+    NORMAL("Normal", 1.0f),
+    MONTAGE("Montage", 1.4f),
+    HERO("Hero", 0.6f),
+    BULLET("Bullet", 0.45f),
+    JUMP_CUT("Jump Cut", 1.8f),
+    FLASH_IN("Flash In", 1.25f)
+}
+
+enum class AudioEqPreset(val label: String) {
+    FLAT("Flat"),
+    BASS("Bass+"),
+    VOCAL("Vocal"),
+    CINEMA("Cinema"),
+    LOFI("Lo-Fi"),
+    PODCAST("Podcast")
+}
+
+data class ClipProExtras(
+    val mask: ClipMaskConfig = ClipMaskConfig(),
+    val anim: ClipAnimConfig = ClipAnimConfig(),
+    val speedCurve: SpeedCurvePreset = SpeedCurvePreset.NORMAL,
+    val chromaEnabled: Boolean = false,
+    val chromaColor: String = "Green",
+    val chromaStrength: Float = 0.35f,
+    val cropRatio: String = "Free",
+    val reversed: Boolean = false,
+    val eqPreset: AudioEqPreset = AudioEqPreset.FLAT,
+    val reduceNoise: Boolean = false,
+    val enhanceVoice: Boolean = false,
+    val audioPan: Float = 0f,     // -1f (L) .. +1f (R)
+    val audioPitch: Float = 1f    // 0.5f .. 2.0f
+)
+
+/**
+ * Live preview Mask overlay (renders non-destructive visual mask frame over preview canvas).
+ */
+@Composable
+fun NexoraMaskPreviewOverlay(
+    mask: ClipMaskConfig,
+    modifier: Modifier = Modifier
+) {
+    if (mask.shape == NexoraMaskShape.NONE) return
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        val s = mask.size.coerceIn(0.15f, 0.98f)
+        val path = Path().apply {
+            when (mask.shape) {
+                NexoraMaskShape.CIRCLE -> {
+                    val r = (minOf(w, h) * s) / 2f
+                    addOval(Rect(Offset(w / 2f - r, h / 2f - r), Size(r * 2f, r * 2f)))
+                }
+                NexoraMaskShape.RECT -> {
+                    val rw = w * s
+                    val rh = h * s
+                    addRect(Rect(Offset((w - rw) / 2f, (h - rh) / 2f), Size(rw, rh)))
+                }
+                NexoraMaskShape.LINEAR -> {
+                    addRect(Rect(Offset(0f, 0f), Size(w, h * s)))
+                }
+                NexoraMaskShape.MIRROR -> {
+                    val mh = h * s
+                    addRect(Rect(Offset(0f, (h - mh) / 2f), Size(w, mh)))
+                }
+                NexoraMaskShape.SPLIT -> {
+                    addRect(Rect(Offset(0f, 0f), Size(w * s, h)))
+                }
+                NexoraMaskShape.NONE -> {}
+            }
+        }
+        val op = if (mask.invert) ClipOp.Intersect else ClipOp.Difference
+        clipPath(path, clipOp = op) {
+            drawRect(Color.Black.copy(alpha = 0.88f))
+        }
+    }
+}
+
+/**
+ * Unified Pro Missing Tools Sheet: Mask, Chroma, Anim, Speed Curve, Audio EQ/Voice, Crop.
+ */
+@Composable
+fun NexoraProToolsPanel(
+    activeToolTab: String,
+    extras: ClipProExtras,
+    onUpdate: (ClipProExtras) -> Unit,
+    onApplySpeedCurve: (SpeedCurvePreset) -> Unit,
+    onClose: () -> Unit
+) {
+    val cyan = Color(0xFF22D3EE)
+    val purple = Color(0xFF8B5CF6)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF141824))
+            .border(0.5.dp, Color(0xFF273043))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(activeToolTab, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("Done", color = cyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onClose))
+        }
+
+        when (activeToolTab) {
+            "Mask" -> {
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    NexoraMaskShape.values().forEach { shape ->
+                        val sel = extras.mask.shape == shape
+                        Box(
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                .background(if (sel) cyan else Color(0xFF1E2433))
+                                .clickable { onUpdate(extras.copy(mask = extras.mask.copy(shape = shape))) }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) { Text(shape.label, color = if (sel) Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+                if (extras.mask.shape != NexoraMaskShape.NONE) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Size ${(extras.mask.size * 100).toInt()}%", color = Color(0xFFCBD5E1), fontSize = 10.sp, modifier = Modifier.width(68.dp))
+                        Slider(value = extras.mask.size, onValueChange = { onUpdate(extras.copy(mask = extras.mask.copy(size = it))) }, valueRange = 0.15f..0.98f, modifier = Modifier.weight(1f))
+                        Text(
+                            if (extras.mask.invert) "Invert ON" else "Invert",
+                            color = if (extras.mask.invert) cyan else Color(0xFF94A3B8),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable { onUpdate(extras.copy(mask = extras.mask.copy(invert = !extras.mask.invert))) }.padding(start = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            "Chroma" -> {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Green", "Blue", "Black").forEach { col ->
+                            val sel = extras.chromaColor == col
+                            Box(
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                    .background(if (sel) purple else Color(0xFF1E2433))
+                                    .clickable { onUpdate(extras.copy(chromaColor = col, chromaEnabled = true)) }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) { Text(col, color = Color.White, fontSize = 11.sp) }
+                        }
+                    }
+                    Switch(checked = extras.chromaEnabled, onCheckedChange = { onUpdate(extras.copy(chromaEnabled = it)) })
+                }
+                if (extras.chromaEnabled) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Strength ${(extras.chromaStrength * 100).toInt()}%", color = Color(0xFFCBD5E1), fontSize = 10.sp, modifier = Modifier.width(82.dp))
+                        Slider(value = extras.chromaStrength, onValueChange = { onUpdate(extras.copy(chromaStrength = it)) }, valueRange = 0.05f..1f, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+
+            "Anim" -> {
+                Text("In Animation", color = Color(0xFF94A3B8), fontSize = 10.sp)
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ClipAnimMode.values().forEach { m ->
+                        val sel = extras.anim.inAnim == m
+                        Box(
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                .background(if (sel) purple else Color(0xFF1E2433))
+                                .clickable { onUpdate(extras.copy(anim = extras.anim.copy(inAnim = m))) }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) { Text(m.label, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+                Text("Out Animation", color = Color(0xFF94A3B8), fontSize = 10.sp)
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ClipAnimMode.values().forEach { m ->
+                        val sel = extras.anim.outAnim == m
+                        Box(
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                .background(if (sel) cyan else Color(0xFF1E2433))
+                                .clickable { onUpdate(extras.copy(anim = extras.anim.copy(outAnim = m))) }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) { Text(m.label, color = if (sel) Color.Black else Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+            }
+
+            "Speed Curve" -> {
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SpeedCurvePreset.values().forEach { p ->
+                        val sel = extras.speedCurve == p
+                        Box(
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                .background(if (sel) cyan else Color(0xFF1E2433))
+                                .clickable {
+                                    onUpdate(extras.copy(speedCurve = p))
+                                    onApplySpeedCurve(p)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) { Text("${p.label} (${p.avgSpeed}x)", color = if (sel) Color.Black else Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+            }
+
+            "EQ & Voice" -> {
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AudioEqPreset.values().forEach { eq ->
+                        val sel = extras.eqPreset == eq
+                        Box(
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                .background(if (sel) purple else Color(0xFF1E2433))
+                                .clickable { onUpdate(extras.copy(eqPreset = eq)) }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) { Text(eq.label, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Reduce Noise", color = Color(0xFFCBD5E1), fontSize = 11.sp)
+                    Switch(checked = extras.reduceNoise, onCheckedChange = { onUpdate(extras.copy(reduceNoise = it)) })
+                    Text("Enhance Voice", color = Color(0xFFCBD5E1), fontSize = 11.sp)
+                    Switch(checked = extras.enhanceVoice, onCheckedChange = { onUpdate(extras.copy(enhanceVoice = it)) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Pitch ${String.format("%.1f", extras.audioPitch)}x", color = Color(0xFFCBD5E1), fontSize = 10.sp, modifier = Modifier.width(66.dp))
+                    Slider(value = extras.audioPitch, onValueChange = { onUpdate(extras.copy(audioPitch = it)) }, valueRange = 0.5f..2.0f, modifier = Modifier.weight(1f))
+                }
+            }
+
+            "Crop" -> {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Free", "9:16", "16:9", "1:1", "4:5", "3:4").forEach { cr ->
+                        val sel = extras.cropRatio == cr
+                        Box(
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                .background(if (sel) cyan else Color(0xFF1E2433))
+                                .clickable { onUpdate(extras.copy(cropRatio = cr)) }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) { Text(cr, color = if (sel) Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -87,9 +87,9 @@ class NexoraV9EngineUnitTest {
     @Test
     fun testExportEditDetection() {
         val clean = V9RenderSnapshot()
-        assertFalse(NexoraV9ExportEngine.hasVisualOrAudioEdits(clean, 0f, false, null))
-        assertTrue(NexoraV9ExportEngine.hasVisualOrAudioEdits(clean.copy(contrast = 1.2f), 0f, false, null))
-        assertTrue(NexoraV9ExportEngine.hasVisualOrAudioEdits(clean, 90f, false, null))
+        assertFalse(NexoraV9ExportEngine.hasVisualOrAudioEdits(clean, 0f, false, false, null))
+        assertTrue(NexoraV9ExportEngine.hasVisualOrAudioEdits(clean.copy(contrast = 1.2f), 0f, false, false, null))
+        assertTrue(NexoraV9ExportEngine.hasVisualOrAudioEdits(clean, 90f, false, false, null))
     }
 
     @Test
@@ -156,7 +156,7 @@ class NexoraV9EngineUnitTest {
         )
         val json = NexoraV9ProjectStore.serializeDraft(original)
         val restored = NexoraV9ProjectStore.deserializeDraft(json)
-        assertEquals(4, restored.schemaVersion)
+        assertEquals(10, restored.schemaVersion)
         assertTrue(restored.shakeEnabled)
         assertEquals(500L, restored.shakeStartMs)
         assertEquals(3500L, restored.shakeEndMs)

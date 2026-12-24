@@ -1,0 +1,682 @@
+package com.acf.standalone.v9.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+fun loadOverlayBitmap(context: Context, uri: Uri, isImage: Boolean): Bitmap? {
+    return try {
+        if (isImage) {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val raw = BitmapFactory.decodeStream(stream) ?: return null
+                val maxSide = 720
+                val ratio = minOf(maxSide.toFloat() / raw.width, maxSide.toFloat() / raw.height, 1f)
+                if (ratio < 1f) {
+                    val scaled = Bitmap.createScaledBitmap(raw, (raw.width * ratio).toInt().coerceAtLeast(1), (raw.height * ratio).toInt().coerceAtLeast(1), true)
+                    if (!raw.isRecycled) raw.recycle()
+                    scaled
+                } else raw
+            }
+        } else {
+            val r = MediaMetadataRetriever()
+            try {
+                r.setDataSource(context, uri)
+                r.getFrameAtTime(300_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            } finally {
+                try { r.release() } catch (_: Exception) {}
+            }
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun OverlayBlendMode.toComposeBlendMode(): BlendMode = when (this) {
+    OverlayBlendMode.NORMAL -> BlendMode.SrcOver
+    OverlayBlendMode.SCREEN -> BlendMode.Screen
+    OverlayBlendMode.MULTIPLY -> BlendMode.Multiply
+    OverlayBlendMode.OVERLAY -> BlendMode.Overlay
+    OverlayBlendMode.LIGHTEN -> BlendMode.Lighten
+    OverlayBlendMode.DARKEN -> BlendMode.Darken
+}
+
+/**
+ * Live Compositor mounted over the Preview TextureView:
+ * Renders active Overlays (PIP + Blend + Drag), live Effects, live Transitions, and animated Text layers.
+ */
+@Composable
+fun NexoraPreviewLayersOverlay(
+    playheadMs: Long,
+    clips: List<EditorClip>,
+    overlays: List<EditorOverlayItem>,
+    overlayBitmaps: Map<String, Bitmap?>,
+    selectedOverlayId: String?,
+    effects: List<EditorEffectItem>,
+    texts: List<EditorTextItem>,
+    selectedTextId: String?,
+    onSelectOverlay: (String?) -> Unit,
+    onDragOverlay: (id: String, dxNorm: Float, dyNorm: Float) -> Unit,
+    onSelectText: (String?) -> Unit,
+    onDragText: (id: String, dxNorm: Float, dyNorm: Float) -> Unit
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val boxW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val boxH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+
+        // 1. Live Overlays (PIP)
+        overlays.filter { playheadMs in it.startTimelineMs..it.endTimelineMs }
+            .sortedBy { it.rowIndex }
+            .forEach { ov ->
+                val bmp = overlayBitmaps[ov.uri.toString()]
+                val isSel = ov.id == selectedOverlayId
+                val wDp = (maxWidth * ov.scale.coerceIn(0.18f, 0.95f))
+                val hDp = (maxHeight * ov.scale.coerceIn(0.18f, 0.95f))
+                val offX = (maxWidth * ov.xNorm)
+                val offY = (maxHeight * ov.yNorm)
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .offset(x = offX, y = offY)
+                        .size(wDp, hDp)
+                        .graphicsLayer {
+                            rotationZ = ov.rotationDeg
+                            alpha = ov.opacity
+                        }
+                        .border(
+                            width = if (isSel) 1.5.dp else 0.dp,
+                            color = if (isSel) Color(0xFF22D3EE) else Color.Transparent,
+                            shape = RoundedCornerShape(4.dp)
+                        )
+                        .clickable { onSelectOverlay(if (isSel) null else ov.id) }
+                        .pointerInput(ov.id) {
+                            detectDragGestures { change, dragAmount ->
+                                change.consume()
+                                onDragOverlay(ov.id, dragAmount.x / boxW, dragAmount.y / boxH)
+                            }
+                        }
+                ) {
+                    if (bmp != null && !bmp.isRecycled) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawImage(
+                                image = bmp.asImageBitmap(),
+                                dstOffset = IntOffset.Zero,
+                                dstSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1)),
+                                alpha = ov.opacity,
+                                blendMode = ov.blendMode.toComposeBlendMode()
+                            )
+                        }
+                    } else {
+                        Box(Modifier.fillMaxSize().background(Color(0x661E293B)), contentAlignment = Alignment.Center) {
+                            Text(ov.label, color = Color.White, fontSize = 10.sp, maxLines = 1)
+                        }
+                    }
+                }
+            }
+
+        // 2. Live Visual Effects
+        val activeEffects = effects.filter { playheadMs in it.startTimelineMs..it.endTimelineMs }
+        if (activeEffects.isNotEmpty()) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val tSec = playheadMs / 1000f
+                activeEffects.forEach { fx ->
+                    val k = fx.intensity.coerceIn(0.05f, 1f)
+                    when (fx.preset) {
+                        EffectPreset.SHAKE -> {
+                            val pulse = abs(sin(tSec * 28f)) * k
+                            drawRect(
+                                color = Color(0xFF22D3EE).copy(alpha = 0.08f * pulse),
+                                topLeft = Offset((sin(tSec * 40f) * 8f * k), 0f),
+                                size = size
+                            )
+                        }
+                        EffectPreset.GLITCH -> {
+                            val y1 = ((playheadMs % 420L) / 420f) * size.height
+                            drawRect(Color(0xFF06B6D4).copy(alpha = 0.28f * k), Offset(0f, y1), Size(size.width, 10f * k + 3f))
+                            drawRect(Color(0xFFEC4899).copy(alpha = 0.25f * k), Offset(0f, (y1 + 26f) % size.height), Size(size.width, 6f * k + 2f))
+                        }
+                        EffectPreset.VHS_RETRO -> {
+                            val step = 10f
+                            var y = 0f
+                            while (y < size.height) {
+                                drawLine(Color.Black.copy(alpha = 0.22f * k), Offset(0f, y), Offset(size.width, y), strokeWidth = 2f)
+                                y += step
+                            }
+                            drawRect(Color(0xFF7C3AED).copy(alpha = 0.12f * k))
+                        }
+                        EffectPreset.NEON_GLOW -> {
+                            drawRect(
+                                brush = Brush.linearGradient(listOf(Color(0xFF8B5CF6).copy(alpha = 0.32f * k), Color(0xFF22D3EE).copy(alpha = 0.32f * k))),
+                                blendMode = BlendMode.Screen
+                            )
+                        }
+                        EffectPreset.VIGNETTE -> {
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f * k)),
+                                    center = Offset(size.width / 2f, size.height / 2f),
+                                    radius = maxOf(size.width, size.height) * 0.72f
+                                )
+                            )
+                        }
+                        EffectPreset.BLUR_SOFT -> {
+                            drawRect(Color.White.copy(alpha = 0.22f * k))
+                        }
+                        EffectPreset.FLASH_PULSE -> {
+                            val flash = abs(sin(tSec * 12f)) * k
+                            drawRect(Color.White.copy(alpha = 0.55f * flash))
+                        }
+                        EffectPreset.CINEMA_BARS -> {
+                            val barH = size.height * 0.14f * k
+                            drawRect(Color.Black, Offset.Zero, Size(size.width, barH))
+                            drawRect(Color.Black, Offset(0f, size.height - barH), Size(size.width, barH))
+                        }
+                        EffectPreset.SEPIA_FILM -> {
+                            drawRect(Color(0xFF92400E).copy(alpha = 0.34f * k), blendMode = BlendMode.Multiply)
+                        }
+                        EffectPreset.COOL_CYBER -> {
+                            drawRect(Color(0xFF0284C7).copy(alpha = 0.30f * k), blendMode = BlendMode.Screen)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Live Clip-Junction Transitions
+        var acc = 0L
+        for (i in 0 until clips.lastIndex) {
+            acc += clips[i].timelineDurationMs
+            val tr = clips[i].outTransition
+            if (tr.type != TransitionType.NONE) {
+                val half = (tr.durationMs / 2L).coerceAtLeast(100L)
+                val dist = abs(playheadMs - acc)
+                if (dist <= half) {
+                    val strength = 1f - (dist.toFloat() / half.toFloat()) // 0 at edge, 1 at cut
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        when (tr.type) {
+                            TransitionType.BLACK_FADE -> drawRect(Color.Black.copy(alpha = strength.coerceIn(0f, 1f)))
+                            TransitionType.WHITE_FLASH -> drawRect(Color.White.copy(alpha = strength.coerceIn(0f, 1f)))
+                            TransitionType.SLIDE_LEFT -> {
+                                val w = size.width * strength
+                                drawRect(Color.Black.copy(alpha = 0.7f), Offset(size.width - w, 0f), Size(w, size.height))
+                            }
+                            TransitionType.ZOOM_IN -> {
+                                drawRect(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(Color.White.copy(alpha = 0.35f * strength), Color.Black.copy(alpha = 0.5f * strength)),
+                                        center = Offset(size.width / 2f, size.height / 2f),
+                                        radius = size.maxDimension * (1f - 0.5f * strength)
+                                    )
+                                )
+                            }
+                            TransitionType.SHAKE -> {
+                                drawRect(Color(0xFF22D3EE).copy(alpha = 0.25f * strength))
+                            }
+                            TransitionType.GLITCH -> {
+                                drawRect(Color(0xFFEC4899).copy(alpha = 0.35f * strength), Offset(0f, size.height * 0.2f), Size(size.width, size.height * 0.12f))
+                                drawRect(Color(0xFF22D3EE).copy(alpha = 0.35f * strength), Offset(0f, size.height * 0.65f), Size(size.width, size.height * 0.14f))
+                            }
+                            TransitionType.NONE -> {}
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Live Animated Draggable Text Layers
+        texts.filter { playheadMs in it.startTimelineMs..it.endTimelineMs }.forEach { item ->
+            val isSel = item.id == selectedTextId
+            val localMs = (playheadMs - item.startTimelineMs).coerceAtLeast(0L)
+            val animWindow = 450f
+            val progress = (localMs / animWindow).coerceIn(0f, 1f)
+
+            val animAlpha = when (item.animation) {
+                TextAnimType.FADE -> progress
+                else -> 1f
+            } * item.opacity
+
+            val animScale = when (item.animation) {
+                TextAnimType.POP -> 0.4f + 0.6f * progress
+                TextAnimType.BOUNCE -> 1f + (sin(progress * PI).toFloat() * 0.22f)
+                else -> 1f
+            }
+
+            val animTranslateY = when (item.animation) {
+                TextAnimType.SLIDE_UP -> (1f - progress) * 48f
+                else -> 0f
+            }
+
+            val displayText = if (item.animation == TextAnimType.TYPEWRITER) {
+                val chars = ((item.text.length * progress).roundToInt()).coerceIn(1, item.text.length.coerceAtLeast(1))
+                item.text.take(chars)
+            } else item.text
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .offset(x = maxWidth * item.xNorm, y = maxHeight * item.yNorm)
+                    .graphicsLayer {
+                        alpha = animAlpha
+                        scaleX = animScale
+                        scaleY = animScale
+                        translationY = animTranslateY
+                        rotationZ = item.rotationDeg
+                    }
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(item.bgColorArgb))
+                    .border(
+                        width = if (isSel) 1.5.dp else 0.dp,
+                        color = if (isSel) Color(0xFFF97316) else Color.Transparent,
+                        shape = RoundedCornerShape(6.dp)
+                    )
+                    .clickable { onSelectText(if (isSel) null else item.id) }
+                    .pointerInput(item.id) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            onDragText(item.id, dragAmount.x / boxW, dragAmount.y / boxH)
+                        }
+                    }
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = displayText,
+                    color = Color(item.colorArgb),
+                    fontSize = item.fontSizeSp.sp,
+                    fontWeight = if (item.bold) FontWeight.Bold else FontWeight.Normal,
+                    fontStyle = if (item.italic) FontStyle.Italic else FontStyle.Normal
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Reusable Track Bar Row for Overlay (Teal), Text (Orange), and Effects (Purple).
+ */
+@Composable
+fun NexoraGenericLayerTrackRow(
+    icon: String,
+    emptyLabel: String,
+    barColor: Color,
+    borderColor: Color,
+    items: List<Triple<String, Pair<Long, Long>, String>>, // id, (startMs, durationMs), label
+    selectedId: String?,
+    pxPerSec: Float,
+    totalTimelineDp: Float,
+    onAddClick: () -> Unit,
+    onSelect: (String?) -> Unit,
+    onDragStart: () -> Unit,
+    onMove: (id: String, deltaMs: Long) -> Unit,
+    onTrimStart: (id: String, deltaMs: Long) -> Unit,
+    onTrimEnd: (id: String, deltaMs: Long) -> Unit
+) {
+    val density = LocalDensity.current
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .offset(x = (-62).dp)
+                .width(54.dp)
+                .height(34.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF141824))
+                .border(1.dp, Color(0xFF273043), RoundedCornerShape(8.dp))
+                .clickable(onClick = onAddClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(icon, color = borderColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+
+        Box(
+            modifier = Modifier
+                .offset(x = (-54).dp)
+                .width(totalTimelineDp.dp + 120.dp)
+                .height(34.dp)
+        ) {
+            if (items.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .width(180.dp)
+                        .height(30.dp)
+                        .align(Alignment.CenterStart)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF171C28))
+                        .border(1.dp, Color(0xFF273043), RoundedCornerShape(8.dp))
+                        .clickable(onClick = onAddClick)
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Text(emptyLabel, color = Color(0xFF94A3B8), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                }
+            } else {
+                items.forEach { (id, span, label) ->
+                    val startX = ((span.first / 1000f) * pxPerSec).coerceAtLeast(0f)
+                    val wDp = ((span.second / 1000f) * pxPerSec).coerceAtLeast(44f)
+                    val isSel = id == selectedId
+
+                    Box(
+                        modifier = Modifier
+                            .offset(x = startX.dp)
+                            .width(wDp.dp)
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(barColor)
+                            .border(
+                                width = if (isSel) 2.dp else 1.dp,
+                                color = if (isSel) Color.White else borderColor,
+                                shape = RoundedCornerShape(6.dp)
+                            )
+                            .clickable { onSelect(if (isSel) null else id) }
+                            .pointerInput(id, pxPerSec) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { onDragStart() },
+                                    onHorizontalDrag = { _, drag ->
+                                        val deltaMs = ((drag / density.density) / pxPerSec * 1000f).toLong()
+                                        onMove(id, deltaMs)
+                                    }
+                                )
+                            },
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Text(
+                            text = label,
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
+                        if (isSel) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterStart).width(9.dp).fillMaxHeight().background(Color.White)
+                                    .pointerInput(id, pxPerSec) {
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { onDragStart() },
+                                            onHorizontalDrag = { _, drag ->
+                                                val deltaMs = ((drag / density.density) / pxPerSec * 1000f).toLong()
+                                                onTrimStart(id, deltaMs)
+                                            }
+                                        )
+                                    }
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd).width(9.dp).fillMaxHeight().background(Color.White)
+                                    .pointerInput(id, pxPerSec) {
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { onDragStart() },
+                                            onHorizontalDrag = { _, drag ->
+                                                val deltaMs = ((drag / density.density) / pxPerSec * 1000f).toLong()
+                                                onTrimEnd(id, deltaMs)
+                                            }
+                                        )
+                                    }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Step 3 Inline Sub-Sheets: Text Editor/Style/Anim, Effects Picker/Adjust, Overlay Splice/Opacity, Transitions.
+ */
+@Composable
+fun NexoraStep3SubSheets(
+    activeSheet: EditorSubSheet,
+    selectedText: EditorTextItem?,
+    selectedEffect: EditorEffectItem?,
+    selectedOverlay: EditorOverlayItem?,
+    activeTransitionClip: EditorClip?,
+    onCloseSheet: () -> Unit,
+    onUpdateText: (EditorTextItem) -> Unit,
+    onAddOrReplaceEffect: (EffectPreset) -> Unit,
+    onUpdateEffect: (EditorEffectItem) -> Unit,
+    onUpdateOverlay: (EditorOverlayItem) -> Unit,
+    onUpdateTransition: (ClipTransition, Boolean) -> Unit
+) {
+    val cyan = Color(0xFF22D3EE)
+    val purple = Color(0xFF8B5CF6)
+    val orange = Color(0xFFF97316)
+
+    when (activeSheet) {
+        EditorSubSheet.TEXT_EDITOR -> {
+            val t = selectedText ?: return
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Edit Text (drag on video to move)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onCloseSheet))
+                }
+                OutlinedTextField(
+                    value = t.text,
+                    onValueChange = { onUpdateText(t.copy(text = it)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = orange,
+                        unfocusedBorderColor = Color(0xFF334155)
+                    )
+                )
+            }
+        }
+
+        EditorSubSheet.TEXT_STYLE -> {
+            val t = selectedText ?: return
+            val colors = listOf(0xFFFFFFFFL, 0xFFFACC15L, 0xFF22D3EEL, 0xFFF43F5EL, 0xFFA855F7L, 0xFF10B981L)
+            val bgs = listOf(0x00000000L, 0x99000000L, 0xCC7C3AEDL, 0xCCDC2626L, 0xCC0284C7L)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Style · Size ${t.fontSizeSp.toInt()}sp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("B", color = if (t.bold) orange else Color(0xFF94A3B8), fontWeight = FontWeight.ExtraBold, modifier = Modifier.clickable { onUpdateText(t.copy(bold = !t.bold)) })
+                        Text("I", color = if (t.italic) orange else Color(0xFF94A3B8), fontStyle = FontStyle.Italic, modifier = Modifier.clickable { onUpdateText(t.copy(italic = !t.italic)) })
+                        Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onCloseSheet))
+                    }
+                }
+                Slider(value = t.fontSizeSp, onValueChange = { onUpdateText(t.copy(fontSizeSp = it)) }, valueRange = 12f..46f)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Color:", color = Color(0xFF94A3B8), fontSize = 10.sp)
+                    colors.forEach { argb ->
+                        Box(
+                            modifier = Modifier.size(22.dp).clip(CircleShape).background(Color(argb))
+                                .border(if (t.colorArgb == argb) 2.dp else 0.dp, cyan, CircleShape)
+                                .clickable { onUpdateText(t.copy(colorArgb = argb)) }
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text("BG:", color = Color(0xFF94A3B8), fontSize = 10.sp)
+                    bgs.forEach { bg ->
+                        Box(
+                            modifier = Modifier.size(20.dp).clip(RoundedCornerShape(4.dp))
+                                .background(if (bg == 0L) Color(0xFF1E293B) else Color(bg))
+                                .border(1.dp, if (t.bgColorArgb == bg) orange else Color(0xFF475569), RoundedCornerShape(4.dp))
+                                .clickable { onUpdateText(t.copy(bgColorArgb = bg)) },
+                            contentAlignment = Alignment.Center
+                        ) { if (bg == 0L) Text("∅", color = Color.White, fontSize = 9.sp) }
+                    }
+                }
+            }
+        }
+
+        EditorSubSheet.TEXT_ANIM -> {
+            val t = selectedText ?: return
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Text Animation", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onCloseSheet))
+                }
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextAnimType.values().forEach { anim ->
+                        val sel = t.animation == anim
+                        Box(
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (sel) orange else Color(0xFF1E2433))
+                                .clickable { onUpdateText(t.copy(animation = anim)) }.padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) { Text(anim.label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+            }
+        }
+
+        EditorSubSheet.EFFECT_PICKER -> {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Live Video Effects", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onCloseSheet))
+                }
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    EffectPreset.values().forEach { preset ->
+                        val sel = selectedEffect?.preset == preset
+                        Column(
+                            modifier = Modifier.width(66.dp).clip(RoundedCornerShape(10.dp))
+                                .background(if (sel) purple else Color(0xFF1E2433))
+                                .clickable { onAddOrReplaceEffect(preset) }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(preset.icon, fontSize = 16.sp)
+                            Text(preset.label, color = Color.White, fontSize = 9.sp, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+
+        EditorSubSheet.EFFECT_ADJUST -> {
+            val fx = selectedEffect ?: return
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("${fx.preset.label} Intensity: ${(fx.intensity * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "Object: ${fx.targetObject}",
+                            color = purple,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable {
+                                val next = if (fx.targetObject == "Main video") "All" else "Main video"
+                                onUpdateEffect(fx.copy(targetObject = next))
+                            }
+                        )
+                        Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onCloseSheet))
+                    }
+                }
+                Slider(value = fx.intensity, onValueChange = { onUpdateEffect(fx.copy(intensity = it)) }, valueRange = 0.1f..1f)
+            }
+        }
+
+        EditorSubSheet.OVERLAY_SPLICE -> {
+            val ov = selectedOverlay ?: return
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Overlay Splice (Blend Mode)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onCloseSheet))
+                }
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OverlayBlendMode.values().forEach { mode ->
+                        val sel = ov.blendMode == mode
+                        Box(
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (sel) cyan else Color(0xFF1E2433))
+                                .clickable { onUpdateOverlay(ov.copy(blendMode = mode)) }.padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) { Text(mode.label, color = if (sel) Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+            }
+        }
+
+        EditorSubSheet.OVERLAY_OPACITY -> {
+            val ov = selectedOverlay ?: return
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Overlay Opacity: ${(ov.opacity * 100).toInt()}% · Scale: ${(ov.scale * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onCloseSheet))
+                }
+                Slider(value = ov.opacity, onValueChange = { onUpdateOverlay(ov.copy(opacity = it)) }, valueRange = 0.1f..1f)
+                Slider(value = ov.scale, onValueChange = { onUpdateOverlay(ov.copy(scale = it)) }, valueRange = 0.2f..0.95f)
+            }
+        }
+
+        EditorSubSheet.TRANSITION_PICKER -> {
+            val clip = activeTransitionClip ?: return
+            val tr = clip.outTransition
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Transition · ${String.format("%.1f", tr.durationMs / 1000f)}s", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "Apply to all",
+                            color = Color(0xFFFACC15),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable { onUpdateTransition(tr, true) }
+                        )
+                        Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onCloseSheet))
+                    }
+                }
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TransitionType.values().forEach { type ->
+                        val sel = tr.type == type
+                        Box(
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (sel) purple else Color(0xFF1E2433))
+                                .clickable { onUpdateTransition(tr.copy(type = type), false) }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) { Text(type.label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+                Slider(
+                    value = tr.durationMs.toFloat(),
+                    onValueChange = { onUpdateTransition(tr.copy(durationMs = it.toLong()), false) },
+                    valueRange = 200f..2000f
+                )
+            }
+        }
+
+        else -> {}
+    }
+}

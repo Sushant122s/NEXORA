@@ -49,7 +49,10 @@ class NexoraV9CompositeGlEffect(
     private val chromaSpill: Float = 0.5f,
     private val whites: Float = 0f,
     private val blacks: Float = 0f,
-    private val fade: Float = 0f
+    private val fade: Float = 0f,
+    private val warmth: Float = 0f,
+    private val tint: Float = 0f,
+    private val exposure: Float = 0f
 ) : GlEffect {
 
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram {
@@ -90,7 +93,10 @@ class NexoraV9CompositeGlEffect(
             chromaSpill = chromaSpill.coerceIn(0f, 1f),
             whites = whites.coerceIn(-0.5f, 0.5f),
             blacks = blacks.coerceIn(-0.5f, 0.5f),
-            fade = fade.coerceIn(0f, 1f)
+            fade = fade.coerceIn(0f, 1f),
+            warmth = warmth.coerceIn(-1f, 1f),
+            tint = tint.coerceIn(-1f, 1f),
+            exposure = exposure.coerceIn(-2f, 2f)
         )
     }
 
@@ -118,7 +124,10 @@ class NexoraV9CompositeGlEffect(
             clipOpacity > 0.99f &&
             kotlin.math.abs(whites) < 0.01f &&
             kotlin.math.abs(blacks) < 0.01f &&
-            fade < 0.01f
+            fade < 0.01f &&
+            kotlin.math.abs(warmth) < 0.01f &&
+            kotlin.math.abs(tint) < 0.01f &&
+            kotlin.math.abs(exposure) < 0.01f
     }
 }
 
@@ -160,7 +169,10 @@ private class NexoraV9CompositeShaderProgram(
     private val chromaSpill: Float,
     private val whites: Float,
     private val blacks: Float,
-    private val fade: Float
+    private val fade: Float,
+    private val warmth: Float,
+    private val tint: Float,
+    private val exposure: Float
 ) : BaseGlShaderProgram(useHdr, /* texturePoolCapacity= */ 1) {
 
     private var glProgram: GlProgram? = null
@@ -219,6 +231,9 @@ private class NexoraV9CompositeShaderProgram(
             uniform float uWhites;
             uniform float uBlacks;
             uniform float uFade;
+            uniform float uWarmth;
+            uniform float uTint;
+            uniform float uExposure;
             varying vec2 vTexSamplingCoord;
 
             void main() {
@@ -296,6 +311,15 @@ private class NexoraV9CompositeShaderProgram(
                              + (uWhites * 0.35 * wMask) + (uBlacks * 0.35 * bMask);
                     col.rgb = clamp(col.rgb, 0.0, 1.0);
                 }
+                if (abs(uExposure) > 0.005) {
+                    col.rgb *= pow(2.0, uExposure);
+                }
+                if (abs(uWarmth) > 0.005 || abs(uTint) > 0.005) {
+                    col.r += uWarmth * 0.15;
+                    col.b -= uWarmth * 0.15;
+                    col.g += uTint * 0.14;
+                }
+                col.rgb = clamp(col.rgb, 0.0, 1.0);
                 if (uFade > 0.01) {
                     col.rgb = mix(col.rgb, vec3(0.16, 0.16, 0.18) + col.rgb * 0.80, clamp(uFade, 0.0, 1.0));
                 }
@@ -511,6 +535,9 @@ private class NexoraV9CompositeShaderProgram(
             program.setFloatUniform("uWhites", whites)
             program.setFloatUniform("uBlacks", blacks)
             program.setFloatUniform("uFade", fade)
+            program.setFloatUniform("uWarmth", warmth)
+            program.setFloatUniform("uTint", tint)
+            program.setFloatUniform("uExposure", exposure)
             program.bindAttributesAndUniforms()
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         } catch (e: GlUtil.GlException) {
