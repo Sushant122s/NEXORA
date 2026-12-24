@@ -13,8 +13,13 @@ object NexoraV9AiConfig {
             .getString(KEY_API, "")?.trim().orEmpty()
 
     fun setApiKey(context: Context, key: String) {
+        val clean = key.trim()
+        if (clean.isEmpty()) return // Guard against accidental blank overwrite
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_API, key.trim()).apply()
+            .edit()
+            .putString(KEY_API, clean)
+            .putBoolean(KEY_ENABLED, true)
+            .commit()
     }
 
     fun isEnabled(context: Context): Boolean =
@@ -23,12 +28,12 @@ object NexoraV9AiConfig {
 
     fun setEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_ENABLED, enabled).apply()
+            .edit().putBoolean(KEY_ENABLED, enabled).commit()
     }
 
     fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().remove(KEY_API).putBoolean(KEY_ENABLED, false).apply()
+            .edit().remove(KEY_API).putBoolean(KEY_ENABLED, false).commit()
     }
 
     fun saveRecentDraft(context: Context, uri: String, label: String) {
