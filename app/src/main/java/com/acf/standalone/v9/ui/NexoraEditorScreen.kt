@@ -364,6 +364,14 @@ fun NexoraEditorScreen(
 
     NexoraLiveAudioEqEffect(exoPlayer, audioPlayer, activeExtras, activeClip?.id)
 
+    LaunchedEffect(activeAudioClip?.id, activeAudioClip?.speed, activeExtras.audioPitch) {
+        val a = activeAudioClip ?: return@LaunchedEffect
+        audioPlayer.playbackParameters = PlaybackParameters(
+            a.speed.coerceIn(0.25f, 4f),
+            activeExtras.audioPitch.coerceIn(0.5f, 2f)
+        )
+    }
+
     LaunchedEffect(activeAudioClip?.id, activeAudioClip?.uri, activeAudioClip?.speed, activeAudioClip?.loop) {
         val a = activeAudioClip
         if (a == null) {
@@ -1079,10 +1087,38 @@ fun NexoraEditorScreen(
                 clipComboAnimMap = clipComboAnimMap,
                 clipStabilizeMap = clipStabilizeMap,
                 onPushUndo = { pushUndo() },
-                onActiveSheet = { activeSheet = it },
-                onActiveProToolTab = { activeProToolTab = it },
-                onActiveBatchBTab = { activeBatchBTab = it },
-                onActiveParitySheet = { activeParitySheet = it },
+                onActiveSheet = {
+                    activeSheet = it
+                    if (it != EditorSubSheet.NONE) {
+                        activeProToolTab = null
+                        activeBatchBTab = null
+                        activeParitySheet = null
+                    }
+                },
+                onActiveProToolTab = {
+                    activeProToolTab = it
+                    if (it != null) {
+                        activeSheet = EditorSubSheet.NONE
+                        activeBatchBTab = null
+                        activeParitySheet = null
+                    }
+                },
+                onActiveBatchBTab = {
+                    activeBatchBTab = it
+                    if (it != null) {
+                        activeSheet = EditorSubSheet.NONE
+                        activeProToolTab = null
+                        activeParitySheet = null
+                    }
+                },
+                onActiveParitySheet = {
+                    activeParitySheet = it
+                    if (it != null) {
+                        activeSheet = EditorSubSheet.NONE
+                        activeProToolTab = null
+                        activeBatchBTab = null
+                    }
+                },
                 onClips = { clips = it },
                 onAudioClips = { audioClips = it },
                 onTextItems = { textItems = it },
@@ -1962,8 +1998,10 @@ private fun NexoraEditorInlineSheets(
                 )
             }
             "ProBeats" -> {
-                val wf = target?.let { waveformCache[it.uri.toString()] }.orEmpty()
-                val dur = target?.timelineDurationMs ?: totalVideoMs
+                val beatAudio = selectedAudio
+                val wf = beatAudio?.let { waveformCache[it.uri.toString()] }?.takeIf { it.isNotEmpty() }
+                    ?: target?.let { waveformCache[it.uri.toString()] }.orEmpty()
+                val dur = (beatAudio?.timelineDurationMs ?: target?.timelineDurationMs ?: totalVideoMs).coerceAtLeast(500L)
                 NexoraCapCutBeatsSheet(
                     waveform = wf,
                     durationMs = dur,
@@ -1973,7 +2011,14 @@ private fun NexoraEditorInlineSheets(
                     intensity = beatsIntensity,
                     onToggleAuto = { on ->
                         onBeatsAutoGen(on)
-                        if (on && target != null) onRunAutoBeats(target, dur)
+                        if (on) {
+                            if (wf.isNotEmpty()) {
+                                val thr = (0.92f - beatsIntensity * 0.45f).coerceIn(0.4f, 0.92f)
+                                onCustomBeatsMs(NexoraAudioTrackEngine.detectBeatsMs(wf, dur, thr))
+                            } else if (target != null) {
+                                onRunAutoBeats(target, dur)
+                            }
+                        }
                     },
                     onIntensityChange = { v ->
                         onBeatsIntensity(v)
