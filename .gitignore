@@ -16,3 +16,9 @@ NEXORA_FULL_AUDIT_AND_SOURCE_REPORT.txt
 *.bak*
 *_bak*
 *.before_*
+*.apk
+*.aab
+*.jks.*
+*.keystore.*
+.nexora_keys/
+secrets.properties
