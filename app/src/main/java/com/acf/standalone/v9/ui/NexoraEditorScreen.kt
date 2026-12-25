@@ -1374,7 +1374,16 @@ fun NexoraEditorScreen(
                             activeBatchBTab = null; activeParitySheet = null
                             activeProToolTab = if (activeProToolTab == mapped) null else mapped
                         }
-                        else -> Toast.makeText(context, "$label selected", Toast.LENGTH_SHORT).show()
+                        else -> {
+                            NexoraBugDetector.report(
+                                context = context,
+                                category = "UNWIRED_TOOL",
+                                action = label,
+                                reason = "Toolbar button has no wired handler yet",
+                                extraState = "clipSelected=${selectedClipId != null}, fxSelected=${selectedEffectId != null}, textSelected=${selectedTextId != null}"
+                            )
+                            Toast.makeText(context, "$label not wired yet (logged)", Toast.LENGTH_SHORT).show()
+                        }
                     }
                 }
             )

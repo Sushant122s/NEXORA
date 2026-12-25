@@ -111,4 +111,38 @@ object NexoraBugDetector {
             )
         }
     }
+
+    fun exportAllReportsToDownloads(context: Context): File? {
+        return try {
+            val crashDir = File(context.filesDir, DIR_NAME)
+            val files = crashDir.listFiles()
+                ?.filter { it.isFile && it.name.endsWith(".txt") }
+                ?.sortedByDescending { it.lastModified() }
+                .orEmpty()
+            val combined = buildString {
+                appendLine("=== NEXORA COMBINED BUG REPORT ===")
+                appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (SDK ${Build.VERSION.SDK_INT})")
+                appendLine("Total Saved Reports: ${files.size}")
+                appendLine("--- Current Session Breadcrumbs ---")
+                appendLine(dumpBreadcrumbs())
+                appendLine()
+                files.take(20).forEach { f ->
+                    appendLine("========== ${f.name} ==========")
+                    appendLine(f.readText())
+                }
+            }
+            val dl = android.os.Environment.getExternalStoragePublicDirectory(
+                android.os.Environment.DIRECTORY_DOWNLOADS
+            )
+            val out = if (dl != null && dl.exists() && dl.canWrite()) {
+                File(dl, "NEXORA_BUG_REPORT.txt")
+            } else {
+                File(context.getExternalFilesDir(null) ?: context.filesDir, "NEXORA_BUG_REPORT.txt")
+            }
+            out.writeText(combined)
+            out
+        } catch (_: Throwable) {
+            null
+        }
+    }
 }

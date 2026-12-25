@@ -174,9 +174,45 @@ fun NexoraPreviewLayersOverlay(
                             )
                         }
                         EffectPreset.GLITCH -> {
-                            val y1 = ((playheadMs % 420L) / 420f) * size.height
-                            drawRect(Color(0xFF06B6D4).copy(alpha = 0.28f * k), Offset(0f, y1), Size(size.width, 10f * k + 3f))
-                            drawRect(Color(0xFFEC4899).copy(alpha = 0.25f * k), Offset(0f, (y1 + 26f) % size.height), Size(size.width, 6f * k + 2f))
+                            val tick = (playheadMs / 55L).toInt()
+                            val shift = ((tick % 5) - 2) * 14f * k
+                            // Chromatic RGB split wash
+                            drawRect(
+                                Color(0xFF00F0FF).copy(alpha = 0.16f * k),
+                                Offset(shift, 0f),
+                                size,
+                                blendMode = BlendMode.Screen
+                            )
+                            drawRect(
+                                Color(0xFFFF006E).copy(alpha = 0.16f * k),
+                                Offset(-shift, 0f),
+                                size,
+                                blendMode = BlendMode.Screen
+                            )
+                            // High-contrast horizontal glitch tear bands
+                            for (i in 0..4) {
+                                val hNorm = (((tick * 37 + i * 73) % 100) / 100f)
+                                val bandY = hNorm * size.height
+                                val bandH = (8f + ((tick + i * 13) % 24)) * k
+                                val bandX = (((tick * 19 + i * 41) % 60) - 30) * k
+                                val bandColor = when (i % 3) {
+                                    0 -> Color(0xFF06B6D4).copy(alpha = 0.52f * k)
+                                    1 -> Color(0xFFEC4899).copy(alpha = 0.48f * k)
+                                    else -> Color.White.copy(alpha = 0.30f * k)
+                                }
+                                drawRect(bandColor, Offset(bandX, bandY), Size(size.width, bandH))
+                            }
+                            // Crisp scanlines
+                            var sy = (tick % 6) * 2f
+                            while (sy < size.height) {
+                                drawLine(
+                                    Color.Black.copy(alpha = 0.24f * k),
+                                    Offset(0f, sy),
+                                    Offset(size.width, sy),
+                                    strokeWidth = 1.5f
+                                )
+                                sy += 12f
+                            }
                         }
                         EffectPreset.VHS_RETRO -> {
                             val step = 10f
@@ -441,7 +477,7 @@ fun NexoraGenericLayerTrackRow(
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 12.dp)
+                            modifier = Modifier.padding(horizontal = if (isSel) 18.dp else 10.dp)
                         )
                         if (isSel) {
                             Box(
@@ -597,7 +633,10 @@ fun NexoraStep3SubSheets(
                     Text("Live Video Effects", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onCloseSheet))
                 }
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()).padding(end = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     EffectPreset.values().forEach { preset ->
                         val sel = selectedEffect?.preset == preset
                         Column(
