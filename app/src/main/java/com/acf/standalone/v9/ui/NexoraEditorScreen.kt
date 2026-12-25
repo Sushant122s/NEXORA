@@ -1024,9 +1024,19 @@ fun NexoraEditorScreen(
                 onAddVideo = { replaceMode = false; videoPicker.launch(arrayOf("video/*")) },
                 onToggleAudioMute = { pushUndo(); audioTrackMuted = !audioTrackMuted },
                 onToggleAudioSolo = { pushUndo(); audioTrackSolo = !audioTrackSolo },
-                onToggleAudioLock = { audioTrackLocked = !audioTrackLocked },
+                onToggleAudioLock = {
+                    val next = !(audioTrackLocked || lockAudioTrack)
+                    audioTrackLocked = next
+                    trackMetas = trackMetas.map { if (it.id == "audio_main") it.copy(locked = next) else it }
+                },
                 onAddAudio = { audioPicker.launch(arrayOf("audio/*")) },
-                onAudioClips = { if (!lockAudioTrack) audioClips = it else Toast.makeText(context, "Audio track locked 🔒", Toast.LENGTH_SHORT).show() },
+                onAudioClips = {
+                    if (!audioTrackLocked && !lockAudioTrack) {
+                        audioClips = it
+                    } else {
+                        Toast.makeText(context, "Audio track locked 🔒", Toast.LENGTH_SHORT).show()
+                    }
+                },
                 onSelectedAudioClipId = { selectedAudioClipId = it },
                 onAddText = { addNewText() },
                 onTextItems = { if (!lockTextTrack) textItems = it else Toast.makeText(context, "Text track locked 🔒", Toast.LENGTH_SHORT).show() },
