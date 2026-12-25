@@ -164,7 +164,9 @@ object NexoraEditorExportEngine {
                 trimInMs = c.trimStartMs,
                 trimOutMs = c.trimEndMs,
                 sourceUri = c.uri.toString(),
-                isMuted = mainTrackMuted || c.muted
+                isMuted = mainTrackMuted || c.muted,
+                speed = c.speed.coerceIn(0.25f, 4f),
+                volume = c.volume.coerceIn(0f, 1f)
             )
             cursorMs += dur
             mapped
@@ -178,7 +180,7 @@ object NexoraEditorExportEngine {
         val imagePipBitmap = imageOverlay?.let { ov ->
             runCatching { loadOverlayBitmap(context, ov.uri, isImage = true) }.getOrNull()
         }
-        val primaryPip = imageOverlay ?: videoOverlay
+        val primaryPip = videoOverlay ?: imageOverlay
 
         val targetHeight = when (exportRes.uppercase()) {
             "720P" -> 720
@@ -208,7 +210,7 @@ object NexoraEditorExportEngine {
                 rotationDeg = primary.rotationDeg,
                 flipX = primary.flipH,
                 targetFps = exportFps,
-                targetBitrateMbps = (if (opticalFlow) (bitrateMbps * 1.1f).toInt() else bitrateMbps).coerceIn(4, 100),
+                targetBitrateMbps = (if (opticalFlow) (bitrateMbps * 1.1f).toInt() else bitrateMbps).coerceIn(4, 40),
                 audioEq = mappedAudioEq,
                 clipAnimationsJson = buildExportAnimJson(primaryExtras, clipCombos[primary.id]),
                 targetHeight = targetHeight,
@@ -222,7 +224,7 @@ object NexoraEditorExportEngine {
                 pipOffsetY = (primaryPip?.yNorm ?: 0f) * 240f,
                 overlayScale = primaryPip?.scale ?: 0.42f,
                 overlayOpacity = primaryPip?.opacity ?: 1f,
-                mainClipMuted = mainTrackMuted || primary.muted,
+                mainClipMuted = mainTrackMuted,
                 audioMuted = audioTrackMuted,
                 audioPitch = primaryExtras.audioPitch.coerceIn(0.5f, 2f),
                 maskType = mappedMaskType,

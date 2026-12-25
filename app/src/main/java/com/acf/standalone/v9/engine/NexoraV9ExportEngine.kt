@@ -591,20 +591,29 @@ object NexoraV9ExportEngine {
                 if (overlays.isNotEmpty()) {
                     videoEffects.add(OverlayEffect(com.google.common.collect.ImmutableList.copyOf(overlays)))
                 }
-                fun buildMainAudioProcessors(clipDurMs: Long, fadeInMs: Long, fadeOutMs: Long): List<AudioProcessor> {
+                fun buildMainAudioProcessors(
+                    clipDurMs: Long,
+                    fadeInMs: Long,
+                    fadeOutMs: Long,
+                    clipSpeed: Float = safeSpeed,
+                    clipVolume: Float = snap.volume
+                ): List<AudioProcessor> {
                     val list = mutableListOf<AudioProcessor>()
-                    if (needsSonic) {
+                    val effSpeed = clipSpeed.coerceIn(0.25f, 4f)
+                    val effNeedsSonic = kotlin.math.abs(effSpeed - 1f) > 0.01f || kotlin.math.abs(safePitch - 1f) > 0.01f
+                    if (effNeedsSonic) {
                         val sonic = SonicAudioProcessor()
-                        sonic.setSpeed(safeSpeed)
+                        sonic.setSpeed(effSpeed)
                         sonic.setPitch(safePitch)
                         list.add(sonic)
                     }
-                    val scaledDurMs = (clipDurMs / safeSpeed).toLong().coerceAtLeast(200L)
+                    val scaledDurMs = (clipDurMs / effSpeed).toLong().coerceAtLeast(200L)
                     if (audioEq.isActive()) {
                         list.add(EqNoiseGateAudioProcessor(audioEq))
                     }
-                    if (fadeInMs > 0L || fadeOutMs > 0L || snap.volume < 0.99f) {
-                        list.add(FadeVolumeAudioProcessor(scaledDurMs, fadeInMs, fadeOutMs, snap.volume.coerceIn(0f, 1f)))
+                    val effVol = clipVolume.coerceIn(0f, 1f)
+                    if (fadeInMs > 0L || fadeOutMs > 0L || effVol < 0.99f) {
+                        list.add(FadeVolumeAudioProcessor(scaledDurMs, fadeInMs, fadeOutMs, effVol))
                     }
                     return list
                 }
@@ -641,7 +650,7 @@ object NexoraV9ExportEngine {
                                 }
                             })
                         }
-                        val clipEffects = Effects(buildMainAudioProcessors(clipDurMs, cFadeIn, cFadeOut), clipVideoEffects)
+                        val clipEffects = Effects(buildMainAudioProcessors(clipDurMs, cFadeIn, cFadeOut, c.speed, c.volume), clipVideoEffects)
                         val mi = MediaItem.Builder()
                             .setUri(clipUri)
                             .setClippingConfiguration(
@@ -653,7 +662,7 @@ object NexoraV9ExportEngine {
                             .build()
                         EditedMediaItem.Builder(mi)
                             .setEffects(clipEffects)
-                            .setRemoveAudio(mainClipMuted || c.isMuted || snap.volume <= 0.01f)
+                            .setRemoveAudio(mainClipMuted || c.isMuted || c.volume <= 0.01f)
                             .build()
                     }
                 } else {
