@@ -2104,7 +2104,8 @@ private fun ColumnScope.NexoraPreviewSection(
             } ?: LiveAnimDelta()
 
             Box(
-                modifier = Modifier.fillMaxSize().graphicsLayer {
+                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(4.dp)).graphicsLayer {
+                    clip = true
                     val stabZoom = when (activeClip?.let { clipStabilizeMap[it.id] }) {
                         StabilizeLevel.MINIMAL -> 1.04f
                         StabilizeLevel.RECOMMENDED -> 1.08f

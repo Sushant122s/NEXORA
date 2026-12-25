@@ -293,35 +293,24 @@ fun NexoraCapCutAnimSheet(
         }
 
         if (tab == 2) {
-            val catalog60 = remember { NexoraAnimationEngine.presetsFor(NexoraAnimCategory.COMBO) + NexoraAnimationEngine.presetsFor(NexoraAnimCategory.MOTION) + NexoraAnimationEngine.presetsFor(NexoraAnimCategory.ADVANCED) }
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                catalog60.forEach { pr ->
-                    val mapped = when {
-                        pr.id.contains("spin") || pr.id.contains("rot") -> ComboAnimPreset.SPIN_LOOP
-                        pr.id.contains("pulse") || pr.id.contains("zoom") || pr.id.contains("beat") -> ComboAnimPreset.ZOOM_PULSE
-                        pr.id.contains("swing") -> ComboAnimPreset.SWING
-                        pr.id.contains("pendulum") || pr.id.contains("orbit") -> ComboAnimPreset.PENDULUM
-                        else -> ComboAnimPreset.BOUNCE_LOOP
-                    }
-                    val sel = comboPreset == mapped && pr.id == "cb_spin"
-                    Box(
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                            .background(if (sel) cyan else Color(0xFF1E2433))
-                            .clickable { onComboChange(mapped, comboDurationMs.coerceIn(300L, maxDur)) }
-                            .padding(horizontal = 9.dp, vertical = 6.dp)
-                    ) { Text(pr.label, color = if (sel) Color.Black else Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold) }
-                }
-            }
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ComboAnimPreset.values().forEach { preset ->
                     val sel = comboPreset == preset
                     Box(
                         modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                            .background(if (sel) yellow else Color(0xFF1E2433))
-                            .clickable { onComboChange(preset, comboDurationMs.coerceIn(300L, maxDur)) }
-                            .padding(horizontal = 11.dp, vertical = 7.dp)
+                            .background(if (sel) cyan else Color(0xFF1E2433))
+                            .border(
+                                width = if (sel) 1.dp else 0.5.dp,
+                                color = if (sel) Color.White else Color(0xFF273043),
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                            .clickable {
+                                val nextDur = if (preset == ComboAnimPreset.NONE) maxDur else comboDurationMs.coerceIn(300L, maxDur)
+                                onComboChange(preset, nextDur)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
                     ) {
-                        Text(preset.label, color = if (sel) Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(preset.label, color = if (sel) Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
