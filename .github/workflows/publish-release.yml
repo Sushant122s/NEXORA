@@ -1,0 +1,82 @@
+name: Publish Release to NEXORA-Releases
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Source CI Run ID (e.g. 51796285800)'
+        required: true
+        type: string
+      version_code:
+        description: 'versionCode (e.g. 1002)'
+        required: true
+        type: string
+      version_name:
+        description: 'versionName (e.g. 10.0.2-production)'
+        required: true
+        type: string
+      notes:
+        description: 'Release notes'
+        required: false
+        default: 'Fixed duplicate timeline ruler labels, beat dots, pinch-zoom scrub lag, bottom toolbar edge clipping, and in-app updater FileProvider.'
+        type: string
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release artifact on GitHub runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/release_in /tmp/stage
+          gh run download "${{ inputs.run_id }}" \
+            --repo Sushant122s/NEXORA \
+            -n nexora-release-bundle \
+            -D /tmp/release_in
+          APK_SRC=$(find /tmp/release_in -name "app-release.apk" | head -n 1)
+          cp "$APK_SRC" /tmp/stage/NEXORA.apk
+          SHA=$(sha256sum /tmp/stage/NEXORA.apk | awk '{print $1}')
+          echo "$SHA  NEXORA.apk" > /tmp/stage/NEXORA-release.sha256
+          echo "NEW_SHA=$SHA" >> "$GITHUB_ENV"
+          echo "APK SHA256: $SHA"
+
+      - name: Publish GitHub Release v${{ inputs.version_name }}
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          gh release create "v${{ inputs.version_name }}" \
+            /tmp/stage/NEXORA.apk \
+            /tmp/stage/NEXORA-release.sha256 \
+            --repo Sushant122s/NEXORA-Releases \
+            --title "NEXORA v${{ inputs.version_name }}" \
+            --notes "${{ inputs.notes }}" \
+            --latest || gh release upload "v${{ inputs.version_name }}" \
+            /tmp/stage/NEXORA.apk \
+            /tmp/stage/NEXORA-release.sha256 \
+            --repo Sushant122s/NEXORA-Releases \
+            --clobber
+
+      - name: Update latest.json with real SHA-256
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/Sushant122s/NEXORA-Releases.git" /tmp/releases_repo
+          python3 - << 'PYEOF'
+          import json, os
+          from pathlib import Path
+          meta = {
+              "versionCode": int("${{ inputs.version_code }}"),
+              "versionName": "${{ inputs.version_name }}",
+              "apkUrl": "https://github.com/Sushant122s/NEXORA-Releases/releases/latest/download/NEXORA.apk",
+              "sha256": os.environ["NEW_SHA"],
+              "notes": "${{ inputs.notes }}"
+          }
+          Path("/tmp/releases_repo/latest.json").write_text(json.dumps(meta, indent=2) + "\n")
+          PYEOF
+          cd /tmp/releases_repo
+          git config user.name "Sushant"
+          git config user.email "sushant@nexora.local"
+          git add latest.json
+          git commit -m "release: update latest.json to v${{ inputs.version_name }} (${{ inputs.version_code }})" || echo "No changes"
+          git push origin main
