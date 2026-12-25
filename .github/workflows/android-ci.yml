@@ -24,6 +24,11 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Set up Python 3.13 (for Chaquopy)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
       - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -72,6 +77,11 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+
+      - name: Set up Python 3.13 (for Chaquopy)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
 
       - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
