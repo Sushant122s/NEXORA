@@ -499,7 +499,7 @@ public class MainActivity extends Activity {
         }
 
         TextView logo = new TextView(this);
-        logo.setText(session.isAdmin() ? "✦ NEXORA ADMIN" : "✦ NEXORA V8");
+        logo.setText(session.isAdmin() ? "✦ NEXORA ADMIN" : "✦ NEXORA STUDIO");
         logo.setTextColor(0xff38BDF8);
         logo.setTextSize(12);
         logo.setTypeface(Typeface.DEFAULT_BOLD);
@@ -639,7 +639,7 @@ public class MainActivity extends Activity {
         root.addView(hero, hLp);
 
         TextView title = new TextView(this);
-        title.setText(authTab == 1 ? "CREATE NEW ACCOUNT" : (authTab == 2 ? "RESET PASSWORD" : "NEXORA AI V8.1"));
+        title.setText(authTab == 1 ? "CREATE NEW ACCOUNT" : (authTab == 2 ? "RESET PASSWORD" : "NEXORA STUDIO"));
         title.setTextColor(Color.WHITE);
         title.setTextSize(21);
         title.setTypeface(Typeface.DEFAULT_BOLD);

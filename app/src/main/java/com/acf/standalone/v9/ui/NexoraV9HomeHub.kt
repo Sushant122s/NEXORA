@@ -56,7 +56,7 @@ data class NexoraToolItem(
 )
 
 private val allTools = listOf(
-    NexoraToolItem("autocut", "AutoCut", "Offline", "⚡", Color(0xFF22D3EE)),
+    NexoraToolItem("autocut", "AutoCut", "Offline", "⚡", NexoraTheme.AccentCyan),
     NexoraToolItem("retouch", "Retouch", "Live", "✨", Color(0xFFA855F7)),
     NexoraToolItem("ai_gen", "AI Generator", "BYOK", "🤖", Color(0xFFEC4899)),
     NexoraToolItem("photo_tools", "Photo tools", "Quick", "🖼️", Color(0xFF38BDF8)),
@@ -169,8 +169,8 @@ fun NexoraV9HomeHub(
         }
     }
 
-    val obsidian = Color(0xFF0A0C12)
-    val surface = Color(0xFF141824)
+    val obsidian = NexoraTheme.BgObsidian
+    val surface = NexoraTheme.SurfaceCard
     val heroGradient = Brush.linearGradient(
         colors = listOf(Color(0xFF1E1B4B), Color(0xFF6D28D9), Color(0xFF0284C7))
     )
@@ -229,7 +229,7 @@ fun NexoraV9HomeHub(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(16.dp))
                                                 .background(if (aiConnected) Color(0xFF0E7490) else Color.Black.copy(alpha = 0.3f))
-                                                .border(1.dp, if (aiConnected) Color(0xFF22D3EE) else Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                                                .border(1.dp, if (aiConnected) NexoraTheme.AccentCyan else Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
                                                 .clickable { showAiDialog = true }
                                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                                         ) {
@@ -263,7 +263,7 @@ fun NexoraV9HomeHub(
                                         colors = OutlinedTextFieldDefaults.colors(
                                             focusedTextColor = Color.White,
                                             unfocusedTextColor = Color.White,
-                                            focusedBorderColor = Color(0xFF22D3EE),
+                                            focusedBorderColor = NexoraTheme.AccentCyan,
                                             unfocusedBorderColor = Color.White.copy(alpha = 0.4f)
                                         )
                                     )
@@ -359,7 +359,7 @@ fun NexoraV9HomeHub(
                                         Text("Recent projects", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                         Text(
                                             "See all ›",
-                                            color = Color(0xFF22D3EE),
+                                            color = NexoraTheme.AccentCyan,
                                             fontSize = 12.sp,
                                             modifier = Modifier.clickable { activeTab = HomeTab.PROJECTS }
                                         )
@@ -376,8 +376,8 @@ fun NexoraV9HomeHub(
                                                 modifier = Modifier
                                                     .size(width = 76.dp, height = 76.dp)
                                                     .clip(RoundedCornerShape(12.dp))
-                                                    .background(Color(0xFF1E2536))
-                                                    .border(1.dp, Color(0xFF334155), RoundedCornerShape(12.dp))
+                                                    .background(NexoraTheme.SurfaceRaised)
+                                                    .border(NexoraTheme.Hairline, NexoraTheme.BorderHairline, RoundedCornerShape(12.dp))
                                                     .clickable {
                                                         onOpenWorkspace(Uri.parse(uriStr), "resume", label)
                                                     }
@@ -476,7 +476,7 @@ fun NexoraV9HomeHub(
                 HomeTab.TEMPLATES -> {
                     Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Templates", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        Text("Quick local presets — pick your video to apply:", color = Color(0xFF94A3B8), fontSize = 12.sp)
+                        Text("Quick local presets — pick your video to apply:", color = NexoraTheme.TextSecondary, fontSize = 12.sp)
                         val presets = listOf(
                             "Reel Beat Sync (9:16)" to "autocut",
                             "Cinematic Slow-Mo" to "auto_enhance",
@@ -496,7 +496,7 @@ fun NexoraV9HomeHub(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                Text("Use ›", color = Color(0xFF22D3EE), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("Use ›", color = NexoraTheme.AccentCyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -558,7 +558,7 @@ fun NexoraV9HomeHub(
                         Text("My Projects", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         if (recentDrafts.isEmpty()) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("Koi project nahi hai abhi. 'New video' se shuru karo.", color = Color(0xFF64748B), fontSize = 13.sp)
+                                Text("Koi project nahi hai abhi. 'New video' se shuru karo.", color = NexoraTheme.TextMuted, fontSize = 13.sp)
                             }
                         } else {
                             recentDrafts.forEach { (uriStr, label, ts) ->
@@ -575,7 +575,7 @@ fun NexoraV9HomeHub(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(label, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(d, color = Color(0xFF94A3B8), fontSize = 11.sp)
+                                        Text(d, color = NexoraTheme.TextSecondary, fontSize = 11.sp)
                                     }
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -583,13 +583,13 @@ fun NexoraV9HomeHub(
                                     ) {
                                         Text(
                                             "🗑",
-                                            color = Color(0xFFEF4444),
+                                            color = NexoraTheme.DangerRed,
                                             fontSize = 14.sp,
                                             modifier = Modifier
                                                 .clickable { pendingDeleteDraft = uriStr to label }
                                                 .padding(4.dp)
                                         )
-                                        Text("Open ›", color = Color(0xFF22D3EE), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("Open ›", color = NexoraTheme.AccentCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
@@ -610,7 +610,7 @@ fun NexoraV9HomeHub(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text("Gemini BYOK API Key", color = Color.White, fontSize = 14.sp)
-                            Text(if (aiConnected) "ON" else "OFF", color = if (aiConnected) Color(0xFF10B981) else Color(0xFF94A3B8), fontWeight = FontWeight.Bold)
+                            Text(if (aiConnected) "ON" else "OFF", color = if (aiConnected) Color(0xFF10B981) else NexoraTheme.TextSecondary, fontWeight = FontWeight.Bold)
                         }
                         Row(
                             modifier = Modifier
@@ -622,7 +622,7 @@ fun NexoraV9HomeHub(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text("Device Storage Status", color = Color.White, fontSize = 14.sp)
-                            Text("Check ›", color = Color(0xFF22D3EE))
+                            Text("Check ›", color = NexoraTheme.AccentCyan)
                         }
                         val crashCount = remember(crashTick) { NexoraCrashReporter.getCrashFiles(context).size }
                         Row(
@@ -668,7 +668,7 @@ fun NexoraV9HomeHub(
                     Text(tab.icon, fontSize = 16.sp)
                     Text(
                         text = tab.label,
-                        color = if (selected) Color(0xFF22D3EE) else Color(0xFF94A3B8),
+                        color = if (selected) NexoraTheme.AccentCyan else NexoraTheme.TextSecondary,
                         fontSize = 10.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
                     )
@@ -683,13 +683,13 @@ fun NexoraV9HomeHub(
         var enabledInput by remember { mutableStateOf(NexoraV9AiConfig.isEnabled(context)) }
         AlertDialog(
             onDismissRequest = { showAiDialog = false },
-            containerColor = Color(0xFF141923),
+            containerColor = NexoraTheme.SurfaceCard,
             titleContentColor = Color.White,
             textContentColor = Color(0xFFCBD5E1),
             title = { Text("Gemini AI (Optional BYOK)", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Key sirf aapke phone mein save hoti hai. Khali chhodne par offline tools normal chalenge.", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                    Text("Key sirf aapke phone mein save hoti hai. Khali chhodne par offline tools normal chalenge.", fontSize = 12.sp, color = NexoraTheme.TextSecondary)
                     OutlinedTextField(
                         value = keyInput,
                         onValueChange = { keyInput = it },
@@ -711,14 +711,14 @@ fun NexoraV9HomeHub(
                     aiConnected = NexoraV9AiConfig.isEnabled(context)
                     showAiDialog = false
                     Toast.makeText(context, if (aiConnected) "BYOK Gemini AI enabled" else "Offline mode active", Toast.LENGTH_SHORT).show()
-                }) { Text("Save", color = Color(0xFF22D3EE)) }
+                }) { Text("Save", color = NexoraTheme.AccentCyan) }
             },
             dismissButton = {
                 TextButton(onClick = {
                     NexoraV9AiConfig.clear(context)
                     aiConnected = false
                     showAiDialog = false
-                }) { Text("Clear", color = Color(0xFFEF4444)) }
+                }) { Text("Clear", color = NexoraTheme.DangerRed) }
             }
         )
     }
@@ -733,7 +733,7 @@ fun NexoraV9HomeHub(
         }
         AlertDialog(
             onDismissRequest = { showCrashDialog = false },
-            containerColor = Color(0xFF141923),
+            containerColor = NexoraTheme.SurfaceCard,
             titleContentColor = Color.White,
             textContentColor = Color(0xFFCBD5E1),
             title = { Text("Beta Crash Logs (${crashFiles.size})", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
@@ -743,7 +743,7 @@ fun NexoraV9HomeHub(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (latest != null) {
-                        Text("Latest: ${latest.name}", color = Color(0xFF22D3EE), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Latest: ${latest.name}", color = NexoraTheme.AccentCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                     Text(previewText, fontSize = 10.sp)
                 }
@@ -758,7 +758,7 @@ fun NexoraV9HomeHub(
                                 putExtra(Intent.EXTRA_TEXT, runCatching { latest.readText() }.getOrDefault(""))
                             }
                             runCatching { context.startActivity(Intent.createChooser(share, "Share Crash Log")) }
-                        }) { Text("Share", color = Color(0xFF22D3EE)) }
+                        }) { Text("Share", color = NexoraTheme.AccentCyan) }
                     }
                     TextButton(onClick = { showCrashDialog = false }) { Text("Close", color = Color.White) }
                 }
@@ -768,7 +768,7 @@ fun NexoraV9HomeHub(
                     TextButton(onClick = {
                         NexoraCrashReporter.clearAll(context)
                         crashTick++
-                    }) { Text("Clear", color = Color(0xFFEF4444)) }
+                    }) { Text("Clear", color = NexoraTheme.DangerRed) }
                 }
             }
         )
@@ -780,7 +780,7 @@ fun NexoraV9HomeHub(
         val totalGb = (stat.totalBytes / (1024.0 * 1024.0 * 1024.0))
         AlertDialog(
             onDismissRequest = { showSpaceDialog = false },
-            containerColor = Color(0xFF141923),
+            containerColor = NexoraTheme.SurfaceCard,
             titleContentColor = Color.White,
             textContentColor = Color(0xFFCBD5E1),
             title = { Text("Local Storage Space") },
@@ -791,14 +791,14 @@ fun NexoraV9HomeHub(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { showSpaceDialog = false }) { Text("OK", color = Color(0xFF22D3EE)) }
+                TextButton(onClick = { showSpaceDialog = false }) { Text("OK", color = NexoraTheme.AccentCyan) }
             },
             dismissButton = {
                 if (recentDrafts.isNotEmpty()) {
                     TextButton(onClick = {
                         showSpaceDialog = false
                         showClearAllDraftsDialog = true
-                    }) { Text("Clear All Drafts", color = Color(0xFFEF4444)) }
+                    }) { Text("Clear All Drafts", color = NexoraTheme.DangerRed) }
                 }
             }
         )
@@ -808,7 +808,7 @@ fun NexoraV9HomeHub(
     pendingDeleteDraft?.let { (delUri, delLabel) ->
         AlertDialog(
             onDismissRequest = { pendingDeleteDraft = null },
-            containerColor = Color(0xFF141923),
+            containerColor = NexoraTheme.SurfaceCard,
             titleContentColor = Color.White,
             textContentColor = Color(0xFFCBD5E1),
             title = { Text("Delete Draft Permanently?", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
@@ -825,11 +825,11 @@ fun NexoraV9HomeHub(
                     draftsTick++
                     pendingDeleteDraft = null
                     showSingleHomeToast(context, "Draft permanently deleted")
-                }) { Text("Delete", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold) }
+                }) { Text("Delete", color = NexoraTheme.DangerRed, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDeleteDraft = null }) {
-                    Text("Cancel", color = Color(0xFF94A3B8))
+                    Text("Cancel", color = NexoraTheme.TextSecondary)
                 }
             }
         )
@@ -839,7 +839,7 @@ fun NexoraV9HomeHub(
     if (showClearAllDraftsDialog) {
         AlertDialog(
             onDismissRequest = { showClearAllDraftsDialog = false },
-            containerColor = Color(0xFF141923),
+            containerColor = NexoraTheme.SurfaceCard,
             titleContentColor = Color.White,
             textContentColor = Color(0xFFCBD5E1),
             title = { Text("Clear All Saved Drafts?", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
@@ -858,11 +858,11 @@ fun NexoraV9HomeHub(
                     draftsTick++
                     showClearAllDraftsDialog = false
                     showSingleHomeToast(context, "All drafts permanently cleared")
-                }) { Text("Delete All", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold) }
+                }) { Text("Delete All", color = NexoraTheme.DangerRed, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 TextButton(onClick = { showClearAllDraftsDialog = false }) {
-                    Text("Cancel", color = Color(0xFF94A3B8))
+                    Text("Cancel", color = NexoraTheme.TextSecondary)
                 }
             }
         )
@@ -873,7 +873,7 @@ fun NexoraV9HomeHub(
         var prompt by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showAiGenDialog = false },
-            containerColor = Color(0xFF141923),
+            containerColor = NexoraTheme.SurfaceCard,
             titleContentColor = Color.White,
             textContentColor = Color(0xFFCBD5E1),
             title = { Text("AI Script / Caption Idea") },
@@ -883,7 +883,7 @@ fun NexoraV9HomeHub(
                         if (aiConnected) "Gemini BYOK ready. Apna topic likho:"
                         else "Tip: AI Key add karoge to Gemini live ideas dega.",
                         fontSize = 12.sp,
-                        color = Color(0xFF94A3B8)
+                        color = NexoraTheme.TextSecondary
                     )
                     OutlinedTextField(
                         value = prompt,
@@ -898,10 +898,10 @@ fun NexoraV9HomeHub(
                     showAiGenDialog = false
                     if (!aiConnected) showAiDialog = true
                     else Toast.makeText(context, "Prompt ready for AI Studio: ${prompt.take(30)}", Toast.LENGTH_SHORT).show()
-                }) { Text(if (aiConnected) "Generate" else "Add Key", color = Color(0xFF22D3EE)) }
+                }) { Text(if (aiConnected) "Generate" else "Add Key", color = NexoraTheme.AccentCyan) }
             },
             dismissButton = {
-                TextButton(onClick = { showAiGenDialog = false }) { Text("Close", color = Color(0xFF94A3B8)) }
+                TextButton(onClick = { showAiGenDialog = false }) { Text("Close", color = NexoraTheme.TextSecondary) }
             }
         )
     }
@@ -910,7 +910,7 @@ fun NexoraV9HomeHub(
     coverBitmap?.let { bmp ->
         AlertDialog(
             onDismissRequest = { coverBitmap = null },
-            containerColor = Color(0xFF141923),
+            containerColor = NexoraTheme.SurfaceCard,
             titleContentColor = Color.White,
             title = { Text("Extracted Cover Frame") },
             text = {
@@ -922,7 +922,7 @@ fun NexoraV9HomeHub(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { coverBitmap = null }) { Text("Done", color = Color(0xFF22D3EE)) }
+                TextButton(onClick = { coverBitmap = null }) { Text("Done", color = NexoraTheme.AccentCyan) }
             }
         )
     }
@@ -931,13 +931,13 @@ fun NexoraV9HomeHub(
     inspectInfo?.let { (title, body) ->
         AlertDialog(
             onDismissRequest = { inspectInfo = null },
-            containerColor = Color(0xFF141923),
+            containerColor = NexoraTheme.SurfaceCard,
             titleContentColor = Color.White,
             textContentColor = Color(0xFFCBD5E1),
             title = { Text(title) },
             text = { Text(body, fontSize = 13.sp) },
             confirmButton = {
-                TextButton(onClick = { inspectInfo = null }) { Text("OK", color = Color(0xFF22D3EE)) }
+                TextButton(onClick = { inspectInfo = null }) { Text("OK", color = NexoraTheme.AccentCyan) }
             }
         )
     }

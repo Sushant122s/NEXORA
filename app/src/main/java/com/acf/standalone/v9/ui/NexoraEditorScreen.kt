@@ -793,9 +793,9 @@ fun NexoraEditorScreen(
         seekTimelineTo(target)
     }
 
-    val obsidian = Color(0xFF0A0C12)
-    val surface = Color(0xFF141824)
-    val cyan = Color(0xFF22D3EE)
+    val obsidian = NexoraTheme.BgObsidian
+    val surface = NexoraTheme.SurfaceCard
+    val cyan = NexoraTheme.AccentCyan
     val purple = Color(0xFF8B5CF6)
     val orange = Color(0xFFF97316)
 
@@ -1692,7 +1692,7 @@ private fun NexoraEditorInlineSheets(
 ) {
     if (activeSheet != EditorSubSheet.NONE) {
         Box(
-            modifier = Modifier.fillMaxWidth().background(Color(0xFF141824)).border(0.5.dp, Color(0xFF273043))
+            modifier = Modifier.fillMaxWidth().background(Color(0xFF141824)).border(0.5.dp, NexoraTheme.BorderHairline)
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             when (activeSheet) {
@@ -2331,7 +2331,7 @@ private fun NexoraTimelineSection(
                                 .offset(x = xDp, y = 16.dp)
                                 .width(1.dp)
                                 .height(4.dp)
-                                .background(Color(0xFF334155))
+                                .background(NexoraTheme.BorderHairline)
                         )
                     }
                     if (s < totalSecs) {
@@ -2339,13 +2339,13 @@ private fun NexoraTimelineSection(
                             listOf(0.167f to "5f", 0.333f to "10f", 0.5f to "15f", 0.667f to "20f", 0.833f to "25f").forEach { (frac, lbl) ->
                                 val fx = (s * pxPerSec + pxPerSec * frac).dp
                                 Text(lbl, color = Color(0xFF475569), fontSize = 7.sp, modifier = Modifier.offset(x = fx, y = 2.dp))
-                                Box(modifier = Modifier.offset(x = fx, y = 15.dp).width(1.dp).height(5.dp).background(Color(0xFF334155)))
+                                Box(modifier = Modifier.offset(x = fx, y = 15.dp).width(1.dp).height(5.dp).background(NexoraTheme.BorderHairline))
                             }
                         } else if (showFrames) {
                             listOf(0.333f to "10f", 0.667f to "20f").forEach { (frac, lbl) ->
                                 val fx = (s * pxPerSec + pxPerSec * frac).dp
                                 Text(lbl, color = Color(0xFF475569), fontSize = 8.sp, modifier = Modifier.offset(x = fx, y = 1.dp))
-                                Box(modifier = Modifier.offset(x = fx, y = 15.dp).width(1.dp).height(5.dp).background(Color(0xFF334155)))
+                                Box(modifier = Modifier.offset(x = fx, y = 15.dp).width(1.dp).height(5.dp).background(NexoraTheme.BorderHairline))
                             }
                         } else if (showHalfTicks) {
                             Box(
@@ -2353,7 +2353,7 @@ private fun NexoraTimelineSection(
                                     .offset(x = (s * pxPerSec + pxPerSec * 0.5f).dp, y = 16.dp)
                                     .width(1.dp)
                                     .height(4.dp)
-                                    .background(Color(0xFF334155))
+                                    .background(NexoraTheme.BorderHairline)
                             )
                         }
                     }
@@ -2369,7 +2369,7 @@ private fun NexoraTimelineSection(
                     Box(
                         modifier = Modifier.width(52.dp).height(52.dp).clip(RoundedCornerShape(8.dp))
                             .background(if (mainTrackMuted) Color(0xFF3F1D24) else surface)
-                            .border(1.dp, if (mainTrackMuted) Color(0xFFEF4444) else Color(0xFF273043), RoundedCornerShape(8.dp))
+                            .border(1.dp, if (mainTrackMuted) Color(0xFFEF4444) else NexoraTheme.BorderHairline, RoundedCornerShape(8.dp))
                             .clickable(onClick = onToggleMainMute),
                         contentAlignment = Alignment.Center
                     ) {
@@ -2380,7 +2380,7 @@ private fun NexoraTimelineSection(
                     }
                     Box(
                         modifier = Modifier.width(54.dp).height(52.dp).clip(RoundedCornerShape(8.dp))
-                            .background(surface).border(1.dp, Color(0xFF273043), RoundedCornerShape(8.dp))
+                            .background(surface).border(1.dp, NexoraTheme.BorderHairline, RoundedCornerShape(8.dp))
                             .clickable(onClick = onCaptureCover),
                         contentAlignment = Alignment.Center
                     ) {
@@ -2401,7 +2401,7 @@ private fun NexoraTimelineSection(
                         Box(
                             modifier = Modifier.width(clipW.dp).height(52.dp).clip(RoundedCornerShape(6.dp))
                                 .background(if (clip.isFreezeFrame) Color(0xFF1E3A5F) else Color(0xFF1E293B))
-                                .border(if (isSelected) 2.dp else 1.dp, if (isSelected) Color.White else Color(0xFF334155), RoundedCornerShape(6.dp))
+                                .border(if (isSelected) 2.dp else 1.dp, if (isSelected) Color.White else NexoraTheme.BorderHairline, RoundedCornerShape(6.dp))
                                 .clickable {
                                     val wasSel = isSelected
                                     onClearAllSelection()
