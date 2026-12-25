@@ -1234,12 +1234,17 @@ fun NexoraEditorScreen(
                                 selectedAudioClipId != null -> { pushUndo(); audioClips = audioClips.filterNot { it.id == selectedAudioClipId }; selectedAudioClipId = null }
                                 selectedTextId != null -> { pushUndo(); textItems = textItems.filterNot { it.id == selectedTextId }; selectedTextId = null }
                                 else -> {
-                                    if (clips.size > 1 && selectedClipId != null) {
+                                    if (selectedClipId != null) {
                                         pushUndo()
                                         clips = clips.filterNot { it.id == selectedClipId }
                                         selectedClipId = clips.firstOrNull()?.id
+                                        if (clips.isEmpty()) {
+                                            exoPlayer.stop()
+                                            exoPlayer.clearMediaItems()
+                                            playheadMs = 0L
+                                        }
                                     } else {
-                                        Toast.makeText(context, "At least 1 clip required", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "Select a clip or layer to delete", Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             }

@@ -135,7 +135,7 @@ object NexoraNleOps {
         audioClips: List<EditorAudioClip>,
         clipId: String
     ): Pair<List<EditorClip>, List<EditorAudioClip>> {
-        if (clips.size <= 1) return clips to audioClips
+        if (clips.isEmpty()) return clips to audioClips
         val idx = clips.indexOfFirst { it.id == clipId }
         if (idx < 0) return clips to audioClips
         val removedDur = clips[idx].timelineDurationMs
