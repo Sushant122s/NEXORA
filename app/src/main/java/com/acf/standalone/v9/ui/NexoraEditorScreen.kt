@@ -1284,6 +1284,75 @@ fun NexoraEditorScreen(
     if (showGeminiChatDialog) {
         NexoraGeminiEditorChatDialog(
             context = context,
+            onRunAction = { rawCmd ->
+                val cmd = rawCmd.substringBefore(":").uppercase()
+                val tid = selectedClipId ?: activeClip?.id
+                when (cmd) {
+                    "ADD_TEXT" -> { addNewText(); "Text layer added" }
+                    "ENHANCE" -> {
+                        val c = selectedClip ?: activeClip
+                        if (c != null) {
+                            pushUndo()
+                            val adj = c.adjust
+                            clips = clips.map {
+                                if (it.id == c.id) it.copy(adjust = adj.copy(brightness = 0.08f, contrast = 0.14f, saturation = 0.12f, clarity = 0.30f))
+                                else it
+                            }
+                            "Clip auto-enhanced"
+                        } else "No clip selected"
+                    }
+                    "REVERSE" -> {
+                        if (tid != null) {
+                            pushUndo()
+                            val cur = clipProExtrasMap[tid] ?: ClipProExtras()
+                            clipProExtrasMap[tid] = cur.copy(reversed = !cur.reversed)
+                            if (!cur.reversed) "Reverse ON" else "Reverse OFF"
+                        } else "No clip selected"
+                    }
+                    "NOISE" -> {
+                        if (tid != null) {
+                            pushUndo()
+                            val cur = clipProExtrasMap[tid] ?: ClipProExtras()
+                            clipProExtrasMap[tid] = cur.copy(reduceNoise = !cur.reduceNoise)
+                            if (!cur.reduceNoise) "Reduce noise ON" else "Reduce noise OFF"
+                        } else "No clip selected"
+                    }
+                    "VOICE" -> {
+                        if (tid != null) {
+                            pushUndo()
+                            val cur = clipProExtrasMap[tid] ?: ClipProExtras()
+                            clipProExtrasMap[tid] = cur.copy(enhanceVoice = !cur.enhanceVoice)
+                            if (!cur.enhanceVoice) "Enhance voice ON" else "Enhance voice OFF"
+                        } else "No clip selected"
+                    }
+                    "FREEZE" -> {
+                        val c = selectedClip ?: activeClip
+                        if (c != null) {
+                            pushUndo()
+                            clips = clips.map { if (it.id == c.id) it.copy(isFreezeFrame = !it.isFreezeFrame) else it }
+                            "Freeze toggled"
+                        } else "No clip selected"
+                    }
+                    "SPEED_SLOW", "SPEED_FAST", "SPEED_NORMAL" -> {
+                        val c = selectedClip ?: activeClip
+                        val spd = when (cmd) { "SPEED_SLOW" -> 0.5f; "SPEED_FAST" -> 1.5f; else -> 1f }
+                        if (c != null) {
+                            pushUndo()
+                            clips = clips.map { if (it.id == c.id) it.copy(speed = spd) else it }
+                            "Speed set to ${spd}x"
+                        } else "No clip selected"
+                    }
+                    "DUPLICATE" -> {
+                        val c = selectedClip ?: activeClip
+                        if (c != null) {
+                            pushUndo()
+                            clips = clips + c.copy(id = java.util.UUID.randomUUID().toString())
+                            "Clip duplicated"
+                        } else "No clip selected"
+                    }
+                    else -> "Unknown action: $cmd"
+                }
+            },
             onDismiss = { showGeminiChatDialog = false }
         )
     }

@@ -3,9 +3,12 @@ package com.acf.standalone.v9.ui
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,19 +37,41 @@ private data class GeminiChatMsg(val isUser: Boolean, val text: String)
 @Composable
 fun NexoraGeminiEditorChatDialog(
     context: Context,
+    onRunAction: (String) -> String = { "No action handler attached" },
     onDismiss: () -> Unit
 ) {
     val cyan = Color(0xFF00F0FF)
     val scope = rememberCoroutineScope()
     var savedKey by remember { mutableStateOf(NexoraV9AiConfig.getApiKey(context)) }
+    var savedModel by remember { mutableStateOf(NexoraV9AiConfig.getModel(context)) }
     var showKeyEditor by remember { mutableStateOf(savedKey.isBlank()) }
     var keyDraft by remember { mutableStateOf(savedKey) }
+    var modelDraft by remember { mutableStateOf(savedModel) }
     var prompt by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
+
     val messages = remember {
         mutableStateListOf(
-            GeminiChatMsg(false, "Hi! Main Nexora Gemini AI hoon. Script, captions, shayari, ya editing ideas pucho.")
+            GeminiChatMsg(
+                false,
+                "Hi! Main Nexora Gemini AI hoon ($savedModel). Bolo: enhance, reverse, reduce noise, enhance voice, slow-mo, fast, freeze, ya caption add karo — seedha timeline par kar dunga!"
+            )
         )
+    }
+
+    fun executeCommandTag(reply: String): String {
+        val regex = Regex("""\[CMD:([A-Z0-9_]+)(?::([^\]\n]+))?\]""")
+        val matches = regex.findAll(reply).toList()
+        if (matches.isEmpty()) return reply
+        val results = matches.map { m ->
+            val cmd = m.groupValues[1]
+            val arg = m.groupValues[2].trim()
+            val full = if (arg.isNotEmpty()) "$cmd:$arg" else cmd
+            onRunAction(full)
+        }
+        val cleanText = reply.replace(regex, "").trim()
+        val statusLine = results.joinToString(" • ")
+        return if (cleanText.isNotEmpty()) "$cleanText\n✓ $statusLine" else "✓ $statusLine"
     }
 
     AlertDialog(
@@ -60,15 +85,18 @@ fun NexoraGeminiEditorChatDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("✦ Gemini AI Assistant", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Column {
+                    Text("✦ Gemini AI Editor", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(savedModel, fontSize = 10.sp, color = Color(0xFF94A3B8))
+                }
                 TextButton(onClick = { showKeyEditor = !showKeyEditor }) {
-                    Text(if (showKeyEditor) "Hide Key" else "API Key", color = cyan, fontSize = 11.sp)
+                    Text(if (showKeyEditor) "Hide" else "Key / Model", color = cyan, fontSize = 11.sp)
                 }
             }
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 430.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (showKeyEditor) {
@@ -80,14 +108,40 @@ fun NexoraGeminiEditorChatDialog(
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    OutlinedTextField(
+                        value = modelDraft,
+                        onValueChange = { modelDraft = it },
+                        label = { Text("Model Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash").forEach { m ->
+                            val sel = modelDraft.trim() == m
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (sel) cyan else Color(0xFF1E2636))
+                                    .clickable { modelDraft = m }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(m, fontSize = 10.sp, color = if (sel) Color.Black else Color.White, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = {
                                 if (keyDraft.isNotBlank()) {
                                     NexoraV9AiConfig.setApiKey(context, keyDraft)
+                                    NexoraV9AiConfig.setModel(context, modelDraft)
                                     savedKey = NexoraV9AiConfig.getApiKey(context)
+                                    savedModel = NexoraV9AiConfig.getModel(context)
                                     showKeyEditor = false
-                                    Toast.makeText(context, "API Key permanently saved!", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Saved: $savedModel", Toast.LENGTH_SHORT).show()
                                 } else {
                                     Toast.makeText(context, "Valid API key dalo", Toast.LENGTH_SHORT).show()
                                 }
@@ -108,11 +162,41 @@ fun NexoraGeminiEditorChatDialog(
                     }
                 }
 
+                // 1-tap offline editing quick chips
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "✨ Enhance" to "ENHANCE",
+                        "↺ Reverse" to "REVERSE",
+                        "∿ Noise" to "NOISE",
+                        "🎙 Voice" to "VOICE",
+                        "❚❚ Freeze" to "FREEZE",
+                        "🐢 0.5x" to "SPEED_SLOW",
+                        "⚡ 1.5x" to "SPEED_FAST",
+                        "T Caption" to "ADD_TEXT"
+                    ).forEach { (label, cmd) ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xFF1A2233))
+                                .clickable {
+                                    val res = onRunAction(cmd)
+                                    messages.add(GeminiChatMsg(false, "✓ $res"))
+                                }
+                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                        ) {
+                            Text(label, fontSize = 10.sp, color = cyan, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
-                        .heightIn(min = 120.dp, max = 230.dp)
+                        .heightIn(min = 120.dp, max = 210.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color(0xFF0A0E17))
                         .padding(8.dp),
@@ -144,7 +228,7 @@ fun NexoraGeminiEditorChatDialog(
                     OutlinedTextField(
                         value = prompt,
                         onValueChange = { prompt = it },
-                        placeholder = { Text("Ask Gemini...", fontSize = 12.sp) },
+                        placeholder = { Text("e.g. enhance & reverse clip...", fontSize = 12.sp) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -152,6 +236,7 @@ fun NexoraGeminiEditorChatDialog(
                         enabled = !isLoading && prompt.isNotBlank(),
                         onClick = {
                             val activeKey = NexoraV9AiConfig.getApiKey(context)
+                            val activeModel = NexoraV9AiConfig.getModel(context)
                             if (activeKey.isBlank()) {
                                 showKeyEditor = true
                                 Toast.makeText(context, "Pehle API Key save karo", Toast.LENGTH_SHORT).show()
@@ -162,8 +247,8 @@ fun NexoraGeminiEditorChatDialog(
                             messages.add(GeminiChatMsg(true, q))
                             isLoading = true
                             scope.launch {
-                                val reply = callGeminiApi(activeKey, q)
-                                messages.add(GeminiChatMsg(false, reply))
+                                val rawReply = callGeminiApi(activeKey, activeModel, q)
+                                messages.add(GeminiChatMsg(false, executeCommandTag(rawReply)))
                                 isLoading = false
                             }
                         },
@@ -182,10 +267,11 @@ fun NexoraGeminiEditorChatDialog(
     )
 }
 
-private suspend fun callGeminiApi(apiKey: String, userPrompt: String): String =
+private suspend fun callGeminiApi(apiKey: String, model: String, userPrompt: String): String =
     withContext(Dispatchers.IO) {
         runCatching {
-            val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey"
+            val cleanModel = model.trim().ifEmpty { NexoraV9AiConfig.DEFAULT_MODEL }
+            val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent?key=$apiKey"
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15000
@@ -193,10 +279,26 @@ private suspend fun callGeminiApi(apiKey: String, userPrompt: String): String =
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             }
+            val systemPrompt = """
+                You are NEXORA Video Editor AI Assistant. Keep replies short and helpful in Hinglish/English.
+                When the user asks to perform an editing action on the current clip, append ONE or MORE command tags at the end of your reply:
+                - [CMD:ENHANCE] for auto-enhance / improve quality / brightness / contrast
+                - [CMD:REVERSE] to toggle reverse clip
+                - [CMD:NOISE] to toggle reduce noise
+                - [CMD:VOICE] to toggle enhance voice
+                - [CMD:FREEZE] to toggle freeze frame
+                - [CMD:SPEED_SLOW] for slow motion (0.5x)
+                - [CMD:SPEED_FAST] for fast speed (1.5x)
+                - [CMD:SPEED_NORMAL] for normal speed (1.0x)
+                - [CMD:DUPLICATE] to duplicate clip
+                - [CMD:ADD_TEXT] to add a new text/caption layer
+                User request: $userPrompt
+            """.trimIndent()
+
             val body = JSONObject().put(
                 "contents", JSONArray().put(
                     JSONObject().put(
-                        "parts", JSONArray().put(JSONObject().put("text", userPrompt))
+                        "parts", JSONArray().put(JSONObject().put("text", systemPrompt))
                     )
                 )
             )
@@ -205,7 +307,10 @@ private suspend fun callGeminiApi(apiKey: String, userPrompt: String): String =
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val raw = BufferedReader(InputStreamReader(stream, "UTF-8")).use { it.readText() }
             if (code !in 200..299) {
-                "API Error ($code): check your Gemini API key."
+                val errMsg = runCatching {
+                    JSONObject(raw).optJSONObject("error")?.optString("message").orEmpty()
+                }.getOrDefault("")
+                "API Error ($code) [$cleanModel]: ${errMsg.ifEmpty { raw.take(180) }}"
             } else {
                 val json = JSONObject(raw)
                 json.optJSONArray("candidates")

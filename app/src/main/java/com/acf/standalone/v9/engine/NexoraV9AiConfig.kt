@@ -6,7 +6,9 @@ object NexoraV9AiConfig {
     private const val PREFS = "nexora_v9_ai_prefs"
     private const val KEY_API = "gemini_api_key"
     private const val KEY_ENABLED = "gemini_enabled"
+    private const val KEY_MODEL = "gemini_model"
     private const val KEY_DRAFTS = "nexora_recent_drafts"
+    const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
     fun getApiKey(context: Context): String =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -14,11 +16,24 @@ object NexoraV9AiConfig {
 
     fun setApiKey(context: Context, key: String) {
         val clean = key.trim()
-        if (clean.isEmpty()) return // Guard against accidental blank overwrite
+        if (clean.isEmpty()) return
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_API, clean)
             .putBoolean(KEY_ENABLED, true)
+            .commit()
+    }
+
+    fun getModel(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_MODEL, DEFAULT_MODEL)?.trim()
+            .takeIf { !it.isNullOrEmpty() } ?: DEFAULT_MODEL
+
+    fun setModel(context: Context, model: String) {
+        val clean = model.trim().ifEmpty { DEFAULT_MODEL }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_MODEL, clean)
             .commit()
     }
 
