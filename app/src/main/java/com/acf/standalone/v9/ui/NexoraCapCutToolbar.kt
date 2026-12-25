@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,14 +63,19 @@ fun NexoraCapCutToolbar(
             Spacer(modifier = Modifier.width(6.dp))
         }
 
-        Row(
+        Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .horizontalScroll(scroll),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .horizontalScroll(scroll)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
             val items: List<Pair<String, String>> = when (mode) {
                 CapCutToolbarTab.ROOT -> listOf(
                     "✂" to "Edit",
@@ -189,6 +195,33 @@ fun NexoraCapCutToolbar(
                     icon = if (icon == "sliders") "≡" else icon,
                     label = label,
                     onClick = { onAction(label) }
+                )
+            }
+            }
+            if (scroll.value > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .width(18.dp)
+                        .fillMaxHeight()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(bg, Color.Transparent)
+                            )
+                        )
+                )
+            }
+            if (scroll.value < scroll.maxValue) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .width(18.dp)
+                        .fillMaxHeight()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(Color.Transparent, bg)
+                            )
+                        )
                 )
             }
         }
