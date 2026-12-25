@@ -885,7 +885,7 @@ fun NexoraEditorScreen(
                             textItems = textItems,
                             effectItems = effectItems,
                             overlayItems = overlayItems,
-                            mainTrackMuted = mainTrackMuted,
+                            mainTrackMuted = mainTrackMuted || audioTrackSolo,
                             audioTrackMuted = audioTrackMuted,
                             aspect = aspect,
                             canvasBg = canvasBg,
