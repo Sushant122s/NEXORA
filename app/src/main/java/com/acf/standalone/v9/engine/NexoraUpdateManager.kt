@@ -127,7 +127,21 @@ object NexoraUpdateManager {
             val outFile = File(updatesDir, "NEXORA-update.apk")
             if (outFile.exists()) outFile.delete()
 
-            val conn = (URL(info.apkUrl).openConnection() as HttpURLConnection).apply {
+            val parsedUrl = URL(info.apkUrl)
+            val allowedHosts = setOf(
+                "github.com",
+                "objects.githubusercontent.com",
+                "release-assets.githubusercontent.com"
+            )
+            if (!parsedUrl.protocol.equals("https", ignoreCase = true) ||
+                parsedUrl.host.lowercase() !in allowedHosts
+            ) {
+                error("Blocked untrusted update URL host: ${parsedUrl.host}")
+            }
+            if (info.sha256.length != 64 || !info.sha256.matches(Regex("^[0-9a-fA-F]{64}$"))) {
+                error("Update rejected: missing or invalid SHA-256 hash in metadata.")
+            }
+            val conn = (parsedUrl.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15000
                 readTimeout = 30000
                 instanceFollowRedirects = true
@@ -135,6 +149,13 @@ object NexoraUpdateManager {
             if (conn.responseCode !in 200..299) {
                 conn.disconnect()
                 error("Download failed: HTTP ${conn.responseCode}")
+            }
+            val finalUrl = conn.url
+            if (!finalUrl.protocol.equals("https", ignoreCase = true) ||
+                finalUrl.host.lowercase() !in allowedHosts
+            ) {
+                conn.disconnect()
+                error("Blocked untrusted redirect host: ${finalUrl.host}")
             }
 
             val total = conn.contentLengthLong
@@ -155,12 +176,10 @@ object NexoraUpdateManager {
             }
             conn.disconnect()
 
-            if (info.sha256.isNotEmpty()) {
-                val actual = sha256(outFile)
-                if (!actual.equals(info.sha256, ignoreCase = true)) {
-                    outFile.delete()
-                    error("SHA-256 mismatch! Download corrupted or tampered.")
-                }
+            val actual = sha256(outFile)
+            if (!actual.equals(info.sha256, ignoreCase = true)) {
+                outFile.delete()
+                error("SHA-256 mismatch! Download corrupted or tampered.")
             }
 
             val pkgInfo = context.packageManager.getPackageArchiveInfo(
