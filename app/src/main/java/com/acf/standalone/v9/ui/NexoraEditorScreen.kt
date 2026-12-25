@@ -498,6 +498,20 @@ fun NexoraEditorScreen(
                         playheadMs = (clipStart + localMs).coerceIn(0L, totalDurationMs)
                     }
                 }
+            } else {
+                if (exoPlayer.isPlaying) exoPlayer.pause()
+                val nextMs = playheadMs + 33L
+                if (nextMs >= totalDurationMs) {
+                    if (loopPlayback) {
+                        seekTimelineTo(0L)
+                    } else {
+                        isPlaying = false
+                        audioPlayer.pause()
+                        seekTimelineTo(0L)
+                    }
+                } else {
+                    playheadMs = nextMs
+                }
             }
             delay(33L)
         }
@@ -2122,7 +2136,7 @@ private fun ColumnScope.NexoraPreviewSection(
                     translationX = evaluatedTransform.offsetX + liveAnim.offsetXPx
                     translationY = evaluatedTransform.offsetY
                     rotationZ = evaluatedTransform.rotationDeg + liveAnim.rotationDeg
-                    alpha = if (hideVideoTrack) 0f else if (activeClip?.disabled == true) 0.15f else (evaluatedTransform.opacity * liveAnim.alphaMul).coerceIn(0.05f, 1f)
+                    alpha = if (hideVideoTrack || activeClip == null) 0f else if (activeClip?.disabled == true) 0.15f else (evaluatedTransform.opacity * liveAnim.alphaMul).coerceIn(0.05f, 1f)
                 }
             ) {
                 AndroidView(
