@@ -151,3 +151,86 @@ jobs:
             ${{ runner.temp }}/NEXORA-release.sha256
             ${{ runner.temp }}/latest.json
           retention-days: 30
+
+  auto-publish-release:
+    name: Auto Publish to NEXORA-Releases
+    runs-on: ubuntu-latest
+    needs: release-build
+    if: startsWith(github.ref, 'refs/tags/v') && success()
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Check RELEASE_TOKEN secret
+        id: check_token
+        env:
+          REL_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          if [ -n "$REL_TOKEN" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::RELEASE_TOKEN secret missing. Skipping auto-publish."
+          fi
+
+      - name: Download release bundle artifact
+        if: steps.check_token.outputs.ready == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: nexora-release-bundle
+          path: /tmp/release_in
+
+      - name: Stage APK, SHA-256 & latest.json
+        if: steps.check_token.outputs.ready == 'true'
+        run: |
+          mkdir -p /tmp/stage
+          APK_SRC=$(find /tmp/release_in -name "*.apk" | head -n 1)
+          if [ -z "$APK_SRC" ] || [ ! -f "$APK_SRC" ]; then
+            echo "ERROR: release APK not found in nexora-release-bundle." >&2
+            exit 1
+          fi
+          cp "$APK_SRC" /tmp/stage/NEXORA.apk
+          SHA=$(sha256sum /tmp/stage/NEXORA.apk | awk '{print $1}')
+          echo "$SHA  NEXORA.apk" > /tmp/stage/NEXORA-release.sha256
+          JSON_SRC=$(find /tmp/release_in -name "latest.json" | head -n 1)
+          if [ -z "$JSON_SRC" ] || [ ! -f "$JSON_SRC" ]; then
+            echo "ERROR: latest.json not found in nexora-release-bundle." >&2
+            exit 1
+          fi
+          cp "$JSON_SRC" /tmp/stage/latest.json
+          TAG="${GITHUB_REF_NAME}"
+          VNAME="${TAG#v}"
+          echo "REL_TAG=$TAG" >> "$GITHUB_ENV"
+          echo "REL_VNAME=$VNAME" >> "$GITHUB_ENV"
+          echo "REL_SHA=$SHA" >> "$GITHUB_ENV"
+
+      - name: Publish GitHub Release
+        if: steps.check_token.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          gh release create "$REL_TAG" \
+            /tmp/stage/NEXORA.apk \
+            /tmp/stage/NEXORA-release.sha256 \
+            --repo Sushant122s/NEXORA-Releases \
+            --title "NEXORA $REL_TAG" \
+            --notes "NEXORA $REL_VNAME automated release" \
+            --latest || gh release upload "$REL_TAG" \
+            /tmp/stage/NEXORA.apk \
+            /tmp/stage/NEXORA-release.sha256 \
+            --repo Sushant122s/NEXORA-Releases \
+            --clobber
+
+      - name: Update latest.json in NEXORA-Releases
+        if: steps.check_token.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/Sushant122s/NEXORA-Releases.git" /tmp/releases_repo
+          cp /tmp/stage/latest.json /tmp/releases_repo/latest.json
+          cd /tmp/releases_repo
+          git config user.name "Sushant"
+          git config user.email "sushant@nexora.local"
+          git add latest.json
+          git commit -m "release: auto-update latest.json to $REL_TAG" || echo "No changes"
+          git push origin main
