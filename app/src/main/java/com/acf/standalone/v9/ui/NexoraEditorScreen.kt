@@ -511,9 +511,11 @@ fun NexoraEditorScreen(
     }
 
     LaunchedEffect(playheadMs, isPlaying, timelineZoom) {
-        if (isPlaying && !isUserScrubbing) {
+        if (!isUserScrubbing) {
             val targetPx = with(density) { ((playheadMs / 1000f) * pxPerSec).dp.toPx() }.roundToInt()
-            timelineScroll.scrollTo(targetPx.coerceIn(0, timelineScroll.maxValue))
+            if (isPlaying || kotlin.math.abs(timelineScroll.value - targetPx) > 1) {
+                timelineScroll.scrollTo(targetPx.coerceIn(0, timelineScroll.maxValue))
+            }
         }
     }
 
@@ -2231,20 +2233,25 @@ private fun NexoraTimelineSection(
     onOverlayItems: (List<EditorOverlayItem>) -> Unit,
     onSelectedOverlayId: (String?) -> Unit
 ) {
+    val latestTimelineZoom by rememberUpdatedState(timelineZoom)
+
     val density = LocalDensity.current
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .height(220.dp)
             .background(Color(0xFF0D1017))
-            .pointerInput(timelineZoom) {
+            .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     do {
                         val event = awaitPointerEvent(pass = PointerEventPass.Initial)
                         if (event.changes.count { it.pressed } >= 2) {
                             val z = event.calculateZoom()
-                            if (abs(z - 1f) > 0.006f) onTimelineZoom((timelineZoom * z).coerceIn(0.4f, 5.0f))
+                            if (abs(z - 1f) > 0.002f) {
+                                val nextZoom = (latestTimelineZoom * z).coerceIn(0.35f, 6.0f)
+                                onTimelineZoom(nextZoom)
+                            }
                             event.changes.forEach { it.consume() }
                         }
                     } while (event.changes.any { it.pressed })
@@ -2260,15 +2267,63 @@ private fun NexoraTimelineSection(
                 .padding(horizontal = halfW, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            Box(modifier = Modifier.width(totalTimelineDp.dp + 120.dp).height(18.dp)) {
+            Box(modifier = Modifier.width(totalTimelineDp.dp + 120.dp).height(22.dp)) {
                 val totalSecs = (totalDurationMs / 1000L).toInt().coerceAtLeast(1)
-                val showFrames = pxPerSec >= 110f
+                val labelStep = when {
+                    pxPerSec < 28f -> 5
+                    pxPerSec < 42f -> 2
+                    else -> 1
+                }
+                val showHalfTicks = pxPerSec >= 42f
+                val showFrames = pxPerSec >= 100f
+                val showFineFrames = pxPerSec >= 190f
                 for (s in 0..totalSecs) {
                     val xDp = (s * pxPerSec).dp
-                    Text(String.format("%02d:%02d", s / 60, s % 60), color = Color(0xFF64748B), fontSize = 9.sp, modifier = Modifier.offset(x = xDp))
-                    if (showFrames && s < totalSecs) {
-                        Text("10f", color = Color(0xFF475569), fontSize = 8.sp, modifier = Modifier.offset(x = xDp + (pxPerSec * 0.33f).dp))
-                        Text("20f", color = Color(0xFF475569), fontSize = 8.sp, modifier = Modifier.offset(x = xDp + (pxPerSec * 0.66f).dp))
+                    if (s % labelStep == 0 || s == totalSecs) {
+                        Text(
+                            String.format("%02d:%02d", s / 60, s % 60),
+                            color = Color(0xFF94A3B8),
+                            fontSize = 9.sp,
+                            modifier = Modifier.offset(x = xDp, y = 0.dp)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .offset(x = xDp, y = 13.dp)
+                                .width(1.dp)
+                                .height(7.dp)
+                                .background(Color(0xFF64748B))
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .offset(x = xDp, y = 16.dp)
+                                .width(1.dp)
+                                .height(4.dp)
+                                .background(Color(0xFF334155))
+                        )
+                    }
+                    if (s < totalSecs) {
+                        if (showFineFrames) {
+                            listOf(0.167f to "5f", 0.333f to "10f", 0.5f to "15f", 0.667f to "20f", 0.833f to "25f").forEach { (frac, lbl) ->
+                                val fx = (s * pxPerSec + pxPerSec * frac).dp
+                                Text(lbl, color = Color(0xFF475569), fontSize = 7.sp, modifier = Modifier.offset(x = fx, y = 2.dp))
+                                Box(modifier = Modifier.offset(x = fx, y = 15.dp).width(1.dp).height(5.dp).background(Color(0xFF334155)))
+                            }
+                        } else if (showFrames) {
+                            listOf(0.333f to "10f", 0.667f to "20f").forEach { (frac, lbl) ->
+                                val fx = (s * pxPerSec + pxPerSec * frac).dp
+                                Text(lbl, color = Color(0xFF475569), fontSize = 8.sp, modifier = Modifier.offset(x = fx, y = 1.dp))
+                                Box(modifier = Modifier.offset(x = fx, y = 15.dp).width(1.dp).height(5.dp).background(Color(0xFF334155)))
+                            }
+                        } else if (showHalfTicks) {
+                            Box(
+                                modifier = Modifier
+                                    .offset(x = (s * pxPerSec + pxPerSec * 0.5f).dp, y = 16.dp)
+                                    .width(1.dp)
+                                    .height(4.dp)
+                                    .background(Color(0xFF334155))
+                            )
+                        }
                     }
                 }
                 markers.forEach { m ->
