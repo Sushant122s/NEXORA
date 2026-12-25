@@ -2304,9 +2304,10 @@ private fun NexoraTimelineSection(
                     }
                 }
 
-                Row(modifier = Modifier.offset(x = (-110).dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(modifier = Modifier.offset(x = (-110).dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                     clips.forEachIndexed { index, clip ->
-                        val clipW = ((clip.timelineDurationMs / 1000f) * pxPerSec).coerceAtLeast(48f)
+                        val clipW = ((clip.timelineDurationMs / 1000f) * pxPerSec).coerceAtLeast(2f)
                         val isSelected = clip.id == selectedClipId
                         val thumbs = thumbCache[clip.uri.toString()].orEmpty()
 
@@ -2338,7 +2339,7 @@ private fun NexoraTimelineSection(
                                 modifier = Modifier.align(Alignment.TopStart).padding(3.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(3.dp)).padding(horizontal = 3.dp, vertical = 1.dp)
                             )
                             clip.keyframes.forEach { kf ->
-                                val kfX = ((kf.timeMs / 1000f) * pxPerSec).coerceIn(4f, clipW - 12f)
+                                val kfX = ((kf.timeMs / 1000f) * pxPerSec).coerceIn(0f, (clipW - 12f).coerceAtLeast(0f))
                                 Text("◆", color = Color(0xFFF472B6), fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterStart).offset(x = kfX.dp))
                             }
                             if (isSelected && !clip.isFreezeFrame) {
@@ -2359,15 +2360,6 @@ private fun NexoraTimelineSection(
                             }
                         }
 
-                        if (index < clips.lastIndex) {
-                            val hasTr = clip.outTransition.type != TransitionType.NONE
-                            Box(
-                                modifier = Modifier.padding(horizontal = 2.dp).size(20.dp).clip(RoundedCornerShape(4.dp))
-                                    .background(if (hasTr) purple else Color.White)
-                                    .clickable { onOpenTransition(index) },
-                                contentAlignment = Alignment.Center
-                            ) { Text(if (hasTr) "✦" else "|", color = if (hasTr) Color.White else Color.Black, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold) }
-                        }
                     }
 
                     Spacer(modifier = Modifier.width(8.dp))
@@ -2376,6 +2368,33 @@ private fun NexoraTimelineSection(
                             .clickable(onClick = onAddVideo),
                         contentAlignment = Alignment.Center
                     ) { Text("+", color = Color.Black, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+                }
+                    var seamAccumDp = 0f
+                    clips.forEachIndexed { index, clip ->
+                        seamAccumDp += ((clip.timelineDurationMs / 1000f) * pxPerSec).coerceAtLeast(2f)
+                        if (index < clips.lastIndex) {
+                            val hasTr = clip.outTransition.type != TransitionType.NONE
+                            val seamX = seamAccumDp - 10f
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterStart)
+                                    .offset(x = seamX.dp)
+                                    .size(20.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(if (hasTr) purple else Color.White)
+                                    .border(1.dp, Color(0xFF0A0C12), RoundedCornerShape(4.dp))
+                                    .clickable { onOpenTransition(index) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    if (hasTr) "✦" else "|",
+                                    color = if (hasTr) Color.White else Color.Black,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
