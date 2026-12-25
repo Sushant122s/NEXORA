@@ -73,6 +73,12 @@ private val allTools = listOf(
     NexoraToolItem("video_gif", "Video to GIF", "New", "🎞️", Color(0xFFFBBF24))
 )
 
+private var lastNexoraHomeToast: Toast? = null
+private fun showSingleHomeToast(context: Context, msg: String) {
+    lastNexoraHomeToast?.cancel()
+    lastNexoraHomeToast = Toast.makeText(context, msg, Toast.LENGTH_SHORT).also { it.show() }
+}
+
 enum class HomeTab(val label: String, val icon: String) {
     EDIT("Edit", "✂️"),
     TEMPLATES("Templates", "🎬"),
@@ -818,7 +824,7 @@ fun NexoraV9HomeHub(
                     NexoraExtrasPersistence.delete(context, delLabel)
                     draftsTick++
                     pendingDeleteDraft = null
-                    Toast.makeText(context, "Draft permanently deleted", Toast.LENGTH_SHORT).show()
+                    showSingleHomeToast(context, "Draft permanently deleted")
                 }) { Text("Delete", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
@@ -851,7 +857,7 @@ fun NexoraV9HomeHub(
                     NexoraV9AiConfig.clearAllDrafts(context)
                     draftsTick++
                     showClearAllDraftsDialog = false
-                    Toast.makeText(context, "All drafts permanently cleared", Toast.LENGTH_SHORT).show()
+                    showSingleHomeToast(context, "All drafts permanently cleared")
                 }) { Text("Delete All", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold) }
             },
             dismissButton = {

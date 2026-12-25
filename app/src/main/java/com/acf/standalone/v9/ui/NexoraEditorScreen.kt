@@ -391,6 +391,8 @@ fun NexoraEditorScreen(
                 exoPlayer.setMediaItem(MediaItem.fromUri(c.uri))
                 exoPlayer.prepare()
             }
+            exoPlayer.playWhenReady = isPlaying && !c.isFreezeFrame
+            if (!isPlaying || c.isFreezeFrame) exoPlayer.pause()
             exoPlayer.seekTo(srcPos)
         }
         val a = audioClips.firstOrNull { clamped in it.startTimelineMs..it.endTimelineMs }
@@ -403,7 +405,12 @@ fun NexoraEditorScreen(
             }
             val localMs = (clamped - a.startTimelineMs).coerceAtLeast(0L)
             val audioSrc = (a.trimStartMs + (localMs * a.speed).toLong()).coerceIn(a.trimStartMs, a.trimEndMs)
+            audioPlayer.playWhenReady = isPlaying && !audioTrackMuted
+            if (!isPlaying || audioTrackMuted) audioPlayer.pause()
             audioPlayer.seekTo(audioSrc)
+        } else {
+            audioPlayer.playWhenReady = false
+            if (audioPlayer.isPlaying) audioPlayer.pause()
         }
     }
 
@@ -415,6 +422,15 @@ fun NexoraEditorScreen(
             isPlaying = true
             if (activeClip?.isFreezeFrame != true) exoPlayer.play()
             if (activeAudioClip != null && !audioTrackMuted) audioPlayer.play()
+        }
+    }
+
+    LaunchedEffect(isPlaying) {
+        if (!isPlaying) {
+            exoPlayer.playWhenReady = false
+            exoPlayer.pause()
+            audioPlayer.playWhenReady = false
+            audioPlayer.pause()
         }
     }
 
@@ -2083,7 +2099,7 @@ private fun ColumnScope.NexoraPreviewSection(
                     NexoraCanvasSnapCrosshairs(
                         offsetX = ac.offsetX,
                         offsetY = ac.offsetY,
-                        isSelected = selectedClipId == ac.id
+                        isSelected = false
                     )
                 }
             }
