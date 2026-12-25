@@ -402,7 +402,8 @@ fun NexoraCapCutBeatsSheet(
                 val safeDur = durationMs.coerceAtLeast(1L).toFloat()
                 beatsMs.forEach { bMs ->
                     val bx = ((bMs / safeDur).coerceIn(0f, 1f)) * size.width
-                    drawCircle(color = yellow, radius = 4.5f, center = Offset(bx, size.height - 6f))
+                    drawCircle(color = Color.Black.copy(alpha = 0.7f), radius = 5.2.dp.toPx(), center = Offset(bx, size.height - 6.dp.toPx()))
+                    drawCircle(color = yellow, radius = 4.dp.toPx(), center = Offset(bx, size.height - 6.dp.toPx()))
                 }
                 val px = ((playheadMs / safeDur).coerceIn(0f, 1f)) * size.width
                 drawLine(color = Color.White, start = Offset(px, 0f), end = Offset(px, size.height), strokeWidth = 2f)

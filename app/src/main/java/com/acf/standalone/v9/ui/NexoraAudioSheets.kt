@@ -198,10 +198,11 @@ fun NexoraAudioTrackRow(
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
-                                    .offset(x = bx.dp, y = (-3).dp)
-                                    .size(5.dp)
+                                    .offset(x = bx.dp, y = (-2).dp)
+                                    .size(6.5.dp)
                                     .clip(CircleShape)
                                     .background(Color(0xFFFACC15))
+                                    .border(0.75.dp, Color.Black.copy(alpha = 0.75f), CircleShape)
                             )
                         }
 

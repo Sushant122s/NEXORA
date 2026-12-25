@@ -556,7 +556,9 @@ fun NexoraEditorScreen(
                 textItems.forEach { snapPoints.add(it.startTimelineMs); snapPoints.add(it.endTimelineMs) }
                 snapPoints.firstOrNull { abs(targetMs - it) < 90L }?.let { targetMs = it }
             }
-            seekTimelineTo(targetMs)
+            if (kotlin.math.abs(targetMs - playheadMs) >= 16L) {
+                seekTimelineTo(targetMs)
+            }
         } else isUserScrubbing = false
     }
 
@@ -2372,6 +2374,8 @@ private fun NexoraTimelineSection(
             Box(modifier = Modifier.width(totalTimelineDp.dp + 120.dp).height(22.dp)) {
                 val totalSecs = (totalDurationMs / 1000L).toInt().coerceAtLeast(1)
                 val labelStep = when {
+                    pxPerSec < 12f -> 15
+                    pxPerSec < 18f -> 10
                     pxPerSec < 28f -> 5
                     pxPerSec < 42f -> 2
                     else -> 1
@@ -2381,11 +2385,14 @@ private fun NexoraTimelineSection(
                 val showFineFrames = pxPerSec >= 190f
                 for (s in 0..totalSecs) {
                     val xDp = (s * pxPerSec).dp
-                    if (s % labelStep == 0 || s == totalSecs) {
+                    val showEndLabel = s == totalSecs && (s % labelStep == 0 || (s % labelStep) * pxPerSec >= 34f)
+                    if (s % labelStep == 0 || showEndLabel) {
                         Text(
                             String.format("%02d:%02d", s / 60, s % 60),
                             color = Color(0xFF94A3B8),
                             fontSize = 9.sp,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.offset(x = xDp, y = 0.dp)
                         )
                         Box(
@@ -2424,6 +2431,23 @@ private fun NexoraTimelineSection(
                                     .width(1.dp)
                                     .height(4.dp)
                                     .background(NexoraTheme.BorderHairline)
+                            )
+                        }
+                    }
+                }
+                audioClips.forEach { ac ->
+                    ac.beatMarkersMs.forEach { localBeatMs ->
+                        val absMs = ac.startTimelineMs + localBeatMs
+                        if (absMs in 0L..totalDurationMs) {
+                            val bx = ((absMs / 1000f) * pxPerSec).dp
+                            Box(
+                                modifier = Modifier
+                                    .offset(x = bx - 3.dp, y = 14.dp)
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFFACC15))
+                                    .border(0.75.dp, Color.Black.copy(alpha = 0.7f), CircleShape)
+                                    .clickable { onSeekTimelineTo(absMs) }
                             )
                         }
                     }
