@@ -1030,13 +1030,7 @@ fun NexoraEditorScreen(
                     trackMetas = trackMetas.map { if (it.id == "audio_main") it.copy(locked = next) else it }
                 },
                 onAddAudio = { audioPicker.launch(arrayOf("audio/*")) },
-                onAudioClips = {
-                    if (!audioTrackLocked && !lockAudioTrack) {
-                        audioClips = it
-                    } else {
-                        Toast.makeText(context, "Audio track locked 🔒", Toast.LENGTH_SHORT).show()
-                    }
-                },
+                onAudioClips = { audioClips = it },
                 onSelectedAudioClipId = { selectedAudioClipId = it },
                 onAddText = { addNewText() },
                 onTextItems = { if (!lockTextTrack) textItems = it else Toast.makeText(context, "Text track locked 🔒", Toast.LENGTH_SHORT).show() },
