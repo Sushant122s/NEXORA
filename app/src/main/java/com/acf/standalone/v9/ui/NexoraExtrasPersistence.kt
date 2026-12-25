@@ -211,4 +211,11 @@ object NexoraExtrasPersistence {
             null
         }
     }
+
+    fun delete(context: Context, projectKey: String): Boolean {
+        return runCatching {
+            val f = extrasFile(context, projectKey)
+            if (f.exists()) f.delete() else true
+        }.getOrDefault(false)
+    }
 }

@@ -102,4 +102,16 @@ object NexoraV9AiConfig {
             else null
         }
     }
+
+    fun deleteRecentDraft(context: Context, uri: String) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val existing = prefs.getString(KEY_DRAFTS, "").orEmpty()
+            .split("\n").filter { it.isNotBlank() && !it.startsWith("$uri|") }
+        prefs.edit().putString(KEY_DRAFTS, existing.joinToString("\n")).commit()
+    }
+
+    fun clearAllDrafts(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().remove(KEY_DRAFTS).commit()
+    }
 }

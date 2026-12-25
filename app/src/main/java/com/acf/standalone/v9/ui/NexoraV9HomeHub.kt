@@ -100,6 +100,8 @@ fun NexoraV9HomeHub(
     var pendingToolId by remember { mutableStateOf("new_video") }
     var aiConnected by remember { mutableStateOf(NexoraV9AiConfig.isEnabled(context)) }
     var draftsTick by remember { mutableIntStateOf(0) }
+    var pendingDeleteDraft by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var showClearAllDraftsDialog by remember { mutableStateOf(false) }
 
     val recentDrafts = remember(draftsTick) { NexoraV9AiConfig.getRecentDrafts(context) }
 
@@ -376,6 +378,17 @@ fun NexoraV9HomeHub(
                                                     .padding(6.dp)
                                             ) {
                                                 Text("🎬", fontSize = 20.sp, modifier = Modifier.align(Alignment.Center))
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(18.dp)
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(Color(0xCCEF4444))
+                                                        .align(Alignment.TopEnd)
+                                                        .clickable { pendingDeleteDraft = uriStr to label },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text("✕", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                                }
                                                 Text(
                                                     text = "$dateStr-$label",
                                                     color = Color.White.copy(alpha = 0.9f),
@@ -558,7 +571,20 @@ fun NexoraV9HomeHub(
                                         Text(label, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(d, color = Color(0xFF94A3B8), fontSize = 11.sp)
                                     }
-                                    Text("Open ›", color = Color(0xFF22D3EE), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Text(
+                                            "🗑",
+                                            color = Color(0xFFEF4444),
+                                            fontSize = 14.sp,
+                                            modifier = Modifier
+                                                .clickable { pendingDeleteDraft = uriStr to label }
+                                                .padding(4.dp)
+                                        )
+                                        Text("Open ›", color = Color(0xFF22D3EE), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    }
                                 }
                             }
                         }
@@ -760,6 +786,78 @@ fun NexoraV9HomeHub(
             },
             confirmButton = {
                 TextButton(onClick = { showSpaceDialog = false }) { Text("OK", color = Color(0xFF22D3EE)) }
+            },
+            dismissButton = {
+                if (recentDrafts.isNotEmpty()) {
+                    TextButton(onClick = {
+                        showSpaceDialog = false
+                        showClearAllDraftsDialog = true
+                    }) { Text("Clear All Drafts", color = Color(0xFFEF4444)) }
+                }
+            }
+        )
+    }
+
+    // === PERMANENT DELETE SINGLE DRAFT CONFIRMATION ===
+    pendingDeleteDraft?.let { (delUri, delLabel) ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteDraft = null },
+            containerColor = Color(0xFF141923),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFCBD5E1),
+            title = { Text("Delete Draft Permanently?", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Text("'$delLabel' aur uska saved project data permanently delete ho jayega. Undo nahi hoga.", fontSize = 13.sp)
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    NexoraV9AiConfig.deleteRecentDraft(context, delUri)
+                    NexoraProjectPersistence.delete(context, delUri)
+                    NexoraExtrasPersistence.delete(context, delUri)
+                    NexoraProjectPersistence.delete(context, delLabel)
+                    NexoraExtrasPersistence.delete(context, delLabel)
+                    draftsTick++
+                    pendingDeleteDraft = null
+                    Toast.makeText(context, "Draft permanently deleted", Toast.LENGTH_SHORT).show()
+                }) { Text("Delete", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteDraft = null }) {
+                    Text("Cancel", color = Color(0xFF94A3B8))
+                }
+            }
+        )
+    }
+
+    // === CLEAR ALL DRAFTS CONFIRMATION ===
+    if (showClearAllDraftsDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearAllDraftsDialog = false },
+            containerColor = Color(0xFF141923),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFCBD5E1),
+            title = { Text("Clear All Saved Drafts?", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Text("Saare ${recentDrafts.size} recent drafts aur unka saved local data permanently delete ho jayega.", fontSize = 13.sp)
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    recentDrafts.forEach { (u, l, _) ->
+                        NexoraProjectPersistence.delete(context, u)
+                        NexoraExtrasPersistence.delete(context, u)
+                        NexoraProjectPersistence.delete(context, l)
+                        NexoraExtrasPersistence.delete(context, l)
+                    }
+                    NexoraV9AiConfig.clearAllDrafts(context)
+                    draftsTick++
+                    showClearAllDraftsDialog = false
+                    Toast.makeText(context, "All drafts permanently cleared", Toast.LENGTH_SHORT).show()
+                }) { Text("Delete All", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearAllDraftsDialog = false }) {
+                    Text("Cancel", color = Color(0xFF94A3B8))
+                }
             }
         )
     }
