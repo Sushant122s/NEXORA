@@ -1,27 +1,57 @@
 package com.acf.standalone.v9.engine
 
 import android.content.Context
+import com.acf.standalone.security.KeyVault
 
 object NexoraV9AiConfig {
     private const val PREFS = "nexora_v9_ai_prefs"
+    private const val GLOBAL_PREFS = "nexora_v8_global"
+    private const val SESSION_PREFS = "nexora_v8_session_store"
     private const val KEY_API = "gemini_api_key"
     private const val KEY_ENABLED = "gemini_enabled"
     private const val KEY_MODEL = "gemini_model"
     private const val KEY_DRAFTS = "nexora_recent_drafts"
+    private const val VAULT_SLOT_GEMINI = "provider_0"
     const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
-    fun getApiKey(context: Context): String =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun resolveActiveUid(context: Context): String {
+        val sessionUid = context.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
+            .getString("active_uid", "")?.trim().orEmpty()
+        if (sessionUid.isNotEmpty()) return sessionUid
+        val gp = context.getSharedPreferences(GLOBAL_PREFS, Context.MODE_PRIVATE)
+        return gp.getString("user_id", gp.getString("uid", ""))?.trim().orEmpty()
+    }
+
+    private fun vault(context: Context): KeyVault =
+        KeyVault(context.getSharedPreferences(GLOBAL_PREFS, Context.MODE_PRIVATE))
+
+    fun getApiKey(context: Context): String {
+        // 1) Primary: Encrypted Profile KeyVault (provider_0)
+        val uid = resolveActiveUid(context)
+        if (uid.isNotEmpty()) {
+            val fromVault = runCatching { vault(context).readSecret(uid, VAULT_SLOT_GEMINI) }
+                .getOrDefault("").trim()
+            if (fromVault.isNotEmpty()) return fromVault
+        }
+        // 2) Fallback: V9 local prefs (keeps already-saved editor key working)
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_API, "")?.trim().orEmpty()
+    }
 
     fun setApiKey(context: Context, key: String) {
         val clean = key.trim()
         if (clean.isEmpty()) return
+        // Save into V9 prefs synchronously
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_API, clean)
             .putBoolean(KEY_ENABLED, true)
             .commit()
+        // Mirror into encrypted KeyVault so Profile / Admin Chat also sees it
+        val uid = resolveActiveUid(context)
+        if (uid.isNotEmpty()) {
+            runCatching { vault(context).saveSecret(uid, VAULT_SLOT_GEMINI, clean) }
+        }
     }
 
     fun getModel(context: Context): String =
@@ -49,6 +79,10 @@ object NexoraV9AiConfig {
     fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().remove(KEY_API).putBoolean(KEY_ENABLED, false).commit()
+        val uid = resolveActiveUid(context)
+        if (uid.isNotEmpty()) {
+            runCatching { vault(context).saveSecret(uid, VAULT_SLOT_GEMINI, "") }
+        }
     }
 
     fun saveRecentDraft(context: Context, uri: String, label: String) {
