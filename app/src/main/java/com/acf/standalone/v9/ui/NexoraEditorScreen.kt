@@ -324,7 +324,7 @@ fun NexoraEditorScreen(
 
     LaunchedEffect(activeClip?.id, activeClip?.uri, activeClip?.trimStartMs, activeClip?.trimEndMs, activeClip?.isFreezeFrame) {
         val c = activeClip ?: return@LaunchedEffect
-        val key = "${c.id}_${c.uri}_${c.trimStartMs}_${c.trimEndMs}_${c.isFreezeFrame}"
+        val key = "${c.uri}_${c.isFreezeFrame}"
         if (loadedVideoKey != key) {
             loadedVideoKey = key
             exoPlayer.setMediaItem(MediaItem.fromUri(c.uri))
@@ -385,7 +385,7 @@ fun NexoraEditorScreen(
         val (idx, srcPos) = clipAtTimelineMs(clamped)
         val c = clips.getOrNull(idx)
         if (c != null) {
-            val key = "${c.id}_${c.uri}_${c.trimStartMs}_${c.trimEndMs}_${c.isFreezeFrame}"
+            val key = "${c.uri}_${c.isFreezeFrame}"
             if (loadedVideoKey != key) {
                 loadedVideoKey = key
                 exoPlayer.setMediaItem(MediaItem.fromUri(c.uri))
