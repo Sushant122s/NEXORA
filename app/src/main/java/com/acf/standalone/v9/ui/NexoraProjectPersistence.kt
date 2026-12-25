@@ -183,7 +183,13 @@ object NexoraProjectPersistence {
             }
             root.put("markers", mkArr)
 
-            projectFile(context, projectKey).writeText(root.toString())
+            val target = projectFile(context, projectKey)
+            val tmp = java.io.File(target.parentFile, "${target.name}.tmp")
+            tmp.writeText(root.toString())
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
             true
         } catch (_: Exception) {
             false

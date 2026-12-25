@@ -242,6 +242,31 @@ fun NexoraEditorScreen(
         }
     }
 
+    DisposableEffect(projectKey) {
+        onDispose {
+            runCatching {
+                NexoraProjectPersistence.save(
+                    context,
+                    projectKey,
+                    SavedProjectState(
+                        clips, audioClips, textItems, effectItems, overlayItems, markers,
+                        mainTrackMuted, audioTrackMuted, audioTrackSolo, aspect, canvasBg
+                    )
+                )
+                NexoraExtrasPersistence.save(
+                    context,
+                    projectKey,
+                    SavedExtrasState(
+                        clipExtras = clipProExtrasMap.toMap(),
+                        tracks = trackMetas,
+                        stickers = stickerItems,
+                        strokes = drawStrokes
+                    )
+                )
+            }
+        }
+    }
+
     val totalVideoMs = remember(clips) { clips.sumOf { it.timelineDurationMs }.coerceAtLeast(500L) }
     val totalAudioMs = remember(audioClips) { audioClips.maxOfOrNull { it.endTimelineMs } ?: 0L }
     val totalTextMs = remember(textItems) { textItems.maxOfOrNull { it.endTimelineMs } ?: 0L }

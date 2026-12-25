@@ -175,7 +175,7 @@ object NexoraAudioTrackEngine {
 
     fun startVoiceoverRecorder(context: Context): Pair<MediaRecorder, File>? {
         return try {
-            val dir = File(context.cacheDir, "nexora_voiceovers").apply { mkdirs() }
+            val dir = File(context.filesDir, "nexora_voiceovers").apply { mkdirs() }
             val outFile = File(dir, "VO_${System.currentTimeMillis()}.m4a")
             val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 MediaRecorder(context)

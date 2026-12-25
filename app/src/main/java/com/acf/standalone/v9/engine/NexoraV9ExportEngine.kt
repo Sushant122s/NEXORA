@@ -72,6 +72,7 @@ object NexoraV9ExportEngine {
     @Volatile private var progressRunnable: Runnable? = null
 
     fun cancelExport() {
+        activeJobId = 0L
         mainHandler.post {
             progressRunnable?.let { mainHandler.removeCallbacks(it) }
             progressRunnable = null
@@ -682,7 +683,7 @@ object NexoraV9ExportEngine {
                     val pipEdited = EditedMediaItem.Builder(pipItem)
                         .setRemoveAudio(overlayMuted || snap.volume <= 0.01f)
                         .build()
-                    sequences.add(EditedMediaItemSequence(listOf(pipEdited), safeStart > 0L))
+                    sequences.add(EditedMediaItemSequence(listOf(pipEdited), false))
                     hasVideoPip = true
                 }
                 if (attachedAudioUri != null && !audioMuted) {

@@ -41,17 +41,22 @@ object NexoraV9AiConfig {
     fun setApiKey(context: Context, key: String) {
         val clean = key.trim()
         if (clean.isEmpty()) return
-        // Save into V9 prefs synchronously
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_API, clean)
-            .putBoolean(KEY_ENABLED, true)
-            .commit()
-        // Mirror into encrypted KeyVault so Profile / Admin Chat also sees it
         val uid = resolveActiveUid(context)
-        if (uid.isNotEmpty()) {
-            runCatching { vault(context).saveSecret(uid, VAULT_SLOT_GEMINI, clean) }
+        val savedInVault = if (uid.isNotEmpty()) {
+            runCatching { vault(context).saveSecret(uid, VAULT_SLOT_GEMINI, clean) }.isSuccess
+        } else {
+            false
         }
+        val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_ENABLED, true)
+        if (savedInVault) {
+            // Avoid keeping a plaintext duplicate when KeyVault succeeded
+            editor.remove(KEY_API)
+        } else {
+            editor.putString(KEY_API, clean)
+        }
+        editor.commit()
     }
 
     fun getModel(context: Context): String =

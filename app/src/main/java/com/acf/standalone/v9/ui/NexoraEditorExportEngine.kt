@@ -269,11 +269,28 @@ object NexoraEditorExportEngine {
                     val ok = !msg.startsWith("ERROR", ignoreCase = true) &&
                         !msg.contains("fail", ignoreCase = true) &&
                         !msg.contains("cancel", ignoreCase = true)
-                    val pathCandidate = msg.substringAfter("Saved: ", "").trim()
-                        .ifEmpty { msg.substringAfter("path=", "").trim() }
-                    val uri = if (ok && pathCandidate.isNotEmpty()) {
-                        val f = File(pathCandidate)
-                        if (f.exists()) Uri.fromFile(f) else null
+                    val rawPath = msg.substringAfter("Saved: ", "")
+                        .ifEmpty { msg.substringAfter("path=", "") }
+                        .ifEmpty {
+                            val idx = msg.indexOf("Download/")
+                            if (idx >= 0) msg.substring(idx) else ""
+                        }
+                        .substringBefore("\n")
+                        .trim()
+                    val resolvedFile = if (ok && rawPath.isNotEmpty()) {
+                        when {
+                            rawPath.startsWith("Download/") -> File(
+                                android.os.Environment.getExternalStoragePublicDirectory(
+                                    android.os.Environment.DIRECTORY_DOWNLOADS
+                                ),
+                                rawPath.removePrefix("Download/")
+                            )
+                            else -> File(rawPath)
+                        }
+                    } else null
+                    val pathCandidate = resolvedFile?.absolutePath ?: rawPath
+                    val uri = if (resolvedFile != null && resolvedFile.exists()) {
+                        Uri.fromFile(resolvedFile)
                     } else null
                     if (cont.isActive) {
                         cont.resume(

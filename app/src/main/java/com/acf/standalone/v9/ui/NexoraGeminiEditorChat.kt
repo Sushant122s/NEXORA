@@ -271,13 +271,14 @@ private suspend fun callGeminiApi(apiKey: String, model: String, userPrompt: Str
     withContext(Dispatchers.IO) {
         runCatching {
             val cleanModel = model.trim().ifEmpty { NexoraV9AiConfig.DEFAULT_MODEL }
-            val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent?key=$apiKey"
+            val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent"
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15000
                 readTimeout = 25000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("x-goog-api-key", apiKey)
             }
             val systemPrompt = """
                 You are NEXORA Video Editor AI Assistant. Keep replies short and helpful in Hinglish/English.

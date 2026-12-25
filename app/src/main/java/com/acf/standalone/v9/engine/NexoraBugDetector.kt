@@ -18,6 +18,15 @@ object NexoraBugDetector {
     private val breadcrumbs = ArrayDeque<String>()
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val timeFmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+    private val secretRegex = Regex(
+        """(AIza[0-9A-Za-z_\-]{20,}|sk-[0-9A-Za-z_\-]{16,}|Bearer\s+[0-9A-Za-z._\-]+|([?&](?:key|api_key|token|access_token)=)[^&\s]+)"""
+    )
+
+    private fun redact(raw: String): String =
+        secretRegex.replace(raw) { m ->
+            val prefix = m.groupValues.getOrNull(2).orEmpty()
+            if (prefix.isNotEmpty()) "${prefix}[REDACTED]" else "[REDACTED]"
+        }
 
     @Synchronized
     fun crumb(event: String) {
@@ -59,14 +68,14 @@ object NexoraBugDetector {
                     appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (SDK ${Build.VERSION.SDK_INT})")
                     appendLine("Category: $category")
                     appendLine("Action: $action")
-                    appendLine("Reason: $reason")
+                    appendLine("Reason: ${redact(reason)}")
                     if (extraState.isNotBlank()) {
-                        appendLine("State: $extraState")
+                        appendLine("State: ${redact(extraState)}")
                     }
                     appendLine("--- Last $MAX_CRUMBS User Actions ---")
-                    appendLine(dumpBreadcrumbs())
+                    appendLine(redact(dumpBreadcrumbs()))
                     appendLine("--- Stack Trace ---")
-                    appendLine(stackText)
+                    appendLine(redact(stackText))
                 }
             )
             // Keep max 30 latest reports so storage stays light
@@ -86,7 +95,7 @@ object NexoraBugDetector {
                     }
                 }
             }
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
         }
     }
 
@@ -100,13 +109,15 @@ object NexoraBugDetector {
         crumb("START:$category/$action")
         try {
             block()
-        } catch (t: Throwable) {
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (e: Exception) {
             report(
                 context = context,
                 category = category,
                 action = action,
-                reason = "${t.javaClass.simpleName}: ${t.message}",
-                throwable = t,
+                reason = "${e.javaClass.simpleName}: ${e.message}",
+                throwable = e,
                 extraState = extraState
             )
         }
@@ -141,7 +152,7 @@ object NexoraBugDetector {
             }
             out.writeText(combined)
             out
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             null
         }
     }
