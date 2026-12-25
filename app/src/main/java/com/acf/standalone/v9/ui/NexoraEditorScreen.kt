@@ -2267,6 +2267,7 @@ private fun NexoraTimelineSection(
     onSelectedOverlayId: (String?) -> Unit
 ) {
     val latestTimelineZoom by rememberUpdatedState(timelineZoom)
+    val latestAudioClips by rememberUpdatedState(audioClips)
 
     val density = LocalDensity.current
     BoxWithConstraints(
@@ -2494,9 +2495,9 @@ private fun NexoraTimelineSection(
                 onAddAudioClick = onAddAudio,
                 onSelectAudioClip = { id -> onClearAllSelection(); onSelectedAudioClipId(id) },
                 onDragStart = onPushUndo,
-                onMoveAudioClip = { id, d -> onAudioClips(audioClips.map { a -> if (a.id == id) a.copy(startTimelineMs = (a.startTimelineMs + d).coerceAtLeast(0L)) else a }) },
-                onTrimAudioStart = { id, d -> onAudioClips(audioClips.map { a -> if (a.id == id) a.copy(trimStartMs = (a.trimStartMs + d).coerceIn(0L, a.trimEndMs - 300L)) else a }) },
-                onTrimAudioEnd = { id, d -> onAudioClips(audioClips.map { a -> if (a.id == id) a.copy(trimEndMs = (a.trimEndMs + d).coerceIn(a.trimStartMs + 300L, a.sourceDurationMs)) else a }) }
+                onMoveAudioClip = { id, d -> onAudioClips(latestAudioClips.map { a -> if (a.id == id) a.copy(startTimelineMs = (a.startTimelineMs + d).coerceAtLeast(0L)) else a }) },
+                onTrimAudioStart = { id, d -> onAudioClips(latestAudioClips.map { a -> if (a.id == id) a.copy(trimStartMs = (a.trimStartMs + d).coerceIn(0L, a.trimEndMs - 300L)) else a }) },
+                onTrimAudioEnd = { id, d -> onAudioClips(latestAudioClips.map { a -> if (a.id == id) a.copy(trimEndMs = (a.trimEndMs + d).coerceIn(a.trimStartMs + 300L, a.sourceDurationMs)) else a }) }
             )
 
             NexoraGenericLayerTrackRow(
