@@ -193,7 +193,7 @@ object NexoraUpdateManager {
                 error("Allow 'Install unknown apps' for NEXORA, then tap Install again.")
             }
 
-            val uri = FileProvider.getUriForFile(context, FILE_PROVIDER_AUTHORITY, apkFile)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
