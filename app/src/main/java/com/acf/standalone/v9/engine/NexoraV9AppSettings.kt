@@ -14,7 +14,9 @@ data class NexoraAppPrefs(
     val defaultExportHeight: Int = 1080,
     val defaultExportFps: Int = 30,
     val defaultExportHevc: Boolean = false,
-    val autosaveEnabled: Boolean = true
+    val autosaveEnabled: Boolean = true,
+    val autoUpdateCheck: Boolean = true,
+    val lastUpdateCheckMs: Long = 0L
 )
 
 object NexoraV9AppSettings {
@@ -30,7 +32,9 @@ object NexoraV9AppSettings {
             defaultExportHeight = sp.getInt("defaultExportHeight", 1080),
             defaultExportFps = sp.getInt("defaultExportFps", 30),
             defaultExportHevc = sp.getBoolean("defaultExportHevc", false),
-            autosaveEnabled = sp.getBoolean("autosaveEnabled", true)
+            autosaveEnabled = sp.getBoolean("autosaveEnabled", true),
+            autoUpdateCheck = sp.getBoolean("autoUpdateCheck", true),
+            lastUpdateCheckMs = sp.getLong("lastUpdateCheckMs", 0L)
         )
     }
 
@@ -42,6 +46,8 @@ object NexoraV9AppSettings {
             .putInt("defaultExportFps", prefs.defaultExportFps)
             .putBoolean("defaultExportHevc", prefs.defaultExportHevc)
             .putBoolean("autosaveEnabled", prefs.autosaveEnabled)
+            .putBoolean("autoUpdateCheck", prefs.autoUpdateCheck)
+            .putLong("lastUpdateCheckMs", prefs.lastUpdateCheckMs)
             .apply()
     }
 

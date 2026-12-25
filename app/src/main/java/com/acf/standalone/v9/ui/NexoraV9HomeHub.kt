@@ -182,7 +182,8 @@ fun NexoraV9HomeHub(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // === MAIN CONTENT AREA ===
+        NexoraUpdateBannerHost(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+    // === MAIN CONTENT AREA ===
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (activeTab) {
                 HomeTab.EDIT -> {
@@ -600,6 +601,7 @@ fun NexoraV9HomeHub(
                 HomeTab.ME -> {
                     Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Settings & Local Space", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        NexoraUpdateSettingsCard()
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
