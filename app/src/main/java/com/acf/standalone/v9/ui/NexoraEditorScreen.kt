@@ -2044,29 +2044,50 @@ private fun ColumnScope.NexoraPreviewSection(
         else Modifier.fillMaxSize(0.94f)
         val sampleThumb = activeClip?.let { thumbCache[it.uri.toString()]?.firstOrNull() }
 
+        val latestClips by rememberUpdatedState(clips)
+        val latestActiveLocalMs by rememberUpdatedState(activeLocalClipMs)
+        var isTransformingPreview by remember { mutableStateOf(false) }
+        var transformGestureTick by remember { mutableIntStateOf(0) }
+        var liveRotationLabel by remember { mutableStateOf("0°") }
+        LaunchedEffect(transformGestureTick) {
+            if (transformGestureTick > 0) {
+                kotlinx.coroutines.delay(550L)
+                isTransformingPreview = false
+            }
+        }
         Box(
             modifier = previewMod
                 .clip(RoundedCornerShape(4.dp))
                 .border(if (selectedClipId != null) 1.5.dp else 0.dp, if (selectedClipId != null) cyan else Color.Transparent, RoundedCornerShape(4.dp))
-                .pointerInput(selectedClipId, activeLocalClipMs) {
+                .pointerInput(selectedClipId) {
                     if (selectedClipId != null) {
                         detectTransformGestures { _, pan, zoom, rotation ->
+                            isTransformingPreview = true
+                            transformGestureTick++
                             val id = selectedClipId
-                            onClips(clips.map { c ->
+                            val curClips = latestClips
+                            val curLocalMs = latestActiveLocalMs
+                            onClips(curClips.map { c ->
                                 if (c.id != id) c
                                 else {
-                                    val cur = NexoraKeyframeEngine.evaluate(c, activeLocalClipMs)
-                                    val ns = (cur.scale * zoom).coerceIn(0.3f, 3.0f)
-                                    val nx = (cur.offsetX + pan.x).coerceIn(-450f, 450f)
-                                    val ny = (cur.offsetY + pan.y).coerceIn(-450f, 450f)
-                                    val nr = (cur.rotationDeg + rotation) % 360f
+                                    val cur = NexoraKeyframeEngine.evaluate(c, curLocalMs)
+                                    val ns = (cur.scale * zoom).coerceIn(0.3f, 3.5f)
+                                    val rawX = (cur.offsetX + pan.x).coerceIn(-450f, 450f)
+                                    val rawY = (cur.offsetY + pan.y).coerceIn(-450f, 450f)
+                                    val nx = if (kotlin.math.abs(rawX) < 10f) 0f else rawX
+                                    val ny = if (kotlin.math.abs(rawY) < 10f) 0f else rawY
+                                    var nr = (cur.rotationDeg + rotation) % 360f
+                                    if (nr > 180f) nr -= 360f
+                                    if (nr < -180f) nr += 360f
+                                    val snappedR = listOf(-180f, -90f, 0f, 90f, 180f).firstOrNull { kotlin.math.abs(nr - it) < 2.5f } ?: nr
+                                    liveRotationLabel = "${snappedR.toInt()}°"
                                     if (c.keyframes.isNotEmpty()) {
                                         val updatedKfs = NexoraKeyframeEngine.upsertKeyframe(
-                                            c, activeLocalClipMs, ns, nx, ny, nr, cur.opacity
+                                            c, curLocalMs, ns, nx, ny, snappedR, cur.opacity
                                         )
-                                        c.copy(scale = ns, offsetX = nx, offsetY = ny, rotationDeg = nr, keyframes = updatedKfs)
+                                        c.copy(scale = ns, offsetX = nx, offsetY = ny, rotationDeg = snappedR, keyframes = updatedKfs)
                                     } else {
-                                        c.copy(scale = ns, offsetX = nx, offsetY = ny, rotationDeg = nr)
+                                        c.copy(scale = ns, offsetX = nx, offsetY = ny, rotationDeg = snappedR)
                                     }
                                 }
                             })
@@ -2122,8 +2143,19 @@ private fun ColumnScope.NexoraPreviewSection(
                     NexoraCanvasSnapCrosshairs(
                         offsetX = ac.offsetX,
                         offsetY = ac.offsetY,
-                        isSelected = false
+                        isSelected = isTransformingPreview
                     )
+                    if (isTransformingPreview) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 8.dp)
+                                .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(liveRotationLabel, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
 

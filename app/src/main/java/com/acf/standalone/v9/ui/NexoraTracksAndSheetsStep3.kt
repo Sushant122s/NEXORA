@@ -409,11 +409,19 @@ fun NexoraGenericLayerTrackRow(
                             )
                             .clickable { onSelect(if (isSel) null else id) }
                             .pointerInput(id, pxPerSec) {
+                                var accumPx = 0f
                                 detectHorizontalDragGestures(
-                                    onDragStart = { onDragStart() },
+                                    onDragStart = {
+                                        accumPx = 0f
+                                        onDragStart()
+                                    },
                                     onHorizontalDrag = { _, drag ->
-                                        val deltaMs = ((drag / density.density) / pxPerSec * 1000f).toLong()
-                                        onMove(id, deltaMs)
+                                        accumPx += drag
+                                        val deltaMs = ((accumPx / density.density) / pxPerSec * 1000f).toLong()
+                                        if (deltaMs != 0L) {
+                                            accumPx -= (deltaMs / 1000f) * pxPerSec * density.density
+                                            onMove(id, deltaMs)
+                                        }
                                     }
                                 )
                             },
@@ -431,26 +439,36 @@ fun NexoraGenericLayerTrackRow(
                         if (isSel) {
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.CenterStart).width(9.dp).fillMaxHeight().background(Color.White)
+                                    .align(Alignment.CenterStart).width(14.dp).fillMaxHeight().background(Color.White)
                                     .pointerInput(id, pxPerSec) {
+                                        var accumPx = 0f
                                         detectHorizontalDragGestures(
-                                            onDragStart = { onDragStart() },
+                                            onDragStart = { accumPx = 0f; onDragStart() },
                                             onHorizontalDrag = { _, drag ->
-                                                val deltaMs = ((drag / density.density) / pxPerSec * 1000f).toLong()
-                                                onTrimStart(id, deltaMs)
+                                                accumPx += drag
+                                                val deltaMs = ((accumPx / density.density) / pxPerSec * 1000f).toLong()
+                                                if (deltaMs != 0L) {
+                                                    accumPx -= (deltaMs / 1000f) * pxPerSec * density.density
+                                                    onTrimStart(id, deltaMs)
+                                                }
                                             }
                                         )
                                     }
                             )
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.CenterEnd).width(9.dp).fillMaxHeight().background(Color.White)
+                                    .align(Alignment.CenterEnd).width(14.dp).fillMaxHeight().background(Color.White)
                                     .pointerInput(id, pxPerSec) {
+                                        var accumPx = 0f
                                         detectHorizontalDragGestures(
-                                            onDragStart = { onDragStart() },
+                                            onDragStart = { accumPx = 0f; onDragStart() },
                                             onHorizontalDrag = { _, drag ->
-                                                val deltaMs = ((drag / density.density) / pxPerSec * 1000f).toLong()
-                                                onTrimEnd(id, deltaMs)
+                                                accumPx += drag
+                                                val deltaMs = ((accumPx / density.density) / pxPerSec * 1000f).toLong()
+                                                if (deltaMs != 0L) {
+                                                    accumPx -= (deltaMs / 1000f) * pxPerSec * density.density
+                                                    onTrimEnd(id, deltaMs)
+                                                }
                                             }
                                         )
                                     }
