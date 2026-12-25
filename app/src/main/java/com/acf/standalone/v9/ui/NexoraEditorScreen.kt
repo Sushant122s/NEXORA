@@ -56,6 +56,7 @@ import com.acf.standalone.v9.engine.NexoraBugDetector
 import com.acf.standalone.v9.engine.NexoraV9EqPresets
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
@@ -416,7 +417,17 @@ fun NexoraEditorScreen(
 
     fun startOrPausePlayback() {
         if (isPlaying) {
-            isPlaying = false; exoPlayer.pause(); audioPlayer.pause()
+            isPlaying = false
+            exoPlayer.pause()
+            audioPlayer.pause()
+            val c = activeClip
+            if (c != null && !c.isFreezeFrame) {
+                val curSrc = exoPlayer.currentPosition.coerceIn(c.trimStartMs, c.trimEndMs)
+                val exactLocal = ((curSrc - c.trimStartMs) / c.speed.coerceAtLeast(0.1f)).toLong()
+                playheadMs = (activeClipStartMs + exactLocal).coerceIn(0L, totalDurationMs)
+                exoPlayer.setSeekParameters(SeekParameters.EXACT)
+                exoPlayer.seekTo(curSrc)
+            }
         } else {
             if (playheadMs >= totalDurationMs - 50L) seekTimelineTo(0L)
             isPlaying = true
@@ -689,10 +700,20 @@ fun NexoraEditorScreen(
             return@guard
         }
         pushUndo()
-        val left = target.copy(trimEndMs = srcPos)
-        val right = target.copy(id = UUID.randomUUID().toString(), trimStartMs = srcPos, keyframes = emptyList())
+        val clipStart = clips.take(idx).sumOf { it.timelineDurationMs }
+        val exactSrc = if (!isPlaying && exoPlayer.currentPosition in (target.trimStartMs + 250L)..(target.trimEndMs - 250L)) {
+            exoPlayer.currentPosition
+        } else {
+            srcPos
+        }
+        val left = target.copy(trimEndMs = exactSrc)
+        val right = target.copy(id = UUID.randomUUID().toString(), trimStartMs = exactSrc, keyframes = emptyList())
         val m = clips.toMutableList(); m[idx] = left; m.add(idx + 1, right)
         clips = m; selectedClipId = right.id
+        val newPlayhead = (clipStart + ((exactSrc - target.trimStartMs) / target.speed.coerceAtLeast(0.1f)).toLong()).coerceIn(0L, m.sumOf { it.timelineDurationMs })
+        playheadMs = newPlayhead
+        exoPlayer.setSeekParameters(SeekParameters.EXACT)
+        exoPlayer.seekTo(exactSrc)
     }
 
     fun freezeCurrentFrame() {
