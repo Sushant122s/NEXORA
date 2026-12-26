@@ -7,6 +7,7 @@ import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStreamReader
+import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -17,6 +18,24 @@ import java.util.concurrent.TimeUnit
 object NexoraReverseClipProcessor {
 
     private const val REVERSE_TIMEOUT_SECONDS = 180L
+
+    /**
+     * Collision-free reverse cache key incorporating clip ID, source URI SHA-256 prefix, and trim window.
+     * Prevents stale reversed media after relinking/replacing a clip.
+     */
+    internal fun reverseCacheKey(
+        clipId: String,
+        sourceUri: String,
+        trimStartMs: Long,
+        trimEndMs: Long
+    ): String {
+        val safeId = clipId.replace(Regex("[^A-Za-z0-9_\\-]"), "_").take(24).ifEmpty { "clip" }
+        val uriHash = MessageDigest.getInstance("SHA-256")
+            .digest(sourceUri.toByteArray(Charsets.UTF_8))
+            .take(6)
+            .joinToString("") { "%02x".format(it) }
+        return "rev_${safeId}_${uriHash}_${trimStartMs.coerceAtLeast(0L)}_${trimEndMs.coerceAtLeast(0L)}.mp4"
+    }
 
     /**
      * Pure JVM FFmpeg command builder for reversing a clip (with or without audio).
@@ -97,9 +116,9 @@ object NexoraReverseClipProcessor {
         }
 
         val workDir = File(context.cacheDir, "nexora_reversed").apply { mkdirs() }
-        val safeId = clipId.replace(Regex("[^A-Za-z0-9_\\-]"), "_").take(32).ifEmpty { "clip" }
+        val safeId = clipId.replace(Regex("[^A-Za-z0-9_\\-]"), "_").take(24).ifEmpty { "clip" }
         val stagedInput = File(workDir, "src_${safeId}_${System.currentTimeMillis()}.mp4")
-        val outFile = File(workDir, "rev_${safeId}_${trimStartMs}_${trimEndMs}.mp4")
+        val outFile = File(workDir, reverseCacheKey(clipId, sourceUri.toString(), trimStartMs, trimEndMs))
 
         // Reuse valid cached reverse result for identical trim window
         if (outFile.exists() && NexoraV9ExportEngine.validateMp4(outFile)) {

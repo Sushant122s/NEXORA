@@ -47,18 +47,47 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-fun loadOverlayBitmap(context: Context, uri: Uri, isImage: Boolean): Bitmap? {
+/**
+ * Computes a power-of-two BitmapFactory inSampleSize to avoid full-resolution OOM decodes.
+ */
+internal fun calculateOverlayInSampleSize(rawWidth: Int, rawHeight: Int, maxSide: Int): Int {
+    if (rawWidth <= 0 || rawHeight <= 0 || maxSide <= 0) return 1
+    var sample = 1
+    val largest = maxOf(rawWidth, rawHeight)
+    while (largest / sample > maxSide * 2) {
+        sample *= 2
+    }
+    return sample.coerceAtLeast(1)
+}
+
+fun loadOverlayBitmap(context: Context, uri: Uri, isImage: Boolean, maxSide: Int = 720): Bitmap? {
     return try {
         if (isImage) {
+            // Pass 1: Read bounds only (zero pixel allocation)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { stream ->
-                val raw = BitmapFactory.decodeStream(stream) ?: return null
-                val maxSide = 720
-                val ratio = minOf(maxSide.toFloat() / raw.width, maxSide.toFloat() / raw.height, 1f)
+                BitmapFactory.decodeStream(stream, null, bounds)
+            } ?: return null
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+            // Pass 2: Decode downsampled bitmap directly into memory
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = calculateOverlayInSampleSize(bounds.outWidth, bounds.outHeight, maxSide)
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val decoded = BitmapFactory.decodeStream(stream, null, decodeOpts) ?: return null
+                val ratio = minOf(maxSide.toFloat() / decoded.width, maxSide.toFloat() / decoded.height, 1f)
                 if (ratio < 1f) {
-                    val scaled = Bitmap.createScaledBitmap(raw, (raw.width * ratio).toInt().coerceAtLeast(1), (raw.height * ratio).toInt().coerceAtLeast(1), true)
-                    if (!raw.isRecycled) raw.recycle()
+                    val scaled = Bitmap.createScaledBitmap(
+                        decoded,
+                        (decoded.width * ratio).toInt().coerceAtLeast(1),
+                        (decoded.height * ratio).toInt().coerceAtLeast(1),
+                        true
+                    )
+                    if (scaled !== decoded && !decoded.isRecycled) decoded.recycle()
                     scaled
-                } else raw
+                } else decoded
             }
         } else {
             val r = MediaMetadataRetriever()

@@ -89,7 +89,25 @@ data class V9ClipExportOverrides(
     val chromaColorMode: Int = 0,
     val audioEq: NexoraAudioEqState = NexoraAudioEqState(),
     val audioPitch: Float = 1f,
-    val clipAnimationsJson: String = ""
+    val clipAnimationsJson: String = "",
+    val outTransitionType: String = "NONE",
+    val outTransitionDurationMs: Long = 0L
+)
+
+data class V9VideoOverlaySpec(
+    val uri: Uri,
+    val startMs: Long,
+    val endMs: Long,
+    val trimStartMs: Long = 0L,
+    val trimEndMs: Long = 0L,
+    val xNorm: Float = 0f,
+    val yNorm: Float = 0f,
+    val scale: Float = 0.42f,
+    val rotationDeg: Float = 0f,
+    val opacity: Float = 1f,
+    val muted: Boolean = true,
+    val volume: Float = 1f,
+    val layerOrder: Int = 0
 )
 
 data class V9TimedImageOverlay(
@@ -105,6 +123,9 @@ data class V9TimedImageOverlay(
 )
 
 object NexoraV9ExportEngine {
+
+    internal fun sortVideoOverlays(overlays: List<V9VideoOverlaySpec>): List<V9VideoOverlaySpec> =
+        overlays.sortedBy { it.layerOrder }
 
     internal fun isSupportedFrameDropFps(fps: Int): Boolean = fps in NexoraExportPreflight.SUPPORTED_FPS
 
@@ -285,6 +306,7 @@ object NexoraV9ExportEngine {
         extraAudioSpecs: List<V9ExtraAudioSpec> = emptyList(),
         clipOverrides: Map<String, V9ClipExportOverrides> = emptyMap(),
         extraImageOverlays: List<V9TimedImageOverlay> = emptyList(),
+        extraVideoOverlays: List<V9VideoOverlaySpec> = emptyList(),
         onProgress: (Int) -> Unit = {},
         onResult: (String) -> Unit
     ) {
@@ -751,7 +773,10 @@ object NexoraV9ExportEngine {
                         )
                         val exportAnimStack = NexoraAnimationEngine.fromJson(ov?.clipAnimationsJson ?: clipAnimationsJson)
                         val exportFxStack = NexoraEffectsEngine.fromJson(clipEffectsJson)
-                        if (exportAnimStack.isNotEmpty() || exportFxStack.isNotEmpty()) {
+                        val trType = ov?.outTransitionType ?: "NONE"
+                        val trDurMs = (ov?.outTransitionDurationMs ?: 0L).coerceAtLeast(0L)
+                        val hasOutTransition = trType != "NONE" && trDurMs > 0L
+                        if (exportAnimStack.isNotEmpty() || exportFxStack.isNotEmpty() || hasOutTransition) {
                             clipVideoEffects.add(object : MatrixTransformation {
                                 override fun getMatrix(presentationTimeUs: Long): android.graphics.Matrix {
                                     val tMs = (presentationTimeUs / 1000L).coerceAtLeast(0L)
@@ -762,16 +787,48 @@ object NexoraV9ExportEngine {
                                         clipEndMs = scaledClipDurMs.coerceAtLeast(100L)
                                     )
                                     val fxu = NexoraEffectsEngine.evaluateStack(exportFxStack, tMs)
+                                    val trProg = if (hasOutTransition) {
+                                        NexoraTransitionMath.calculateTransitionProgress(tMs, scaledClipDurMs, trDurMs)
+                                    } else 0f
+                                    val tr = NexoraTransitionMath.evaluateOutTransition(trType, trProg)
                                     return android.graphics.Matrix().apply {
-                                        postScale((af.scaleX * fxu.shakeZoom).coerceIn(0.1f, 4f), (af.scaleY * fxu.shakeZoom).coerceIn(0.1f, 4f))
-                                        postRotate(af.rotZDeg + fxu.shakeRot)
+                                        postScale(
+                                            (af.scaleX * fxu.shakeZoom * tr.scale).coerceIn(0.1f, 4f),
+                                            (af.scaleY * fxu.shakeZoom * tr.scale).coerceIn(0.1f, 4f)
+                                        )
+                                        postRotate(af.rotZDeg + fxu.shakeRot + tr.rotDeg)
                                         postTranslate(
-                                            ((af.txPx + fxu.shakeX) / 540f).coerceIn(-2f, 2f),
-                                            (-(af.tyPx + fxu.shakeY) / 960f).coerceIn(-2f, 2f)
+                                            (((af.txPx + fxu.shakeX) / 540f) + tr.txNorm).coerceIn(-2f, 2f),
+                                            ((-(af.tyPx + fxu.shakeY) / 960f) + tr.tyNorm).coerceIn(-2f, 2f)
                                         )
                                     }
                                 }
                             })
+                        }
+                        if (trType == "BLACK_FADE" || trType == "WHITE_FLASH" || trType == "GLITCH") {
+                            val flashColor = if (trType == "BLACK_FADE") Color.BLACK else Color.WHITE
+                            val flashBmp = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).apply {
+                                eraseColor(flashColor)
+                            }
+                            clipVideoEffects.add(
+                                OverlayEffect(
+                                    com.google.common.collect.ImmutableList.of(
+                                        object : BitmapOverlay() {
+                                            override fun getBitmap(presentationTimeUs: Long): Bitmap = flashBmp
+                                            override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+                                                val tMs = (presentationTimeUs / 1000L).coerceAtLeast(0L)
+                                                val trProg = NexoraTransitionMath.calculateTransitionProgress(tMs, scaledClipDurMs, trDurMs)
+                                                val tr = NexoraTransitionMath.evaluateOutTransition(trType, trProg)
+                                                val alpha = if (trType == "BLACK_FADE") tr.blackAlpha else tr.whiteAlpha
+                                                return OverlaySettings.Builder()
+                                                    .setScale(4f, 4f)
+                                                    .setAlphaScale(alpha.coerceIn(0f, 1f))
+                                                    .build()
+                                            }
+                                        }
+                                    )
+                                )
+                            )
                         }
                         val isFreezeImage = clipUri.scheme == "file" &&
                             (clipUri.path?.endsWith(".png", ignoreCase = true) == true ||
@@ -839,24 +896,61 @@ object NexoraV9ExportEngine {
                 }
 
                 val sequences = mutableListOf(EditedMediaItemSequence(editedItems))
-                var hasVideoPip = false
-                if (overlayVideoUri != null) {
-                    val safeStart = overlayStartMs.coerceAtLeast(0L)
-                    val safeEnd = overlayEndMs.coerceAtLeast(safeStart + 200L)
+                val activeVideoPips: List<V9VideoOverlaySpec> = if (extraVideoOverlays.isNotEmpty()) {
+                    sortVideoOverlays(extraVideoOverlays)
+                } else if (overlayVideoUri != null) {
+                    listOf(
+                        V9VideoOverlaySpec(
+                            uri = overlayVideoUri,
+                            startMs = overlayStartMs,
+                            endMs = overlayEndMs,
+                            xNorm = (pipOffsetX / 240f),
+                            yNorm = (pipOffsetY / 240f),
+                            scale = overlayScale,
+                            opacity = overlayOpacity,
+                            muted = overlayMuted || snap.volume <= 0.01f,
+                            volume = 1f,
+                            layerOrder = 0
+                        )
+                    )
+                } else {
+                    emptyList()
+                }
+                val pipInputMap = mutableMapOf<Int, V9VideoOverlaySpec>()
+                activeVideoPips.forEach { pipSpec ->
+                    val safeStart = pipSpec.startMs.coerceAtLeast(0L)
+                    val safeEnd = pipSpec.endMs.coerceAtLeast(safeStart + 200L)
+                    val clipDur = (safeEnd - safeStart).coerceAtLeast(200L)
+                    val trimStart = pipSpec.trimStartMs.coerceAtLeast(0L)
+                    val trimEnd = if (pipSpec.trimEndMs > trimStart) pipSpec.trimEndMs else trimStart + clipDur
                     val pipItem = MediaItem.Builder()
-                        .setUri(overlayVideoUri)
+                        .setUri(pipSpec.uri)
                         .setClippingConfiguration(
                             MediaItem.ClippingConfiguration.Builder()
-                                .setStartPositionMs(0L)
-                                .setEndPositionMs(if (safeStart > 0L) safeEnd else (safeEnd - safeStart))
+                                .setStartPositionMs(trimStart)
+                                .setEndPositionMs(trimEnd)
                                 .build()
                         )
                         .build()
+                    val pipAudioProcessors = mutableListOf<AudioProcessor>()
+                    if (!pipSpec.muted && pipSpec.volume < 0.99f) {
+                        pipAudioProcessors.add(FadeVolumeAudioProcessor(clipDur, 0L, 0L, pipSpec.volume.coerceIn(0f, 1f)))
+                    }
+                    val pipVideoEffects = mutableListOf<Effect>()
+                    if (abs(pipSpec.rotationDeg) > 0.1f) {
+                        pipVideoEffects.add(
+                            ScaleAndRotateTransformation.Builder()
+                                .setRotationDegrees(-pipSpec.rotationDeg)
+                                .build()
+                        )
+                    }
                     val pipEdited = EditedMediaItem.Builder(pipItem)
-                        .setRemoveAudio(overlayMuted || snap.volume <= 0.01f)
+                        .setEffects(Effects(pipAudioProcessors, pipVideoEffects))
+                        .setRemoveAudio(pipSpec.muted || pipSpec.volume <= 0.01f)
                         .build()
+                    val inputId = sequences.size
                     sequences.add(EditedMediaItemSequence(listOf(pipEdited), false))
-                    hasVideoPip = true
+                    pipInputMap[inputId] = pipSpec
                 }
                 if (attachedAudioUri != null && !audioMuted) {
                     val bgAudioProcessors = mutableListOf<AudioProcessor>()
@@ -933,28 +1027,25 @@ object NexoraV9ExportEngine {
                     sequences.add(EditedMediaItemSequence(listOf(sfxItem)))
                 }
                 val compBuilder = Composition.Builder(sequences)
-                if (hasVideoPip) {
-                    val normX = (pipOffsetX / 300f).coerceIn(-0.85f, 0.85f)
-                    val normY = (-pipOffsetY / 300f).coerceIn(-0.85f, 0.85f)
-                    val pipStartUs = overlayStartMs.coerceAtLeast(0L) * 1000L
-                    val pipEndUs = overlayEndMs.coerceAtLeast(overlayStartMs + 200L) * 1000L
+                if (pipInputMap.isNotEmpty()) {
                     compBuilder.setVideoCompositorSettings(object : VideoCompositorSettings {
                         override fun getOutputSize(inputSizes: List<Size>): Size {
                             return inputSizes.firstOrNull() ?: Size(1080, 1920)
                         }
-                        val safeScale = overlayScale.coerceIn(0.1f, 1.5f)
-                        val safeAlpha = overlayOpacity.coerceIn(0f, 1f)
+
                         override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
-                            return if (inputId == 1) {
-                                val visible = presentationTimeUs in pipStartUs..pipEndUs
-                                OverlaySettings.Builder()
-                                    .setScale(safeScale, safeScale)
-                                    .setBackgroundFrameAnchor(normX, normY)
-                                    .setAlphaScale(if (visible) safeAlpha else 0f)
-                                    .build()
-                            } else {
-                                OverlaySettings.Builder().build()
-                            }
+                            val spec = pipInputMap[inputId] ?: return OverlaySettings.Builder().build()
+                            val playMs = (presentationTimeUs / 1000L).coerceAtLeast(0L)
+                            val visible = isOverlayVisibleAt(playMs, spec.startMs, spec.endMs)
+                            val normX = (spec.xNorm * 1.8f).coerceIn(-0.88f, 0.88f)
+                            val normY = (-spec.yNorm * 1.8f).coerceIn(-0.88f, 0.88f)
+                            val safeScale = spec.scale.coerceIn(0.1f, 2.0f)
+                            val safeAlpha = spec.opacity.coerceIn(0f, 1f)
+                            return OverlaySettings.Builder()
+                                .setScale(safeScale, safeScale)
+                                .setBackgroundFrameAnchor(normX, normY)
+                                .setAlphaScale(if (visible) safeAlpha else 0f)
+                                .build()
                         }
                     })
                 }

@@ -19,7 +19,10 @@ import com.acf.standalone.v9.engine.ProTextStyle
 import com.acf.standalone.v9.engine.V9ClipExportOverrides
 import com.acf.standalone.v9.engine.V9TimedImageOverlay
 import com.acf.standalone.v9.engine.V9TimelineClip
+import com.acf.standalone.v9.engine.V9VideoOverlaySpec
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.coroutineContext
 import java.io.File
 import kotlin.coroutines.resume
 
@@ -200,13 +203,15 @@ object NexoraEditorExportEngine {
             val wantsReverse = !c.isFreezeFrame && (clipExtras[c.id]?.reversed == true)
             var reversedFileUri: String? = null
             if (wantsReverse) {
+                val activeJob = coroutineContext[Job]
                 onProgress(3, "Reversing clip '${c.label}' (FFmpeg frame pass)...")
                 val revRes = NexoraReverseClipProcessor.reverseClipToCache(
                     context = context,
                     clipId = c.id,
                     sourceUri = c.uri,
                     trimStartMs = c.trimStartMs,
-                    trimEndMs = c.trimEndMs
+                    trimEndMs = c.trimEndMs,
+                    isCancelled = { activeJob?.isActive == false }
                 )
                 if (revRes.isFailure) {
                     val errMsg = revRes.exceptionOrNull()?.message ?: "Reverse rendering failed."
@@ -256,8 +261,24 @@ object NexoraEditorExportEngine {
                 fadeOutMs = clip.fadeOutMs.coerceAtLeast(0L)
             )
         }
-        val videoOverlay = overlayItems.firstOrNull { !it.isImage }
-        val timedImageOverlays = overlayItems.filter { it.isImage }.mapNotNull { ov ->
+        val videoOverlays = overlayItems.filter { !it.isImage }.sortedBy { it.rowIndex }
+        val videoOverlay = videoOverlays.firstOrNull()
+        val videoOverlaySpecs = videoOverlays.map { ov ->
+            V9VideoOverlaySpec(
+                uri = ov.uri,
+                startMs = ov.startTimelineMs.coerceAtLeast(0L),
+                endMs = ov.endTimelineMs.coerceAtLeast(ov.startTimelineMs + 200L),
+                xNorm = ov.xNorm,
+                yNorm = ov.yNorm,
+                scale = ov.scale,
+                rotationDeg = ov.rotationDeg,
+                opacity = ov.opacity,
+                muted = audioTrackMuted,
+                volume = 1f,
+                layerOrder = ov.rowIndex
+            )
+        }
+        val timedImageOverlays = overlayItems.filter { it.isImage }.sortedBy { it.rowIndex }.mapNotNull { ov ->
             val bmp = runCatching { loadOverlayBitmap(context, ov.uri, isImage = true) }.getOrNull()
             if (bmp != null && !bmp.isRecycled) {
                 V9TimedImageOverlay(
@@ -324,7 +345,9 @@ object NexoraEditorExportEngine {
                 chromaColorMode = mapChromaColor(ex),
                 audioEq = mapAudioEq(ex),
                 audioPitch = ex.audioPitch.coerceIn(0.5f, 2f),
-                clipAnimationsJson = buildExportAnimJson(ex, clipCombos[c.id])
+                clipAnimationsJson = buildExportAnimJson(ex, clipCombos[c.id]),
+                outTransitionType = c.outTransition.type.name,
+                outTransitionDurationMs = c.outTransition.durationMs.coerceAtLeast(0L)
             )
         }
 
@@ -350,6 +373,7 @@ object NexoraEditorExportEngine {
                 extraAudioSpecs = extraAudioSpecs,
                 clipOverrides = clipOverrides,
                 extraImageOverlays = timedImageOverlays,
+                extraVideoOverlays = videoOverlaySpecs,
                 clips = v9Clips,
                 pipBitmap = imagePipBitmap,
                 overlayVideoUri = videoOverlay?.uri,
