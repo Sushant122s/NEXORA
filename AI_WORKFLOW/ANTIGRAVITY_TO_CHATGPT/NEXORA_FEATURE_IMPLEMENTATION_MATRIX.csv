@@ -1,0 +1,27 @@
+Feature,Status,Source File,Class/Method,Test,Preview,Export,Evidence
+Video Import & Playback,IMPLEMENTED_NOT_FULLY_VERIFIED,NexoraMediaSourceRouter.kt,route/shouldRouteToExoPlayer,NexoraTask0006ImageRoutingTest,YES,YES,CI 51953550426; device QA NOT RUN
+Image Clips (JPG/PNG/WEBP),IMPLEMENTED_NOT_FULLY_VERIFIED,NexoraEditorScreen.kt / NexoraV9ExportEngine.kt,Image bypass / ImageAssetLoader,NexoraTask0006ImageRoutingTest,YES,YES,CI 51953550426; device QA NOT RUN
+Multi-Video PIP Compositing,IMPLEMENTED_NOT_FULLY_VERIFIED,NexoraEditorExportEngine.kt / NexoraV9ExportEngine.kt,V9VideoOverlaySpec,JVM tests,YES,YES,CI 51943731337
+Per-PIP Controls,IMPLEMENTED_NOT_FULLY_VERIFIED,NexoraTracksAndSheetsStep3.kt,OVERLAY_OPACITY sheet,Build verified,YES,YES,CI 51977515867
+Reverse Video FFmpeg Pass,IMPLEMENTED_NOT_FULLY_VERIFIED,NexoraReverseClipProcessor.kt,reverseClipToCache,Unit test,NO,YES,CI 51941562119
+Frame-Step Navigation,IMPLEMENTED_NOT_FULLY_VERIFIED,NexoraFrameTimebase.kt / NexoraEditorScreen.kt,stepFrameMs,NexoraTask0009Milestone3Test,YES,N/A,CI 51978917866
+Silence Detection Markers,IMPLEMENTED_NOT_FULLY_VERIFIED,NexoraAudioSilenceHelper.kt / NexoraAudioSheets.kt,detectSilentGaps,NexoraTask0009Milestone2Test,YES,N/A,CI 51977515867
+3D .cube LUT GL Shader Export,IMPLEMENTED_NOT_FULLY_VERIFIED,NexoraCubeLutAtlasBuilder.kt / NexoraCubeLutGlEffect.kt,buildAtlas / drawFrame,NexoraTask0010LutShaderTest,BASIC,YES_GLES20,CI 51988900109 (0 err)
+150 Animations Catalog & Browser,IMPLEMENTED_NOT_FULLY_VERIFIED,NexoraV9AnimExtended150.kt / NexoraProCatalogBrowserDialog.kt,ALL_ANIMATIONS,NexoraTask0009MasterTest,MAPPED_ENUM,MAPPED_ENUM,CI 51981119597
+150 Effects Catalog & Browser,IMPLEMENTED_NOT_FULLY_VERIFIED,NexoraV9FxExtended150.kt / NexoraProCatalogBrowserDialog.kt,ALL_FX,NexoraTask0009MasterTest,MAPPED_ADJUST_FX,MAPPED_ADJUST_FX,CI 51981119597
+150 Transitions Catalog & Browser,IMPLEMENTED_NOT_FULLY_VERIFIED,NexoraV9TransitionExtended150.kt / NexoraProCatalogBrowserDialog.kt,ALL_PRESETS,NexoraTask0009MasterTest,MAPPED_ENUM,MAPPED_ENUM,CI 51981119597
+A/B Overlap Cross-Dissolve,NOT_IMPLEMENTED,NexoraV9ExportEngine.kt,Single-clip transition matrix,NONE,PARTIAL,PARTIAL,Planned backlog
+Roll/Slip/Slide/Lift/Extract Edit,NOT_IMPLEMENTED,NexoraEditorScreen.kt,Ripple/trim only,NONE,NO,NO,Planned backlog
+Full Bezier Keyframe Graph UI,PARTIALLY_IMPLEMENTED,NexoraKeyframeEngine.kt,4 easing modes only,NONE,BASIC,BASIC,Planned backlog
+ASS Subtitle Timeline Support,NOT_IMPLEMENTED,NexoraSrtHelper.kt,SRT only,NONE,NO,NO,Planned backlog
+Proxy Workflow & Render Cache,NOT_IMPLEMENTED,NexoraV9ExportEngine.kt,Direct decode only,NONE,NO,NO,Planned backlog
+Gemini Approval-Gated Assistant,IMPLEMENTED_NOT_FULLY_VERIFIED,NexoraGeminiActionValidator.kt / NexoraGeminiEditorChat.kt,parseActionPlan,NexoraTask0009MasterTest,YES,N/A,CI 51976413632
+A-Z Bug Detector & Forensics,FULLY_IMPLEMENTED_VERIFIED,v9/diagnostics/*,runFullScan / inspectFile,NexoraSmartBugDetectorTest / NexoraTask0008ForensicsTest,YES,N/A,CI 51961019361
+Snapshot-Backed .bak Recovery,FULLY_IMPLEMENTED_VERIFIED,NexoraProjectRecovery.kt,restoreWithSnapshot,NexoraTask0009Milestone2Test,YES,N/A,CI 51977515867
+Auth (Email/Username/OTP Reset),IMPLEMENTED_NOT_FULLY_VERIFIED,AuthRepository.java / MainActivity.java,signIn / registerAccount / verifyOtpAndResetPassword,Static verified,YES,N/A,67dd58e; device QA NOT RUN
+Billing Architecture (Disabled),PARTIALLY_IMPLEMENTED,BillingManager.java,getPlanSummaryText / fetchPaymentHistory,Static verified,YES,N/A,Real payments disabled
+Admin RBAC Dashboard,IMPLEMENTED_NOT_FULLY_VERIFIED,AdminRepository.java,fetchCustomers / updateCustomer,Static verified,YES,N/A,Prod SQL held
+Native .so ELF Hardening (80 libs),FULLY_IMPLEMENTED_VERIFIED,app/src/main/jniLibs/arm64-v8a/*,80/80 FULL RELRO / NX / 16KB / $ORIGIN,readelf audit,N/A,N/A,NATIVE_SO_SBOM_AND_SECURITY.md
+External Native CVE DB Scan,BLOCKED,External feed required,OSV-Scanner / Trivy,NONE,N/A,N/A,NOT RUN offline
+Optical Flow / AI Video Gen / Object Tracking,NOT_IMPLEMENTED,NexoraCapabilityRegistry.kt,Explicitly marked NOT_IMPLEMENTED,NexoraTask0009MasterTest,NO,NO,Honest registry
+OTA Updater (Cert + SHA-256),FULLY_IMPLEMENTED_VERIFIED,NexoraUpdateManager.kt,verifyApkSignature / checkForUpdate,CI release verified,YES,N/A,v10.0.22 (51984120248)

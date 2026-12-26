@@ -1,0 +1,21 @@
+Screen,Control,Expected Action,Actual Action,Test Result,Evidence
+Auth (Sign In),Segmented tab (Sign In / Sign Up / Reset),Switch auth flow cleanly,Switches authTab and re-renders Obsidian/Cyan card,STATIC_VERIFIED,MainActivity.java:renderAuthScreen
+Auth (Sign In),Show password checkbox,Toggle password visibility,Toggles inputType preserving cursor & cyan tint,STATIC_VERIFIED,MainActivity.java:addShowPasswordToggle
+Auth (Sign In),Sign In button,Validate non-empty & call AuthRepository.signIn,Inline empty check + background sign-in + clear password field,STATIC_VERIFIED,MainActivity.java:renderAuthScreen
+Auth (Sign In),Continue Offline button,Enter offline creator studio,Activates offline session & opens Studios tab,STATIC_VERIFIED,MainActivity.java:renderAuthScreen
+Auth (Sign Up),Password field + hint,Accept 8+ char strong password,Hint aligned to 8+ chars matching AuthRepository.isValidStrongPassword,FIXED_STATIC_VERIFIED,MainActivity.java / AuthRepository.java:19
+Auth (Reset),Send Code / Verify & Update,OTP reset with numeric code + show password toggle,Calls sendPasswordResetOtp & verifyOtpAndResetPassword,STATIC_VERIFIED,MainActivity.java:renderAuthScreen
+Main Home,Footer version text,Display exact Gradle version,Uses NexoraUpdateManager.INSTANCE.getInstalledVersionName/Code,FIXED_STATIC_VERIFIED,MainActivity.java:renderHome
+Main Home,Bento tiles (Video/Photo/AI/Voice/Creator/Cloud),Launch respective module,Routes V9 studio or screen 2/11/12/13/14,STATIC_VERIFIED,MainActivity.java:renderHome
+Main Profile,Appearance Theme row,Toggle Dark/Light theme,Flips ui.darkTheme & persists + updates spinner dropdown colors,FIXED_STATIC_VERIFIED,MainActivity.java / UiKit.java:267
+V9 HomeHub (Edit),New Project / Quick tools,Pick media & route safely,NexoraMediaSourceRouter distinguishes image/video,JVM_VERIFIED,NexoraTask0006ImageRoutingTest
+V9 HomeHub (Templates),Pro Catalog 450 Presets card,Open searchable 450 browser,Opens NexoraProCatalogBrowserDialog (browseOnly=true),CI_GREEN,CI 51981119597
+V9 HomeHub (Projects),Search bar,Filter recent drafts locally,Filters recentDrafts by title/URI,CI_GREEN,CI 51976413632
+V9 HomeHub (Me),Theme / Reduced Motion / Tips / Help / Onboarding,Persist prefs & open dialogs,Updates NexoraV9AppSettings + opens dialogs,JVM_VERIFIED,NexoraTask0009MasterTest
+V9 Editor (TopBar),FX button,Open 450-preset catalog & .cube LUT picker,Opens NexoraProCatalogBrowserDialog with undoable handlers,CI_GREEN,CI 51981119597
+V9 Editor (TopBar),Gemini sparkle button,Open approval-gated AI chat,Requires Approve & Apply / Reject before edits,JVM_VERIFIED,NexoraTask0009MasterTest
+V9 Editor (Transport),Frame step <1f / 1f>,Step exactly 1 frame at exportFps,Uses NexoraFrameTimebase.stepFrameMs,JVM_VERIFIED,NexoraTask0009Milestone3Test
+V9 Editor (Audio),Silence button (AUDIO_BEATS),Detect silent gaps & add markers,Uses NexoraAudioSilenceHelper (undoable markers),JVM_VERIFIED,NexoraTask0009Milestone2Test
+V9 Editor (PIP),Visible/Mute/Volume/Rotation/Trim In,Update persisted overlay state,Writes EditorOverlayItem fields used by export,CI_GREEN,CI 51977515867
+V9 Diagnostics,Run Full System Scan (A-R),Run 21 read-only checks + forensics,Writes atomic history & redacted MD/JSON,JVM_VERIFIED,NexoraSmartBugDetectorTest / NexoraTask0008ForensicsTest
+V9 Diagnostics,Restore Backup,Snapshot-backed atomic .bak restore,Requires confirmation + .pre_restore_.bak + SHA-256 verify,JVM_VERIFIED,NexoraTask0009Milestone2Test
