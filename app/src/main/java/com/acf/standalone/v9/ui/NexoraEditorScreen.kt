@@ -2018,7 +2018,20 @@ private fun NexoraEditorInlineSheets(
                         onToggleRecordVoice = onToggleRecordVoice,
                         onAddMarker = { onPushUndo(); onMarkers((markers + TimelineMarker(timeMs = playheadMs, label = "M${markers.size + 1}")).sortedBy { it.timeMs }) },
                         onJumpToMarker = onSeekTimelineTo,
-                        onDeleteMarker = { id -> onPushUndo(); onMarkers(markers.filterNot { it.id == id }) }
+                        onDeleteMarker = { id -> onPushUndo(); onMarkers(markers.filterNot { it.id == id }) },
+                        onDetectSilence = {
+                            val a = selectedAudio ?: return@NexoraAudioAndMarkerSubSheets
+                            val wf = waveformCache[a.uri.toString()].orEmpty()
+                            val analysis = NexoraAudioSilenceHelper.analyzeWaveform(wf, a.timelineDurationMs)
+                            if (analysis.silentRanges.isNotEmpty()) {
+                                onPushUndo()
+                                val newMarks = analysis.silentRanges.mapIndexed { idx, r ->
+                                    TimelineMarker(timeMs = a.startTimelineMs + r.startMs, label = "Sil${idx + 1}")
+                                }
+                                onMarkers((markers + newMarks).sortedBy { it.timeMs })
+                            }
+                            Toast.makeText(context, analysis.formatSummary(), Toast.LENGTH_SHORT).show()
+                        }
                     )
                 else -> NexoraStep3SubSheets(
                     activeSheet = activeSheet,

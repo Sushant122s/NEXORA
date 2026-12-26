@@ -65,6 +65,8 @@ fun NexoraDiagnosticCenterDialog(
     var expandedIds by remember { mutableStateOf(setOf<String>()) }
     var showClearConfirm by remember { mutableStateOf(false) }
     var shareAsJson by remember { mutableStateOf(false) }
+    var pendingRestoreFile by remember { mutableStateOf<String?>(null) }
+    var restoreMessage by remember { mutableStateOf<String?>(null) }
 
     fun startScan(mode: ScanMode) {
         if (isScanning || coordinator.isScanning) return
@@ -342,6 +344,12 @@ fun NexoraDiagnosticCenterDialog(
                                 r.details.entries.forEach { (k, v) ->
                                     Text("• $k: ${NexoraIssueFingerprint.redactSensitive(v)}", color = Color(0xFF94A3B8), fontSize = 9.sp)
                                 }
+                                if (r.details["backupStatus"] == BackupRecoveryStatus.BACKUP_VALID_RECOVERABLE.name && r.checkId.startsWith("H_FILE_")) {
+                                    val targetFileName = r.relativePath.substringAfterLast('/')
+                                    TextButton(onClick = { pendingRestoreFile = targetFileName }) {
+                                        Text("Restore from .bak (with snapshot)", color = NexoraTheme.WarningAmber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
                                 Text("Confidence: ${r.confidence} • Severity: ${r.severity} • ${r.durationMs}ms", color = NexoraTheme.TextSecondary, fontSize = 9.sp)
                             }
                         }
@@ -391,6 +399,47 @@ fun NexoraDiagnosticCenterDialog(
                 }
             }
         }
+    }
+
+    pendingRestoreFile?.let { fileName ->
+        AlertDialog(
+            onDismissRequest = { pendingRestoreFile = null },
+            containerColor = NexoraTheme.SurfaceCard,
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFCBD5E1),
+            title = { Text("Restore $fileName from .bak?") },
+            text = {
+                Text(
+                    "NEXORA will first save a timestamped rollback snapshot (.pre_restore_*.bak) of the current file, then atomically restore from the verified .bak backup and verify SHA-256.",
+                    fontSize = 12.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val target = java.io.File(NexoraDiagnosticRegistry.projectsDir(context), fileName)
+                    val res = NexoraProjectRecovery.restoreFromBackupSafely(target)
+                    restoreMessage = res.message
+                    pendingRestoreFile = null
+                }) { Text("Confirm Restore", color = NexoraTheme.WarningAmber, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRestoreFile = null }) { Text("Cancel", color = Color.White) }
+            }
+        )
+    }
+
+    restoreMessage?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { restoreMessage = null },
+            containerColor = NexoraTheme.SurfaceCard,
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFCBD5E1),
+            title = { Text("Recovery Result") },
+            text = { Text(msg, fontSize = 12.sp) },
+            confirmButton = {
+                TextButton(onClick = { restoreMessage = null }) { Text("OK", color = NexoraTheme.AccentCyan) }
+            }
+        )
     }
 
     if (showClearConfirm) {

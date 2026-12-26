@@ -263,7 +263,8 @@ fun NexoraAudioAndMarkerSubSheets(
     onToggleRecordVoice: () -> Unit,
     onAddMarker: () -> Unit,
     onJumpToMarker: (Long) -> Unit,
-    onDeleteMarker: (String) -> Unit
+    onDeleteMarker: (String) -> Unit,
+    onDetectSilence: (() -> Unit)? = null
 ) {
     val cyan = Color(0xFF22D3EE)
     when (activeSheet) {
@@ -340,6 +341,17 @@ fun NexoraAudioAndMarkerSubSheets(
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text("⚡ Auto Beats", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (onDetectSilence != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF4C1D95))
+                                .clickable(onClick = onDetectSilence)
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("🔇 Silence", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                     Box(
                         modifier = Modifier

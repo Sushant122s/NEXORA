@@ -732,13 +732,59 @@ fun NexoraStep3SubSheets(
 
         EditorSubSheet.OVERLAY_OPACITY -> {
             val ov = selectedOverlay ?: return
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Overlay Opacity: ${(ov.opacity * 100).toInt()}% · Scale: ${(ov.scale * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "PIP Controls · ${(ov.opacity * 100).toInt()}% · ${(ov.scale * 100).toInt()}% · ${ov.rotationDeg.toInt()}°",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                     Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onCloseSheet))
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (ov.visible) Color(0xFF0E7490) else Color(0xFF7F1D1D))
+                            .clickable { onUpdateOverlay(ov.copy(visible = !ov.visible)) }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(if (ov.visible) "👁 Visible" else "🚫 Hidden", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (!ov.isImage) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (ov.muted) Color(0xFF7F1D1D) else Color(0xFF1E293B))
+                                .clickable { onUpdateOverlay(ov.copy(muted = !ov.muted)) }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(if (ov.muted) "🔇 Muted" else "🔊 Vol ${(ov.volume * 100).toInt()}%", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+                Text("Opacity / Scale / Rotation", color = Color(0xFF94A3B8), fontSize = 10.sp)
                 Slider(value = ov.opacity, onValueChange = { onUpdateOverlay(ov.copy(opacity = it)) }, valueRange = 0.1f..1f)
                 Slider(value = ov.scale, onValueChange = { onUpdateOverlay(ov.copy(scale = it)) }, valueRange = 0.2f..0.95f)
+                Slider(value = ov.rotationDeg, onValueChange = { onUpdateOverlay(ov.copy(rotationDeg = it)) }, valueRange = -180f..180f)
+                if (!ov.isImage) {
+                    if (!ov.muted) {
+                        Text("PIP Volume: ${(ov.volume * 100).toInt()}%", color = Color(0xFF94A3B8), fontSize = 10.sp)
+                        Slider(value = ov.volume, onValueChange = { onUpdateOverlay(ov.copy(volume = it)) }, valueRange = 0f..1f)
+                    }
+                    val maxTrim = ov.durationMs.coerceAtLeast(1000L).toFloat()
+                    Text("PIP Trim In: ${formatTimecode(ov.trimStartMs)} / Out: ${formatTimecode(if (ov.trimEndMs > 0L) ov.trimEndMs else ov.durationMs)}", color = Color(0xFF94A3B8), fontSize = 10.sp)
+                    Slider(
+                        value = ov.trimStartMs.toFloat().coerceIn(0f, (maxTrim - 300f).coerceAtLeast(0f)),
+                        onValueChange = { v ->
+                            val curEnd = if (ov.trimEndMs > 0L) ov.trimEndMs else ov.durationMs
+                            val clamped = v.toLong().coerceIn(0L, (curEnd - 300L).coerceAtLeast(0L))
+                            onUpdateOverlay(ov.copy(trimStartMs = clamped))
+                        },
+                        valueRange = 0f..maxTrim
+                    )
+                }
             }
         }
 
