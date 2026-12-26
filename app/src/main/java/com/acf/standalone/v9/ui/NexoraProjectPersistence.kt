@@ -195,6 +195,11 @@ object NexoraProjectPersistence {
                     put("opacity", ov.opacity.toDouble())
                     put("blendMode", ov.blendMode.name)
                     put("rowIndex", ov.rowIndex)
+                    put("trimStartMs", ov.trimStartMs)
+                    put("trimEndMs", ov.trimEndMs)
+                    put("muted", ov.muted)
+                    put("volume", ov.volume.toDouble())
+                    put("visible", ov.visible)
                 })
             }
             root.put("overlayItems", ovArr)
@@ -372,7 +377,12 @@ object NexoraProjectPersistence {
                         rotationDeg = o.optDouble("rotationDeg", 0.0).toFloat(),
                         opacity = o.optDouble("opacity", 1.0).toFloat(),
                         blendMode = runCatching { OverlayBlendMode.valueOf(o.optString("blendMode")) }.getOrDefault(OverlayBlendMode.NORMAL),
-                        rowIndex = o.optInt("rowIndex", 0)
+                        rowIndex = o.optInt("rowIndex", 0),
+                        trimStartMs = o.optLong("trimStartMs", 0L),
+                        trimEndMs = o.optLong("trimEndMs", 0L),
+                        muted = o.optBoolean("muted", true),
+                        volume = o.optDouble("volume", 1.0).toFloat(),
+                        visible = o.optBoolean("visible", true)
                     )
                 )
             }

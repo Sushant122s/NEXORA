@@ -22,14 +22,28 @@ data class V9ParsedLut(
 
 object NexoraV9LutLoader {
 
+    private const val MAX_CUBE_FILE_BYTES = 8L * 1024L * 1024L // 8 MB safety cap
+    private const val MAX_CUBE_LINES = 300_000
+
     fun parseCubeLut(context: Context, uri: Uri): Result<V9ParsedLut> = runCatching {
         val text = context.contentResolver.openInputStream(uri)?.use { stream ->
-            BufferedReader(InputStreamReader(stream)).readText()
+            val buf = java.io.ByteArrayOutputStream()
+            val chunk = ByteArray(16 * 1024)
+            var total = 0L
+            while (true) {
+                val n = stream.read(chunk)
+                if (n <= 0) break
+                total += n
+                require(total <= MAX_CUBE_FILE_BYTES) { "LUT file exceeds 8 MB safety limit" }
+                buf.write(chunk, 0, n)
+            }
+            buf.toString(Charsets.UTF_8.name())
         } ?: error("Cannot open .cube LUT stream")
         parseCubeText(text).getOrThrow()
     }
 
     fun parseCubeText(rawText: String): Result<V9ParsedLut> = runCatching {
+        require(rawText.length <= MAX_CUBE_FILE_BYTES) { "LUT text exceeds 8 MB safety limit" }
         var title = "Custom LUT"
         var size3d = 0
         var size1d = 0
@@ -40,8 +54,11 @@ object NexoraV9LutLoader {
         var sumR = 0.0
         var sumG = 0.0
         var sumB = 0.0
+        var lineCount = 0
 
         rawText.lineSequence().forEach { raw ->
+            lineCount++
+            require(lineCount <= MAX_CUBE_LINES) { "LUT exceeds maximum line limit ($MAX_CUBE_LINES)" }
             val line = raw.trim()
             if (line.isEmpty() || line.startsWith("#")) return@forEach
             when {

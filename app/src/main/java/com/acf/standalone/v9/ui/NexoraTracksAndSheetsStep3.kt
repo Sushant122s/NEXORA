@@ -135,8 +135,8 @@ fun NexoraPreviewLayersOverlay(
         val boxW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val boxH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
 
-        // 1. Live Overlays (PIP)
-        overlays.filter { playheadMs in it.startTimelineMs..it.endTimelineMs }
+        // 1. Live Overlays (PIP — respects visibility flag and layer ordering identically to export)
+        overlays.filter { it.visible && playheadMs in it.startTimelineMs..it.endTimelineMs }
             .sortedBy { it.rowIndex }
             .forEach { ov ->
                 val bmp = overlayBitmaps[ov.uri.toString()]
@@ -290,41 +290,46 @@ fun NexoraPreviewLayersOverlay(
             }
         }
 
-        // 3. Live Clip-Junction Transitions
+        // 3. Live Clip-Junction Transitions (uses shared NexoraTransitionMath for preview/export parity)
         var acc = 0L
         for (i in 0 until clips.lastIndex) {
-            acc += clips[i].timelineDurationMs
+            val clipDur = clips[i].timelineDurationMs
+            val clipStart = acc
+            acc += clipDur
             val tr = clips[i].outTransition
-            if (tr.type != TransitionType.NONE) {
-                val half = (tr.durationMs / 2L).coerceAtLeast(100L)
-                val dist = abs(playheadMs - acc)
-                if (dist <= half) {
-                    val strength = 1f - (dist.toFloat() / half.toFloat()) // 0 at edge, 1 at cut
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        when (tr.type) {
-                            TransitionType.BLACK_FADE -> drawRect(Color.Black.copy(alpha = strength.coerceIn(0f, 1f)))
-                            TransitionType.WHITE_FLASH -> drawRect(Color.White.copy(alpha = strength.coerceIn(0f, 1f)))
-                            TransitionType.SLIDE_LEFT -> {
-                                val w = size.width * strength
-                                drawRect(Color.Black.copy(alpha = 0.7f), Offset(size.width - w, 0f), Size(w, size.height))
+            if (tr.type != TransitionType.NONE && tr.durationMs > 0L) {
+                val localMs = (playheadMs - clipStart).coerceAtLeast(0L)
+                val p = com.acf.standalone.v9.engine.NexoraTransitionMath.calculateTransitionProgress(
+                    localTimeMs = localMs,
+                    clipDurationMs = clipDur,
+                    transitionDurationMs = tr.durationMs
+                )
+                if (p > 0f && playheadMs <= acc) {
+                    val frame = com.acf.standalone.v9.engine.NexoraTransitionMath.evaluateOutTransition(tr.type.name, p)
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = frame.scale
+                                scaleY = frame.scale
+                                translationX = frame.txNorm * size.width
+                                translationY = frame.tyNorm * size.height
+                                rotationZ = frame.rotDeg
                             }
-                            TransitionType.ZOOM_IN -> {
-                                drawRect(
-                                    brush = Brush.radialGradient(
-                                        colors = listOf(Color.White.copy(alpha = 0.35f * strength), Color.Black.copy(alpha = 0.5f * strength)),
-                                        center = Offset(size.width / 2f, size.height / 2f),
-                                        radius = size.maxDimension * (1f - 0.5f * strength)
-                                    )
-                                )
-                            }
-                            TransitionType.SHAKE -> {
-                                drawRect(Color(0xFF22D3EE).copy(alpha = 0.25f * strength))
-                            }
-                            TransitionType.GLITCH -> {
-                                drawRect(Color(0xFFEC4899).copy(alpha = 0.35f * strength), Offset(0f, size.height * 0.2f), Size(size.width, size.height * 0.12f))
-                                drawRect(Color(0xFF22D3EE).copy(alpha = 0.35f * strength), Offset(0f, size.height * 0.65f), Size(size.width, size.height * 0.14f))
-                            }
-                            TransitionType.NONE -> {}
+                    ) {
+                        if (frame.blackAlpha > 0.01f) {
+                            drawRect(Color.Black.copy(alpha = frame.blackAlpha.coerceIn(0f, 1f)))
+                        }
+                        if (frame.whiteAlpha > 0.01f) {
+                            drawRect(Color.White.copy(alpha = frame.whiteAlpha.coerceIn(0f, 1f)))
+                        }
+                        if (tr.type == TransitionType.SLIDE_LEFT) {
+                            val w = size.width * p
+                            drawRect(Color.Black.copy(alpha = 0.55f), Offset(size.width - w, 0f), Size(w, size.height))
+                        }
+                        if (tr.type == TransitionType.GLITCH) {
+                            drawRect(Color(0xFFEC4899).copy(alpha = 0.30f * p), Offset(0f, size.height * 0.2f), Size(size.width, size.height * 0.12f))
+                            drawRect(Color(0xFF22D3EE).copy(alpha = 0.30f * p), Offset(0f, size.height * 0.65f), Size(size.width, size.height * 0.14f))
                         }
                     }
                 }

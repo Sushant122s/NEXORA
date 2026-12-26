@@ -216,7 +216,12 @@ data class EditorOverlayItem(
     val rotationDeg: Float = 0f,
     val opacity: Float = 1f,
     val blendMode: OverlayBlendMode = OverlayBlendMode.NORMAL,
-    val rowIndex: Int = 0
+    val rowIndex: Int = 0,
+    val trimStartMs: Long = 0L,
+    val trimEndMs: Long = 0L,
+    val muted: Boolean = true,
+    val volume: Float = 1f,
+    val visible: Boolean = true
 ) {
     val endTimelineMs: Long get() = startTimelineMs + durationMs
 }

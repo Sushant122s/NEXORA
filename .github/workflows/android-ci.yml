@@ -61,6 +61,24 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Run Android Lint (Report)
+        continue-on-error: true
+        run: |
+          if [ -f ./gradlew ]; then
+            ./gradlew :app:lintDebug --stacktrace
+          else
+            gradle :app:lintDebug --stacktrace
+          fi
+
+      - name: Upload Android Lint Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexora-lint-report
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: warn
+          retention-days: 14
+
   release-build:
     name: Signed Release APK & AAB
     runs-on: ubuntu-latest

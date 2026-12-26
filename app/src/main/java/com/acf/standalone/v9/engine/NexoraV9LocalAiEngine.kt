@@ -33,6 +33,46 @@ object NexoraV9LocalAiEngine {
         presetId = "local_isolate_voice"
     )
 
+    data class SilenceRange(val startMs: Long, val endMs: Long) {
+        val durationMs: Long get() = (endMs - startMs).coerceAtLeast(0L)
+    }
+
+    /**
+     * Detects quiet/silent ranges (including trailing silence!) from normalized waveform peaks (0f..1f).
+     */
+    fun detectSilenceRanges(
+        peaks: List<Float>,
+        durationMs: Long,
+        silenceThreshold: Float = 0.08f,
+        minSilenceMs: Long = 600L
+    ): List<SilenceRange> {
+        if (peaks.isEmpty() || durationMs <= 0L || durationMs < minSilenceMs) return emptyList()
+        val thr = silenceThreshold.coerceIn(0f, 1f)
+        val stepMs = durationMs.toFloat() / peaks.size
+        val ranges = mutableListOf<SilenceRange>()
+        var silentStart = -1
+        for (i in peaks.indices) {
+            if (peaks[i] <= thr) {
+                if (silentStart == -1) silentStart = i
+            } else if (silentStart != -1) {
+                val startMs = (silentStart * stepMs).toLong()
+                val endMs = (i * stepMs).toLong()
+                if (endMs - startMs >= minSilenceMs) {
+                    ranges.add(SilenceRange(startMs, endMs))
+                }
+                silentStart = -1
+            }
+        }
+        // Flush trailing silence extending to end of clip
+        if (silentStart != -1) {
+            val startMs = (silentStart * stepMs).toLong()
+            if (durationMs - startMs >= minSilenceMs) {
+                ranges.add(SilenceRange(startMs, durationMs))
+            }
+        }
+        return ranges
+    }
+
     /**
      * Detects quiet/silent cut points from normalized waveform peaks (0f..1f).
      * Returns timestamps in milliseconds suitable for auto-cut splitting.
@@ -42,25 +82,10 @@ object NexoraV9LocalAiEngine {
         durationMs: Long,
         silenceThreshold: Float = 0.08f,
         minSilenceMs: Long = 600L
-    ): List<Long> {
-        if (peaks.isEmpty() || durationMs <= minSilenceMs) return emptyList()
-        val stepMs = durationMs.toFloat() / peaks.size
-        val cuts = mutableListOf<Long>()
-        var silentStart = -1
-        for (i in peaks.indices) {
-            if (peaks[i] <= silenceThreshold) {
-                if (silentStart == -1) silentStart = i
-            } else if (silentStart != -1) {
-                val segMs = ((i - silentStart) * stepMs).toLong()
-                if (segMs >= minSilenceMs) {
-                    cuts.add((silentStart * stepMs).toLong())
-                    cuts.add((i * stepMs).toLong())
-                }
-                silentStart = -1
-            }
-        }
-        return cuts.distinct().sorted()
-    }
+    ): List<Long> = detectSilenceRanges(peaks, durationMs, silenceThreshold, minSilenceMs)
+        .flatMap { listOf(it.startMs, it.endMs) }
+        .distinct()
+        .sorted()
 
     data class LocalVideoPreset(
         val id: String,

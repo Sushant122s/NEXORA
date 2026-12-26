@@ -261,24 +261,27 @@ object NexoraEditorExportEngine {
                 fadeOutMs = clip.fadeOutMs.coerceAtLeast(0L)
             )
         }
-        val videoOverlays = overlayItems.filter { !it.isImage }.sortedBy { it.rowIndex }
+        val visibleOverlays = overlayItems.filter { it.visible }
+        val videoOverlays = visibleOverlays.filter { !it.isImage }.sortedBy { it.rowIndex }
         val videoOverlay = videoOverlays.firstOrNull()
         val videoOverlaySpecs = videoOverlays.map { ov ->
             V9VideoOverlaySpec(
                 uri = ov.uri,
                 startMs = ov.startTimelineMs.coerceAtLeast(0L),
                 endMs = ov.endTimelineMs.coerceAtLeast(ov.startTimelineMs + 200L),
+                trimStartMs = ov.trimStartMs.coerceAtLeast(0L),
+                trimEndMs = ov.trimEndMs.coerceAtLeast(0L),
                 xNorm = ov.xNorm,
                 yNorm = ov.yNorm,
                 scale = ov.scale,
                 rotationDeg = ov.rotationDeg,
                 opacity = ov.opacity,
-                muted = audioTrackMuted,
-                volume = 1f,
+                muted = audioTrackMuted || ov.muted,
+                volume = ov.volume.coerceIn(0f, 1f),
                 layerOrder = ov.rowIndex
             )
         }
-        val timedImageOverlays = overlayItems.filter { it.isImage }.sortedBy { it.rowIndex }.mapNotNull { ov ->
+        val timedImageOverlays = visibleOverlays.filter { it.isImage }.sortedBy { it.rowIndex }.mapNotNull { ov ->
             val bmp = runCatching { loadOverlayBitmap(context, ov.uri, isImage = true) }.getOrNull()
             if (bmp != null && !bmp.isRecycled) {
                 V9TimedImageOverlay(
