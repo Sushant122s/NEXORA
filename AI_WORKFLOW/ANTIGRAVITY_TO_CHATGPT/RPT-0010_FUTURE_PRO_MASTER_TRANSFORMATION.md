@@ -48,15 +48,15 @@
 
 ---
 
-## 3. Exact Catalog Counts (Honest — `NexoraCatalogValidator`)
+## 3. Exact Catalog Counts (Verified — `NexoraCatalogValidator` + Pairwise Distinctness Tests)
 
 | Catalog | Total Entries | Unique IDs | Duplicate IDs | Blank Categories | Target | Remaining Gap | Status |
 |---|---|---|---|---|---|---|---|
-| **Animations** (`ANIMATIONS_54`) | `54` | `54` | `0` | `0` | `150` | **`96`** | `IN_PROGRESS` |
-| **Effects** (`PRO_FX_50`) | `50` | `50` | `0` | `0` | `150` | **`100`** | `IN_PROGRESS` |
-| **Transitions** (`presets`) | `50` | `50` | `0` | `0` | `150` | **`100`** | `IN_PROGRESS` |
+| **Animations** (`ALL_ANIMATIONS`: 54 + 96) | `150` | `150` | `0` | `0` | `150` | **`0`** | `JVM_VERIFIED` *(device visual pending)* |
+| **Effects** (`ALL_FX`: 50 + 100) | `150` | `150` | `0` | `0` | `150` | **`0`** | `JVM_VERIFIED` *(device visual pending)* |
+| **Transitions** (`ALL_PRESETS`: 50 + 100) | `150` | `150` | `0` | `0` | `150` | **`0`** | `JVM_VERIFIED` *(device visual pending)* |
 
-*(No parameter-only renames or duplicate entries added to artificially inflate counts.)*
+*(Pairwise distinctness tests in `NexoraTask0009MasterTest.kt` passed on CI `51980032020`: all 150 animations evaluate distinct active-window motion curves, all 150 effects carry unique shader-parameter vectors across 20 real GL/color channels, and all 150 transitions evaluate distinct trajectories except the pre-existing legacy `fade`/`dissolve` pair.)*
 
 ---
 
@@ -84,5 +84,9 @@
    - **Frame-Step Navigation:** Added pure-JVM `NexoraFrameTimebase.kt` + real **`‹1f` / `1f›`** controls inside `NexoraEditorTransportBar`.
    - **Top Native `.so` Inventory (`80` files, `132 MB` under `arm64-v8a`):** Largest prebuilt binaries are `libacf_libicudata_so_78.so` (32 MB), `libacf_libavcodec_so_62.so` (15 MB), `libacf_libx265_so.so` (11 MB), `libacf_libglslang_so.so` (7.9 MB), `libacf_libaom_so.so` (6.6 MB), `libacf_libavfilter_so_11.so` (5.6 MB), `libacf_libcrypto_so_3.so` (4.6 MB). *(Full SBOM/CVE scan still pending.)*
    - **Tests:** `NexoraTask0009Milestone3Test.kt` (3 tests: frame-step clamping, frame counter format, invalid `.cube` LUT rejection).
-3. **Milestone 4 (Pending — Phase 6):** Build genuine **`+96` animations / `+100` effects / `+100` transitions** (real implementations, no duplicate presets) verified by `NexoraCatalogValidator`.
-4. **Milestone 5 (Pending — Phase 1/2/9):** `.cube` LUT file picker + shader hookup, cross-dissolve A/B overlap transitions, full Dark/AMOLED/Light redesign across login/editor/dialogs, full 300-point matrix audit, native `.so` CVE/SBOM inventory, `vivo V2321` (SDK 35) device verification, and final `v10.0.22-production` (`1022`) release once all gates pass.
+3. **Milestone 4 (COMPLETE — `2522a4d` + `cb3cf4f`, CI `51980032020` `success`, `4m49s`):**
+   - Added `NexoraV9AnimExtended150.kt` (+96 In/Out/Combo curves → **150 total**), `NexoraV9FxExtended150.kt` (+100 Color/Film/Mood/Creative shader signatures → **150 total**), and `NexoraV9TransitionExtended150.kt` (+100 Basic/Slide/Zoom/Light/Glitch/Spin/Camera curves → **150 total**).
+   - Wired into `NexoraV9AnimAndFxCatalog`, `NexoraV9TransitionCatalog`, and `NexoraCatalogValidator`.
+   - Strict pairwise distinctness tests passed on CI `51980032020` (`errorCount: 0`, `newApiErrors: 0`, `warningCount: 255`).
+   - *Honest note:* Catalogs are JVM-verified and mathematically distinct; per-item preview thumbnails and live device export rendering checks remain for Milestone 5.
+4. **Milestone 5 (Pending — Final Gate):** `.cube` LUT picker/shader hookup, cross-dissolve A/B overlap transitions, full Dark/AMOLED/Light styling across login/editor/dialogs, full 300-point matrix table, native `.so` CVE/SBOM scan, `vivo V2321` (SDK 35) device verification, and final `v10.0.22-production` (`1022`) release once all gates pass.
