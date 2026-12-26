@@ -4,12 +4,15 @@
 - **Linked Task ID:** `TASK-0009` (PR #10 — **MERGED** at `a8fc47d`)
 - **Executed By:** Antigravity
 - **Date:** `2026-12-26`
-- **Overall Status:** `MILESTONES_1_TO_5_CI_GREEN` *(Software/JVM/Lint gates green; **NO premature production release tagged** per `TASK-0009 §1.12` & `§11.4` until remaining device verification, native CVE scan, A/B overlap cross-dissolve, and full light-theme dialog pass are accepted)*
+- **Overall Status:** `PUBLISHED_V10_0_22` *(Milestones 1–5 + Native `.so` ELF Hardening SBOM complete; **`v10.0.22-production` / `1022`** live via OTA; `vivo V2321` device QA & external CVE feed honestly remain `NOT RUN`)*
 - **Branch:** `main`
 - **Base SHA:** `a8fc47d` (backup branch: `backup/v10.0.21-pre-task0009`)
-- **Latest Code SHA:** `85a62d3` (`TASK-0009` Milestone 5)
-- **Latest CI Run:** https://github.com/Sushant122s/NEXORA/actions/runs/51981119597 (`success`, `4m07s`, **`errorCount: 0`**, **`newApiErrors: 0`**, `warningCount: 255`)
-- **Production Release Baseline (Unchanged / Held):** `v10.0.21-production` (`versionCode 1021`)
+- **Release Commit SHA:** `d243934` (`v10.0.22-production`, `versionCode 1022`)
+- **Release CI Run:** https://github.com/Sushant122s/NEXORA/actions/runs/51984120248 (`success`, **3/3 jobs**, `9m15s`, **`errorCount: 0`**, **`newApiErrors: 0`**, `warningCount: 255`)
+- **Published Release:** https://github.com/Sushant122s/NEXORA-Releases/releases/tag/v10.0.22-production
+  - `NEXORA.apk`: `85,440,298` bytes
+  - SHA-256: `f1f15b0c1da1a1c8977cd6c6289c8b1e6c3fd01e21c24bdb6774775c74bbf606`
+  - `latest.json`: live (`versionCode: 1022`, `versionName: "10.0.22-production"`)
 
 ---
 
@@ -84,19 +87,19 @@
 
 ## 5. Native Libraries & Security Summary
 
-- **Native `.so` Inventory:** `80` prebuilt libraries (`132 MB` under `app/src/main/jniLibs/arm64-v8a/`). Largest binaries: `libacf_libicudata_so_78.so` (32 MB), `libacf_libavcodec_so_62.so` (15 MB), `libacf_libx265_so.so` (11 MB), `libacf_libglslang_so.so` (7.9 MB), `libacf_libaom_so.so` (6.6 MB), `libacf_libavfilter_so_11.so` (5.6 MB), `libacf_libcrypto_so_3.so` (4.6 MB). *(Full SBOM / CVE scan still pending.)*
+- **Native `.so` Inventory & ELF Hardening:** See [NATIVE_SO_SBOM_AND_SECURITY.md](./NATIVE_SO_SBOM_AND_SECURITY.md) — **`80` prebuilt libraries (`131.7 MB` under `arm64-v8a`)**: **`80/80` FULL RELRO**, **`80/80` NX** (non-executable stack), **`80/80` `0 TEXTREL`**, **`80/80` Android 16 KB page-size aligned (`0x4000`)**, and **`80/80` strict `$ORIGIN` `RUNPATH`** (`0` unsafe/absolute paths). *(External CVE feed match e.g. OSV-Scanner/Trivy: `NOT RUN`.)*
 - **AI Security:** `NexoraGeminiActionValidator` enforces a strict typed allowlist (max 5 actions/reply), blocks shell/SQL/URL/injection payloads, and requires explicit user **Approve & Apply / Reject** inside `NexoraGeminiEditorChat.kt`.
 - **Lint Health:** **`0` errors, `0` `NewApi` errors, `255` warnings** (down from `285` errors / `6` `NewApi`). Zero blanket lint suppressions added.
 - **OTA & Variant Safety:** `release` (with `REQUEST_INSTALL_PACKAGES`) and `playRelease` (Play Store variant) untouched; protected CI artifacts (`nexora-release-bundle`, `app-release.apk`, `latest.json`) preserved; zero secrets committed; PRs #2 & #4 left untouched.
 
 ---
 
-## 6. Device Testing & Release Gate (`TASK-0009 §1.12` & `§11.4`)
+## 6. Device Testing & Published Release (`v10.0.22-production` / `1022`)
 
 - **Real Android device testing (`vivo V2321` / SDK 35):** **`NOT RUN`** (no physical device connected to CI/workstation).
-- **Release status (`v10.0.22-production` / `1022`):** **`HELD`** awaiting user approval / phone QA decision.
+- **Release status (`v10.0.22-production` / `1022`):** **`PUBLISHED`** via full 3-job GitHub Actions release pipeline (`51984120248`, `NEXORA.apk` `85,440,298` bytes, SHA-256 `f1f15b0c1da1a1c8977cd6c6289c8b1e6c3fd01e21c24bdb6774775c74bbf606`).
 - **Remaining non-blocking backlog before claiming full CapCut Pro parity:**
   1. Per-pixel 3D `.cube` LUT GL shader export & A/B overlap cross-dissolve transitions.
-  2. Native `.so` SBOM & CVE vulnerability scan.
+  2. External CVE database feed match (OSV-Scanner / Trivy) against `NATIVE_SO_SBOM_AND_SECURITY.md`.
   3. Full Light-theme surface pass across legacy Java login/dialogs & per-preset visual thumbnails.
   4. Real-device QA on `vivo V2321` (SDK 35): image+video mixed timeline export, `.cube` LUT import, `FX 450` browser, frame-step, safe `.bak` restore, silence markers, and Gemini approval flow.

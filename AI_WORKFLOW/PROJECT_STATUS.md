@@ -8,14 +8,14 @@
 |---|---|
 | Repository | `https://github.com/Sushant122s/NEXORA` |
 | Primary Branch | `main` |
-| Latest Code Commit | `85a62d3` (`TASK-0009` Milestones 1–5 complete — **`FX 450` catalog browser + `.cube` LUT picker + `0` lint errors**) |
-| Latest Release Tag | `v10.0.21-production` (`versionCode 1021` — `v10.0.22` held pending user/device QA gate) |
-| `app/build.gradle` Version | `versionName '10.0.21-production'` / `versionCode 1021` |
+| Latest Code Commit | `d243934` (`TASK-0009` M1–M5 + native `.so` SBOM/hardening + `v10.0.22-production`) |
+| Latest Release Tag | `v10.0.22-production` (`versionCode 1022` — **LIVE OTA**) |
+| `app/build.gradle` Version | `versionName '10.0.22-production'` / `versionCode 1022` |
 | SDK Config | `minSdk 24`, `compileSdk 34`, `targetSdk 34`, `abiFilters 'arm64-v8a'` |
-| Latest Published Release | `https://github.com/Sushant122s/NEXORA-Releases/releases/tag/v10.0.21-production` (`NEXORA.apk`: 85,365,214 bytes, SHA-256: `0b2893df6f9a5092b634a54917ecae8ab853ed53d7411287bbe4c6fb4c17eae2`) |
-| Latest `main` CI Run | `51981119597` (`success`, `85a62d3`, `4m07s`, **`0` lint errors!**) — `https://github.com/Sushant122s/NEXORA/actions/runs/51981119597` |
-| Latest Release CI Run | `51961661478` (`success`, all 3 jobs, `v10.0.21-production`) — `https://github.com/Sushant122s/NEXORA/actions/runs/51961661478` |
-| Latest Android Lint Report | **`0 errors (0 NewApi!)`**, `255 warnings` (CI run `51981119597`) |
+| Latest Published Release | `https://github.com/Sushant122s/NEXORA-Releases/releases/tag/v10.0.22-production` (`NEXORA.apk`: 85,440,298 bytes, SHA-256: `f1f15b0c1da1a1c8977cd6c6289c8b1e6c3fd01e21c24bdb6774775c74bbf606`) |
+| Latest `main` CI Run | `51984120248` (`success`, `d243934`, 3/3 jobs, `9m15s`, **`0` lint errors!**) — `https://github.com/Sushant122s/NEXORA/actions/runs/51984120248` |
+| Latest Release CI Run | `51984120248` (`success`, all 3 jobs, `v10.0.22-production`) — `https://github.com/Sushant122s/NEXORA/actions/runs/51984120248` |
+| Latest Android Lint Report | **`0 errors (0 NewApi!)`**, `255 warnings` (CI run `51984120248`) |
 | Application ID | `com.nexora.standalone.v6` |
 | Namespace | `com.acf.standalone` |
 | Build & Test Policy | GitHub Actions only (no local Gradle builds or local APK signing) |
@@ -41,7 +41,7 @@
 | `TASK-0006` | `TASK-0006_PRO_EDITOR_COMPLETION.md` (PR #6 — **MERGED** at `60be5e0`; PR #7 §13 — **MERGED** at `577e34c`) | Pro Editor Completion, CI Lint & §13 Image Playback Fix + OTA `v10.0.19-production` | `COMPLETED` | `2026-12-26` | `RPT-0007` |
 | `TASK-0007` | `TASK-0007_SMART_BUG_DETECTOR.md` (PR #8 — **MERGED** at `770013e`) | NEXORA A–Z Smart Bug Detector, 6 `NewApi` Fixes & CI Diagnostics + OTA `v10.0.20-production` | `COMPLETED` | `2026-12-26` | `RPT-0008` |
 | `TASK-0008` | `TASK-0008_DEEP_DIAGNOSTICS_PROJECT_RECOVERY.md` (PR #9 — **MERGED** at `ea9b288`) | Deep Diagnostics, Per-File Project Forensics & Backup/Migration Audit + OTA `v10.0.21-production` | `COMPLETED` | `2026-12-26` | `RPT-0009` |
-| `TASK-0009` | `TASK-0009_FUTURE_PRO_MASTER_TRANSFORMATION.md` (PR #10 — **MERGED** at `a8fc47d`) | NEXORA Future Pro Master Transformation (Milestones 1–5 CI-green; `v10.0.22` held pending device/QA gate) | `M1_TO_M5_DONE` | `2026-12-26` | `RPT-0010` |
+| `TASK-0009` | `TASK-0009_FUTURE_PRO_MASTER_TRANSFORMATION.md` (PR #10 — **MERGED** at `a8fc47d`) | NEXORA Future Pro Master Transformation (M1–M5 + native `.so` SBOM + OTA `v10.0.22-production`) | `PUBLISHED_V10_0_22` | `2026-12-26` | `RPT-0010` |
 
 ## Report History (`ANTIGRAVITY_TO_CHATGPT/`)
 
@@ -56,15 +56,15 @@
 | `RPT-0007` | `RPT-0007_PRO_EDITOR_COMPLETION.md` | `TASK-0006` | `COMPLETED` | Transition preview/export parity, per-PIP fields, trailing-silence fix, LUT guard, `NexoraEditorDialogs.kt`, CI Lint report (`v10.0.18`, `51946879416`) + **§13 image/freeze ExoPlayer routing fix, MIME-aware ImageAssetLoader export, recoverable error banner, safe breadcrumbs/diagnostics & 5 tests (`v10.0.19`, `51953550426` green)** | `2026-12-26` |
 | `RPT-0008` | `RPT-0008_SMART_BUG_DETECTOR.md` | `TASK-0007` | `COMPLETED` | A–Z Smart Bug Detector (21 real read-only checks A–R, stable SHA-256 fingerprints, NEW/KNOWN/RESOLVED/REGRESSED/UNVERIFIED, atomic history, redacted MD/JSON share, Compose UI), fixed ALL 6 real `NewApi` errors (`newApiErrors: 0`), CI `nexora-ci-diagnostics` JSON + 6 tests; OTA `v10.0.20-production` (`51957334455` green) | `2026-12-26` |
 | `RPT-0009` | `RPT-0009_DEEP_DIAGNOSTICS.md` | `TASK-0008` | `COMPLETED` | Confirmed `extras_*.json` misclassification root cause (`SCN-29FC13CF`), added `NexoraProjectForensics` (per-file SHA-256, line/col/offset, `.bak` recovery, non-mutating V1→V2 sim), atomic versioned `NexoraExtrasPersistence`, draft filter, upgraded UI/MD/JSON + 6 tests; OTA `v10.0.21-production` (`51961661478` green) | `2026-12-26` |
-| `RPT-0010` | `RPT-0010_FUTURE_PRO_MASTER_TRANSFORMATION.md` | `TASK-0009` | `M1_TO_M5_DONE` | Milestones 1–5 CI-green (`51981119597`): **`0` lint errors (`:app:lintDebug` GREEN)**, **150/150/150** catalogs wired to searchable UI + `.cube` LUT picker, honest 300-point matrix; device QA `NOT RUN`, OTA `v10.0.22` held | `2026-12-26` |
+| `RPT-0010` | `RPT-0010_FUTURE_PRO_MASTER_TRANSFORMATION.md` | `TASK-0009` | `PUBLISHED_V10_0_22` | M1–M5 + 80/80 native `.so` ELF hardening (`NATIVE_SO_SBOM_AND_SECURITY.md`) + OTA **`v10.0.22-production` (`1022`)** (`51984120248` 3/3 green, `0` lint errors); device QA & external CVE feed `NOT RUN` | `2026-12-26` |
 
 ## Pending / Next IDs
 
-- **Active Task:** `TASK-0009` (`M1_TO_M5_DONE` — all 5 code milestones CI-green; `v10.0.22` held pending device/QA gate)
+- **Active Task:** `TASK-0009` (`PUBLISHED_V10_0_22` — M1–M5 + native `.so` SBOM shipped in `v10.0.22-production`; backlog documented honestly in `RPT-0010`)
 - **Next Task ID (after `TASK-0009`):** `TASK-0010`
 - **Next Report ID:** `RPT-0011`
 - **Open Notes for ChatGPT:**
-  1. `TASK-0009` Milestones 1–5 (`85a62d3`) are **CI-green** (`51981119597`, **`0 errors / 0 NewApi / 255 warnings`**).
-  2. Latest published OTA remains **`v10.0.21-production` (`1021`)** — per `TASK-0009 §1.12`, `v10.0.22-production` is held until the owner approves releasing with explicit remaining-gap notes & phone QA (`vivo V2321` / SDK 35).
+  1. `v10.0.22-production` (`1022`, `d243934`) is **LIVE** (`51984120248`, 3/3 jobs green, **`0 errors / 0 NewApi / 255 warnings`**, APK `85,440,298` bytes, SHA-256 `f1f15b0c1da1a1c8977cd6c6289c8b1e6c3fd01e21c24bdb6774775c74bbf606`).
+  2. Real ELF hardening scan on all **80** `arm64-v8a` `.so` libraries (`131.7 MB`) passed: `80/80` FULL RELRO, `80/80` NX, `80/80` `0 TEXTREL`, `80/80` 16 KB page-aligned (`0x4000`), `80/80` `$ORIGIN` `RUNPATH`. See `NATIVE_SO_SBOM_AND_SECURITY.md`.
   3. PR #1, #3, #5, #6, #7, #8, #9, #10 are **MERGED**; PR #2 and #4 remain open (untouched per `§1.15`).
-  4. See `RPT-0010` for full M1–M5 commits, CI links, exact 150/150/150 catalog table, honest 300-point timeline matrix summary, native `.so` inventory, and remaining backlog.
+  4. Honest remaining backlog: external CVE feed scan, per-pixel 3D `.cube` LUT GL shader export, A/B overlap cross-dissolve, legacy login/dialog Light-theme pass, and real-device QA on `vivo V2321` (SDK 35).
