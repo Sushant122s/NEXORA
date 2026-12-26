@@ -81,11 +81,20 @@ public final class VideoEditorEngine {
         timelineClips.clear();
     }
 
+    private static void destroyProcessCompat(Process p) {
+        if (p == null) return;
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            p.destroyForcibly();
+        } else {
+            p.destroy();
+        }
+    }
+
     public void cancelRender() {
         cancelFlag.set(true);
         Process p = activeProcess;
         if (p != null) {
-            try { p.destroyForcibly(); } catch (Exception ignored) {}
+            try { destroyProcessCompat(p); } catch (Exception ignored) {}
         }
     }
 
@@ -432,7 +441,7 @@ public final class VideoEditorEngine {
             String line;
             while ((line = br.readLine()) != null) {
                 if (cancelFlag.get()) {
-                    proc.destroyForcibly();
+                    destroyProcessCompat(proc);
                     break;
                 }
                 if (tailLog.length() > 2000) tailLog.delete(0, 1000);

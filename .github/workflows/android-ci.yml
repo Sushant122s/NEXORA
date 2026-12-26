@@ -79,6 +79,58 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Generate CI Source-Level Diagnostics Summary
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, os, xml.etree.ElementTree as ET
+          from collections import Counter
+          xml_path = "app/build/reports/lint-results-debug.xml"
+          out_json = "app/build/reports/nexora-ci-diagnostics.json"
+          if not os.path.exists(xml_path):
+              print("Lint XML not found; skipping summary.")
+              raise SystemExit(0)
+          root = ET.parse(xml_path).getroot()
+          errors = Counter()
+          warnings = Counter()
+          for iss in root.findall("issue"):
+              sev = iss.attrib.get("severity", "")
+              iid = iss.attrib.get("id", "unknown")
+              if sev in ("Error", "Fatal"):
+                  errors[iid] += 1
+              elif sev == "Warning":
+                  warnings[iid] += 1
+          payload = {
+              "source": "GITHUB_ACTIONS_CI",
+              "errorCount": sum(errors.values()),
+              "warningCount": sum(warnings.values()),
+              "errorsById": dict(errors.most_common()),
+              "topWarningsById": dict(warnings.most_common(15)),
+              "newApiErrors": errors.get("NewApi", 0)
+          }
+          os.makedirs(os.path.dirname(out_json), exist_ok=True)
+          with open(out_json, "w") as f:
+              json.dump(payload, f, indent=2)
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a") as sf:
+                  sf.write("### NEXORA Source-Level CI Diagnostics\n")
+                  sf.write(f"- Lint Errors: **{payload['errorCount']}** (`NewApi`: **{payload['newApiErrors']}**)\n")
+                  sf.write(f"- Lint Warnings: **{payload['warningCount']}**\n")
+                  for k, v in errors.most_common(10):
+                      sf.write(f"  - `{k}`: {v}\n")
+          print(json.dumps(payload, indent=2))
+          PY
+
+      - name: Upload CI Diagnostics JSON
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexora-ci-diagnostics
+          path: app/build/reports/nexora-ci-diagnostics.json
+          if-no-files-found: warn
+          retention-days: 14
+
   release-build:
     name: Signed Release APK & AAB
     runs-on: ubuntu-latest

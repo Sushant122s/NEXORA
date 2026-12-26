@@ -100,6 +100,7 @@ fun NexoraV9HomeHub(
     var showAiDialog by remember { mutableStateOf(false) }
     var showSpaceDialog by remember { mutableStateOf(false) }
     var showCrashDialog by remember { mutableStateOf(false) }
+    var showDiagnosticCenter by remember { mutableStateOf(false) }
     var crashTick by remember { mutableIntStateOf(0) }
     var showAiGenDialog by remember { mutableStateOf(false) }
     var coverBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -627,6 +628,23 @@ fun NexoraV9HomeHub(
                 HomeTab.ME -> {
                     Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Settings & Local Space", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF0E2B33))
+                                .border(1.dp, NexoraTheme.AccentCyan.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                                .clickable { showDiagnosticCenter = true }
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Smart Bug Detector (A–Z)", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("Run full read-only system scan & share report", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                            }
+                            Text("Scan ›", color = NexoraTheme.AccentCyan, fontWeight = FontWeight.Bold)
+                        }
                         NexoraUpdateSettingsCard()
                         Row(
                             modifier = Modifier
@@ -796,6 +814,10 @@ fun NexoraV9HomeHub(
                             runCatching { context.startActivity(Intent.createChooser(share, "Share Crash Log")) }
                         }) { Text("Share", color = NexoraTheme.AccentCyan) }
                     }
+                    TextButton(onClick = {
+                        showCrashDialog = false
+                        showDiagnosticCenter = true
+                    }) { Text("Run Scan", color = NexoraTheme.AccentCyan) }
                     TextButton(onClick = { showCrashDialog = false }) { Text("Close", color = Color.White) }
                 }
             },
@@ -806,6 +828,15 @@ fun NexoraV9HomeHub(
                         crashTick++
                     }) { Text("Clear", color = NexoraTheme.DangerRed) }
                 }
+            }
+        )
+    }
+
+    if (showDiagnosticCenter) {
+        com.acf.standalone.v9.diagnostics.NexoraDiagnosticCenterDialog(
+            onDismiss = {
+                showDiagnosticCenter = false
+                crashTick++
             }
         )
     }

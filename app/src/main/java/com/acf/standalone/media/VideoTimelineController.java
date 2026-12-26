@@ -790,11 +790,36 @@ public final class VideoTimelineController {
         }
     }
 
+    private static void destroyProcessCompat(Process p) {
+        if (p == null) return;
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            p.destroyForcibly();
+        } else {
+            p.destroy();
+        }
+    }
+
+    private static boolean waitForProcessCompat(Process p, long timeout, java.util.concurrent.TimeUnit unit) throws InterruptedException {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            return p.waitFor(timeout, unit);
+        }
+        long deadlineMs = System.currentTimeMillis() + unit.toMillis(timeout);
+        while (System.currentTimeMillis() < deadlineMs) {
+            try {
+                p.exitValue();
+                return true;
+            } catch (IllegalThreadStateException running) {
+                Thread.sleep(50L);
+            }
+        }
+        return false;
+    }
+
     public void cancelExport() {
         cancelled.set(true);
         Process p = runningProcess;
         if (p != null) {
-            try { p.destroyForcibly(); } catch (Exception ignored) {}
+            try { destroyProcessCompat(p); } catch (Exception ignored) {}
         }
     }
 
@@ -1360,7 +1385,7 @@ public final class VideoTimelineController {
             String line;
             while ((line = br.readLine()) != null) {
                 if (cancelled.get()) {
-                    proc.destroyForcibly();
+                    destroyProcessCompat(proc);
                     break;
                 }
                 if (logTail.length() > 2000) logTail.delete(0, 1000);
@@ -1379,9 +1404,9 @@ public final class VideoTimelineController {
                 }
             }
         }
-        boolean finished = proc.waitFor(10L, java.util.concurrent.TimeUnit.MINUTES);
+        boolean finished = waitForProcessCompat(proc, 10L, java.util.concurrent.TimeUnit.MINUTES);
         if (!finished) {
-            proc.destroyForcibly();
+            destroyProcessCompat(proc);
             runningProcess = null;
             throw new IllegalStateException("FFmpeg timed out after 10 minutes.");
         }
