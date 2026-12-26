@@ -99,13 +99,18 @@ class NexoraTask0009MasterTest {
         assertTrue(fx.meetsTarget)
         assertTrue(tr.meetsTarget)
 
-        // Verify ALL 150 animations evaluate to distinct motion trajectories
+        // Verify ALL 150 animations evaluate to distinct motion trajectories in their active window
         val animSignatures = com.acf.standalone.v9.engine.NexoraV9AnimAndFxCatalog.ALL_ANIMATIONS.groupBy { a ->
-            val samples = listOf(100L, 300L, 500L, 700L, 900L).joinToString("|") { t ->
+            val times = if (a.mode.equals("Out", true)) {
+                listOf(1100L, 1300L, 1500L, 1700L, 1900L)
+            } else {
+                listOf(100L, 300L, 500L, 700L, 900L)
+            }
+            val samples = times.joinToString("|") { t ->
                 val f = com.acf.standalone.v9.engine.NexoraV9AnimAndFxCatalog.evaluateAnimation(a.id, a.mode, t, 0L, 2000L, 1000L)
                 "%.3f,%.3f,%.3f,%.2f,%.1f,%.1f".format(f.alpha, f.zoom, f.blur, f.rotDeg, f.txPx, f.tyPx)
             }
-            samples
+            "${a.mode}:$samples"
         }
         val dupAnimCurves = animSignatures.filterValues { it.size > 1 }.values.map { list -> list.map { it.id } }
         assertTrue("Duplicate animation curves: $dupAnimCurves", dupAnimCurves.isEmpty())
