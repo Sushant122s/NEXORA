@@ -10,7 +10,10 @@ import android.media.MediaRecorder
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.view.TextureView
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.widget.Toast
+import java.util.Locale
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -1233,8 +1236,11 @@ fun NexoraEditorScreen(
                             addNewText()
                             Toast.makeText(context, "Caption layer added — edit text", Toast.LENGTH_SHORT).show()
                         }
-                        "Auto Captions", "Auto lyrics", "AI emojis", "AI writer" -> {
-                            Toast.makeText(context, "$label needs AI/BYOK API — use Import (.SRT) or Enter captions", Toast.LENGTH_SHORT).show()
+                        "AI emojis", "AI writer" -> {
+                            showGeminiChatDialog = true
+                        }
+                        "Auto Captions", "Auto lyrics" -> {
+                            Toast.makeText(context, "$label requires BYOK AI API — use Import (.SRT) or Enter captions", Toast.LENGTH_SHORT).show()
                         }
                         "Video quality" -> { pushUndo(); adjustInitialTab = "Video quality"; activeSheet = EditorSubSheet.FILTERS_ADJUST }
                         "Isolate voice", "Enhance voice", "Reduce noise" -> {
@@ -1271,8 +1277,65 @@ fun NexoraEditorScreen(
                             }
                         }
                         "Text to audio" -> {
-                            addNewText()
-                            Toast.makeText(context, "Text ready — local TTS hook coming next", Toast.LENGTH_SHORT).show()
+                            val selectedTxt = textItems.firstOrNull { it.id == selectedTextId }?.text?.trim().orEmpty()
+                            if (selectedTxt.isEmpty()) {
+                                addNewText()
+                                Toast.makeText(context, "Text added — select it and tap Text to audio again", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "Generating TTS audio...", Toast.LENGTH_SHORT).show()
+                                val ttsDir = java.io.File(context.filesDir, "nexora_tts").apply { mkdirs() }
+                                val outWav = java.io.File(ttsDir, "tts_${System.currentTimeMillis()}.wav")
+                                val startAt = playheadMs.coerceAtLeast(0L)
+                                var ttsRef: TextToSpeech? = null
+                                ttsRef = TextToSpeech(context.applicationContext) { status ->
+                                    val engine = ttsRef
+                                    if (status != TextToSpeech.SUCCESS || engine == null) {
+                                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                            Toast.makeText(context, "Device TTS unavailable", Toast.LENGTH_SHORT).show()
+                                        }
+                                        return@TextToSpeech
+                                    }
+                                    engine.language = Locale.getDefault()
+                                    val uttId = "nexora_tts_${System.currentTimeMillis()}"
+                                    engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                                        override fun onStart(utteranceId: String?) {}
+                                        override fun onDone(utteranceId: String?) {
+                                            val durMs = runCatching {
+                                                val mmr = android.media.MediaMetadataRetriever()
+                                                mmr.setDataSource(outWav.absolutePath)
+                                                val d = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 2000L
+                                                mmr.release()
+                                                d
+                                            }.getOrDefault(2000L).coerceAtLeast(500L)
+                                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                                if (outWav.exists() && outWav.length() > 100L) {
+                                                    pushUndo()
+                                                    audioClips = audioClips + EditorAudioClip(
+                                                        uri = Uri.fromFile(outWav),
+                                                        label = "TTS: ${selectedTxt.take(16)}",
+                                                        kind = AudioTrackKind.VOICEOVER,
+                                                        startTimelineMs = startAt,
+                                                        sourceDurationMs = durMs,
+                                                        trimStartMs = 0L,
+                                                        trimEndMs = durMs
+                                                    )
+                                                    Toast.makeText(context, "TTS audio added to timeline", Toast.LENGTH_SHORT).show()
+                                                } else {
+                                                    Toast.makeText(context, "TTS output file empty", Toast.LENGTH_SHORT).show()
+                                                }
+                                                engine.shutdown()
+                                            }
+                                        }
+                                        override fun onError(utteranceId: String?) {
+                                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                                Toast.makeText(context, "TTS synthesis failed", Toast.LENGTH_SHORT).show()
+                                                engine.shutdown()
+                                            }
+                                        }
+                                    })
+                                    engine.synthesizeToFile(selectedTxt, null, outWav, uttId)
+                                }
+                            }
                         }
                         "Filters" -> { pushUndo(); adjustInitialTab = "Filters"; activeSheet = EditorSubSheet.FILTERS_ADJUST }
                         "Adjust" -> {
