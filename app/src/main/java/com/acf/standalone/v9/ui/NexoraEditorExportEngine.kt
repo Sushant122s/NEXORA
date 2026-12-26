@@ -121,7 +121,9 @@ object NexoraEditorExportEngine {
             bgAlpha = ((t.bgColorArgb ushr 24) and 0xFF) / 255f,
             bold = t.bold,
             italic = t.italic,
-            animationId = mapTextAnim(t.animation)
+            animationId = mapTextAnim(t.animation),
+            opacity = t.opacity.coerceIn(0f, 1f),
+            rotationDeg = t.rotationDeg.coerceIn(-360f, 360f)
         )
 
         val mappedTextLayers = textItems.map { t ->

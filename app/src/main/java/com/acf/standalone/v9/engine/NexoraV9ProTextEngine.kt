@@ -272,9 +272,11 @@ object NexoraProTextEngine {
             return Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
         }
         val textPx = (style.fontSizeSp * scaleFactor).coerceIn(24f, 160f)
+        val safeOpacity = style.opacity.coerceIn(0f, 1f)
         val tf = resolveTypeface(style.fontId, style.bold, style.italic)
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = style.textColorArgb
+            alpha = ((android.graphics.Color.alpha(style.textColorArgb) / 255f) * safeOpacity * 255f).toInt().coerceIn(0, 255)
             textSize = textPx
             typeface = tf
             isUnderlineText = style.underline
@@ -290,6 +292,7 @@ object NexoraProTextEngine {
                 strokeWidth = style.strokeWidth * scaleFactor * 0.9f
                 strokeJoin = Paint.Join.ROUND
                 color = style.strokeColorArgb
+                alpha = ((android.graphics.Color.alpha(style.strokeColorArgb) / 255f) * safeOpacity * 255f).toInt().coerceIn(0, 255)
                 clearShadowLayer()
             }
         } else null
@@ -308,7 +311,7 @@ object NexoraProTextEngine {
 
         val hasBg = (style.bgColorArgb ushr 24) > 0 && style.bgAlpha > 0.02f
         if (hasBg) {
-            val alphaInt = (style.bgAlpha * 255f).toInt().coerceIn(0, 255)
+            val alphaInt = (style.bgAlpha * safeOpacity * 255f).toInt().coerceIn(0, 255)
             val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = (style.bgColorArgb and 0x00FFFFFF) or (alphaInt shl 24)
             }
@@ -322,6 +325,13 @@ object NexoraProTextEngine {
             strokePaint?.let { canvas.drawText(line, cx, y, it) }
             canvas.drawText(line, cx, y, fillPaint)
             y += lineH
+        }
+        val safeRot = style.rotationDeg.coerceIn(-360f, 360f)
+        if (kotlin.math.abs(safeRot) > 0.5f) {
+            val matrix = android.graphics.Matrix().apply { postRotate(safeRot) }
+            val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
+            if (rotated !== bmp) bmp.recycle()
+            return rotated
         }
         return bmp
     }
