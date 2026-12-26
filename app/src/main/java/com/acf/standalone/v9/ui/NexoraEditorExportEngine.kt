@@ -233,7 +233,12 @@ object NexoraEditorExportEngine {
             CanvasBgMode.BLACK -> "Black"
         }
 
-        onProgress(5, "Rendering GL effects & exporting...")
+        val hasReversed = validClips.any { clipExtras[it.id]?.reversed == true }
+        onProgress(
+            5,
+            if (hasReversed) "Exporting (note: reverse frame pass pending, exporting forward)..."
+            else "Rendering GL effects & exporting..."
+        )
 
         return suspendCancellableCoroutine { cont ->
             cont.invokeOnCancellation {

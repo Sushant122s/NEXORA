@@ -161,13 +161,20 @@ fun NexoraV9HomeHub(
         if (uri != null) handlePickedMedia(uri, pendingToolId)
     }
 
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val capturedUri = result.data?.data
+        if (capturedUri != null) {
+            handlePickedMedia(capturedUri, "shoot")
+        }
+    }
+
     fun launchTool(toolId: String) {
         pendingToolId = toolId
         when (toolId) {
             "shoot" -> {
                 try {
                     val intent = Intent(MediaStore.ACTION_VIDEO_CAPTURE)
-                    context.startActivity(intent)
+                    cameraLauncher.launch(intent)
                 } catch (e: Exception) {
                     Toast.makeText(context, "Camera app nahi mila", Toast.LENGTH_SHORT).show()
                 }
