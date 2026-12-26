@@ -357,7 +357,9 @@ object NexoraEditorExportEngine {
                 audioPitch = ex.audioPitch.coerceIn(0.5f, 2f),
                 clipAnimationsJson = buildExportAnimJson(ex, clipCombos[c.id]),
                 outTransitionType = c.outTransition.type.name,
-                outTransitionDurationMs = c.outTransition.durationMs.coerceAtLeast(0L)
+                outTransitionDurationMs = c.outTransition.durationMs.coerceAtLeast(0L),
+                lutPath = cAdj.lutPath,
+                lutIntensity = cAdj.lutIntensity.coerceIn(0f, 1f)
             )
         }
 

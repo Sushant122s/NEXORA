@@ -32,7 +32,7 @@ object NexoraCapabilityRegistry {
         NexoraCapability("transitions_shared", "Shared Transitions (6 Core)", true, true, false, CapabilitySupport.PREVIEW_AND_EXPORT_BASIC, "150 catalog presets browsable & mappable to 6 core shared transitions; A/B overlap dissolve pending"),
         NexoraCapability("audio_srt", "Audio Tracks, Fade & SRT Captions", true, true, false, CapabilitySupport.FULL),
         NexoraCapability("silence_detection", "Local Silence Detection Engine", true, false, false, CapabilitySupport.PREVIEW_AND_EXPORT_BASIC, "Engine tested & wired to AUDIO_BEATS Silence button (timeline markers)"),
-        NexoraCapability("cube_lut", ".cube LUT Loader", true, false, false, CapabilitySupport.PREVIEW_AND_EXPORT_BASIC, "Bounded parser + picker wired (ColorAdjust offsets); per-pixel 3D LUT shader export pending"),
+        NexoraCapability("cube_lut", ".cube LUT 3D Shader", true, true, false, CapabilitySupport.FULL, "SHA-256 cached .cube import + real GLES 2.0 3D strip-atlas shader export (trilinear slice interpolation)"),
         NexoraCapability("smart_bug_detector", "A–Z Smart Bug Detector & Forensics", true, false, false, CapabilitySupport.FULL),
         NexoraCapability("gemini_assistant", "Gemini BYOK Editing Assistant", true, false, true, CapabilitySupport.REQUIRES_BYOK_API, "Requires user approval before timeline edits"),
         NexoraCapability("optical_flow", "True AI Optical Flow", false, false, false, CapabilitySupport.NOT_IMPLEMENTED, "Not claimed; bitrate boost labeled honestly as Bitrate+"),

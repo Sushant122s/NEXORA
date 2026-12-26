@@ -55,7 +55,9 @@ data class ColorAdjustState(
     val warmth: Float = 0f,       // -1f .. 1f
     val vignette: Float = 0f,     // 0f .. 1f
     val clarity: Float = 0f,      // 0f .. 1f
-    val autoEnhance: Boolean = false
+    val autoEnhance: Boolean = false,
+    val lutPath: String = "",
+    val lutIntensity: Float = 1f
 )
 
 enum class CanvasBgMode(val label: String) {

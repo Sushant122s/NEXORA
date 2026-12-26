@@ -42,6 +42,37 @@ object NexoraV9LutLoader {
         parseCubeText(text).getOrThrow()
     }
 
+    /**
+     * Reads, validates (<= 8 MB), and caches a .cube LUT inside app-private storage
+     * using a SHA-256 filename so projects can reliably reload and export the exact 3D LUT.
+     */
+    fun cacheCubeToAppStorage(context: Context, uri: Uri): Result<Pair<String, V9ParsedLut>> = runCatching {
+        val text = context.contentResolver.openInputStream(uri)?.use { stream ->
+            val buf = java.io.ByteArrayOutputStream()
+            val chunk = ByteArray(16 * 1024)
+            var total = 0L
+            while (true) {
+                val n = stream.read(chunk)
+                if (n <= 0) break
+                total += n
+                require(total <= MAX_CUBE_FILE_BYTES) { "LUT file exceeds 8 MB safety limit" }
+                buf.write(chunk, 0, n)
+            }
+            buf.toString(Charsets.UTF_8.name())
+        } ?: error("Cannot open .cube LUT stream")
+
+        val parsed = parseCubeText(text).getOrThrow()
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray(Charsets.UTF_8))
+        val hex = digest.take(12).joinToString("") { "%02x".format(it) }
+        val dir = java.io.File(context.filesDir, "nexora_luts").apply { mkdirs() }
+        val dest = java.io.File(dir, "lut_$hex.cube")
+        if (!dest.exists()) {
+            check(NexoraAtomicFile.writeUtf8Atomic(dest, text)) { "Failed to cache .cube LUT file" }
+        }
+        dest.absolutePath to parsed
+    }
+
     fun parseCubeText(rawText: String): Result<V9ParsedLut> = runCatching {
         require(rawText.length <= MAX_CUBE_FILE_BYTES) { "LUT text exceeds 8 MB safety limit" }
         var title = "Custom LUT"

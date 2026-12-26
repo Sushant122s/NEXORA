@@ -92,7 +92,9 @@ data class V9ClipExportOverrides(
     val audioPitch: Float = 1f,
     val clipAnimationsJson: String = "",
     val outTransitionType: String = "NONE",
-    val outTransitionDurationMs: Long = 0L
+    val outTransitionDurationMs: Long = 0L,
+    val lutPath: String = "",
+    val lutIntensity: Float = 1f
 )
 
 data class V9VideoOverlaySpec(
@@ -333,6 +335,16 @@ object NexoraV9ExportEngine {
                     NexoraSfxSynthesizer.buildTimedSfxMixWav(context, sfxClips, probedDurationMs.coerceAtLeast(1000L))
                 }.getOrNull()
             } else null
+            // Pre-parse per-clip .cube LUT files on IO thread (zero disk I/O on GL/main thread)
+            val preParsedLuts = mutableMapOf<String, V9ParsedLut>()
+            clipOverrides.values.map { it.lutPath }.filter { it.isNotBlank() }.distinct().forEach { path ->
+                runCatching {
+                    val f = File(path)
+                    if (f.exists() && f.isFile && f.length() in 1L..(8L * 1024L * 1024L)) {
+                        preParsedLuts[path] = NexoraV9LutLoader.parseCubeText(f.readText(Charsets.UTF_8)).getOrThrow()
+                    }
+                }
+            }
             if (activeJobId != jobId) {
                 runCatching { sfxMixWav?.delete() }
                 return@execute
@@ -363,7 +375,9 @@ object NexoraV9ExportEngine {
                     effMaskSize: Float,
                     effMaskInvert: Boolean,
                     effChromaColor: Int,
-                    sharedOverlays: List<TextureOverlay>
+                    sharedOverlays: List<TextureOverlay>,
+                    effLutPath: String = "",
+                    effLutIntensity: Float = 1f
                 ): MutableList<Effect> {
                     val effects = mutableListOf<Effect>()
                     val effBright = effSnap.brightness.coerceIn(-0.9f, 0.9f)
@@ -462,6 +476,11 @@ object NexoraV9ExportEngine {
                                 exposure = effSnap.exposure
                             )
                         )
+                    }
+                    if (effLutPath.isNotBlank()) {
+                        preParsedLuts[effLutPath]?.let { parsedLut ->
+                            effects.add(NexoraCubeLutGlEffect(parsedLut, effLutIntensity.coerceIn(0f, 1f)))
+                        }
                     }
                     val effSpeed = effSpeedRaw.coerceIn(0.25f, 3.0f)
                     if (abs(effSpeed - 1f) > 0.02f) {
@@ -771,7 +790,9 @@ object NexoraV9ExportEngine {
                             effMaskSize = ov?.maskSize ?: maskSize,
                             effMaskInvert = ov?.maskInvert ?: maskInvert,
                             effChromaColor = ov?.chromaColorMode ?: chromaColorMode,
-                            sharedOverlays = overlays
+                            sharedOverlays = overlays,
+                            effLutPath = ov?.lutPath.orEmpty(),
+                            effLutIntensity = ov?.lutIntensity ?: 1f
                         )
                         val exportAnimStack = NexoraAnimationEngine.fromJson(ov?.clipAnimationsJson ?: clipAnimationsJson)
                         val exportFxStack = NexoraEffectsEngine.fromJson(clipEffectsJson)
@@ -896,7 +917,9 @@ object NexoraV9ExportEngine {
                         effMaskSize = maskSize,
                         effMaskInvert = maskInvert,
                         effChromaColor = chromaColorMode,
-                        sharedOverlays = overlays
+                        sharedOverlays = overlays,
+                        effLutPath = (clipOverrides[clips.firstOrNull()?.id] ?: clipOverrides.values.firstOrNull())?.lutPath.orEmpty(),
+                        effLutIntensity = (clipOverrides[clips.firstOrNull()?.id] ?: clipOverrides.values.firstOrNull())?.lutIntensity ?: 1f
                     )
                     val singleMime = NexoraMediaSourceRouter.resolveMimeType(context, videoUri, "")
                     val singleIsImage = NexoraMediaSourceRouter.isImageClipForExport(

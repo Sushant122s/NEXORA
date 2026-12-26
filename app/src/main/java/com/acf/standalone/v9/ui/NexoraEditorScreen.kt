@@ -1741,6 +1741,17 @@ fun NexoraEditorScreen(
                     Toast.makeText(context, "Select a clip first", Toast.LENGTH_SHORT).show()
                 }
             },
+            onApplyLutFile = { cachedPath, lut ->
+                val target = selectedClip ?: activeClip
+                if (target != null) {
+                    pushUndo()
+                    // Save exact cached .cube path for real GLES 2.0 3D LUT shader export (no double-grading)
+                    val nextAdj = target.adjust.copy(lutPath = cachedPath, lutIntensity = 1f)
+                    clips = clips.map { if (it.id == target.id) it.copy(adjust = nextAdj) else it }
+                } else {
+                    Toast.makeText(context, "Select a clip first", Toast.LENGTH_SHORT).show()
+                }
+            },
             onApplyLut = { lut ->
                 val target = selectedClip ?: activeClip
                 if (target != null) {

@@ -107,6 +107,8 @@ object NexoraProjectPersistence {
                         put("vignette", c.adjust.vignette.toDouble())
                         put("clarity", c.adjust.clarity.toDouble())
                         put("autoEnhance", c.adjust.autoEnhance)
+                        put("lutPath", c.adjust.lutPath)
+                        put("lutIntensity", c.adjust.lutIntensity.toDouble())
                     })
                     val kfArr = JSONArray()
                     c.keyframes.forEach { kf ->
@@ -296,7 +298,9 @@ object NexoraProjectPersistence {
                             warmth = adjO.optDouble("warmth", 0.0).toFloat(),
                             vignette = adjO.optDouble("vignette", 0.0).toFloat(),
                             clarity = adjO.optDouble("clarity", 0.0).toFloat(),
-                            autoEnhance = adjO.optBoolean("autoEnhance", false)
+                            autoEnhance = adjO.optBoolean("autoEnhance", false),
+                            lutPath = adjO.optString("lutPath", ""),
+                            lutIntensity = adjO.optDouble("lutIntensity", 1.0).toFloat().coerceIn(0f, 1f)
                         ) else ColorAdjustState(),
                         outTransition = ClipTransition(
                             type = runCatching { TransitionType.valueOf(o.optString("outTrType")) }.getOrDefault(TransitionType.NONE),

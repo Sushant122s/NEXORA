@@ -56,6 +56,7 @@ fun NexoraProCatalogBrowserDialog(
     onApplyAnimation: ((V9ClipAnimPreset) -> Unit)? = null,
     onApplyTransition: ((NexoraTransitionPreset) -> Unit)? = null,
     onApplyLut: ((V9ParsedLut) -> Unit)? = null,
+    onApplyLutFile: ((String, V9ParsedLut) -> Unit)? = null,
     onPickVideoFromHome: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
@@ -85,12 +86,21 @@ fun NexoraProCatalogBrowserDialog(
         lutStatus = "Parsing .cube LUT..."
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                NexoraV9LutLoader.parseCubeLut(context, uri)
+                if (onApplyLutFile != null) {
+                    NexoraV9LutLoader.cacheCubeToAppStorage(context, uri)
+                } else {
+                    NexoraV9LutLoader.parseCubeLut(context, uri).map { "" to it }
+                }
             }
-            result.onSuccess { lut ->
-                onApplyLut?.invoke(lut)
+            result.onSuccess { (cachedPath, lut) ->
+                if (onApplyLutFile != null && cachedPath.isNotBlank()) {
+                    onApplyLutFile(cachedPath, lut)
+                } else {
+                    onApplyLut?.invoke(lut)
+                }
                 val dims = if (lut.is3D) "3D ${lut.size}³" else "1D ${lut.size}"
-                val msg = "Applied $dims LUT: ${lut.title}"
+                val shaderTag = if (cachedPath.isNotBlank()) " · 3D GL shader export active" else ""
+                val msg = "Applied $dims LUT: ${lut.title}$shaderTag"
                 lutStatus = msg
                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             }.onFailure { err ->
@@ -162,7 +172,7 @@ fun NexoraProCatalogBrowserDialog(
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (!browseOnly && onApplyLut != null) {
+                        if (!browseOnly && (onApplyLutFile != null || onApplyLut != null)) {
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
@@ -350,7 +360,7 @@ fun NexoraProCatalogBrowserDialog(
 
                 // Honest fidelity footer
                 Text(
-                    text = "Note: FX & .cube LUT apply normalized ColorAdjust + matching overlay preset. Full per-pixel 3D LUT shader export & A/B overlap dissolve remain planned.",
+                    text = "3D .cube LUTs export through a real GLES 2.0 strip-atlas trilinear shader. Catalog FX apply normalized ColorAdjust + matching overlay preset; A/B overlap cross-dissolve remains planned.",
                     color = scheme.onSurfaceVariant,
                     fontSize = 10.sp,
                     lineHeight = 13.sp
