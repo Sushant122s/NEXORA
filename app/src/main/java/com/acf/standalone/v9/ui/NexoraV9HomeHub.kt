@@ -938,7 +938,47 @@ fun NexoraV9HomeHub(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { coverBitmap = null }) { Text("Done", color = NexoraTheme.AccentCyan) }
+                TextButton(onClick = {
+                    val fileName = "NEXORA_Cover_${System.currentTimeMillis()}.png"
+                    val saveRes = runCatching {
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                            val values = android.content.ContentValues().apply {
+                                put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                                put(MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/NEXORA")
+                                put(MediaStore.Images.Media.IS_PENDING, 1)
+                            }
+                            val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                                ?: error("MediaStore insert failed")
+                            context.contentResolver.openOutputStream(uri)?.use { out ->
+                                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                            } ?: error("OutputStream null")
+                            values.clear()
+                            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                            context.contentResolver.update(uri, values, null, null)
+                            fileName
+                        } else {
+                            val dir = java.io.File(
+                                android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES),
+                                "NEXORA"
+                            ).apply { mkdirs() }
+                            val f = java.io.File(dir, fileName)
+                            java.io.FileOutputStream(f).use { out ->
+                                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                            }
+                            f.name
+                        }
+                    }
+                    saveRes.onSuccess { savedName ->
+                        showSingleHomeToast(context, "Saved: $savedName")
+                        coverBitmap = null
+                    }.onFailure { err ->
+                        showSingleHomeToast(context, "Save failed: ${err.localizedMessage ?: "error"}")
+                    }
+                }) { Text("Save PNG", color = NexoraTheme.AccentCyan) }
+            },
+            dismissButton = {
+                TextButton(onClick = { coverBitmap = null }) { Text("Close", color = NexoraTheme.TextSecondary) }
             }
         )
     }
