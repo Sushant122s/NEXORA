@@ -105,6 +105,7 @@ fun NexoraV9HomeHub(
     var showCrashDialog by remember { mutableStateOf(false) }
     var showDiagnosticCenter by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
+    var showCatalogBrowser by remember { mutableStateOf(false) }
     var showOnboarding by remember { mutableStateOf(!appPrefs.onboardingCompleted) }
     var crashTick by remember { mutableIntStateOf(0) }
 
@@ -515,6 +516,22 @@ fun NexoraV9HomeHub(
                 HomeTab.TEMPLATES -> {
                     Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Templates", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(heroGradient)
+                                .clickable { showCatalogBrowser = true }
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Pro Catalog · 450 Presets", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("150 FX · 150 Animations · 150 Transitions + .cube LUT", color = Color.White.copy(alpha = 0.88f), fontSize = 11.sp)
+                            }
+                            Text("Browse ›", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
                         Text("Quick local presets — pick your video to apply:", color = NexoraTheme.TextSecondary, fontSize = 12.sp)
                         val presets = listOf(
                             "Reel Beat Sync (9:16)" to "autocut",
@@ -934,6 +951,17 @@ fun NexoraV9HomeHub(
 
     if (showHelpDialog) {
         NexoraHelpCenterDialog(onDismiss = { showHelpDialog = false })
+    }
+
+    if (showCatalogBrowser) {
+        NexoraProCatalogBrowserDialog(
+            browseOnly = true,
+            onPickVideoFromHome = {
+                showCatalogBrowser = false
+                launchTool("new_video")
+            },
+            onDismiss = { showCatalogBrowser = false }
+        )
     }
 
     if (showOnboarding) {

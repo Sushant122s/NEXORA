@@ -170,6 +170,7 @@ fun NexoraEditorScreen(
     val scope = rememberCoroutineScope()
     var showExportDialog by remember { mutableStateOf(false) }
     var showGeminiChatDialog by remember { mutableStateOf(false) }
+    var showProCatalogDialog by remember { mutableStateOf(false) }
     var exportPercent by remember { mutableIntStateOf(0) }
     var exportStatus by remember { mutableStateOf("") }
     var exportResult by remember { mutableStateOf<ExportResult?>(null) }
@@ -981,6 +982,7 @@ fun NexoraEditorScreen(
                     activeParitySheet = if (activeParitySheet == "ExportSettings") null else "ExportSettings"
                 },
                 onOpenGemini = { showGeminiChatDialog = true },
+                onOpenCatalog = { showProCatalogDialog = true },
                 onExportClick = {
                     if (isPlaying) startOrPausePlayback()
                     showExportDialog = true
@@ -1678,6 +1680,78 @@ fun NexoraEditorScreen(
                 }
             },
             onDismiss = { showGeminiChatDialog = false }
+        )
+    }
+
+    if (showProCatalogDialog) {
+        NexoraProCatalogBrowserDialog(
+            onApplyFx = { fx ->
+                val idx = clips.indexOfFirst { it.id == selectedClipId }.takeIf { it >= 0 } ?: activeClipIndex
+                val target = clips.getOrNull(idx)
+                if (target != null) {
+                    pushUndo()
+                    val nextAdj = NexoraProCatalogMapper.applyFxToColorAdjust(fx, target.adjust)
+                    clips = clips.map { if (it.id == target.id) it.copy(adjust = nextAdj) else it }
+                    val overlayPreset = NexoraProCatalogMapper.mapFxToOverlayEffectPreset(fx)
+                    if (overlayPreset != null) {
+                        val startMs = clips.take(idx).sumOf { it.timelineDurationMs }
+                        val added = EditorEffectItem(
+                            preset = overlayPreset,
+                            startTimelineMs = startMs,
+                            durationMs = target.timelineDurationMs.coerceAtLeast(1000L),
+                            intensity = 0.65f,
+                            targetObject = "Main video"
+                        )
+                        effectItems = effectItems + added
+                        selectedEffectId = added.id
+                    }
+                    Toast.makeText(context, "Applied FX: ${fx.label}", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Select a clip first", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onApplyAnimation = { anim ->
+                val target = selectedClip ?: activeClip
+                if (target != null) {
+                    pushUndo()
+                    val mode = NexoraProCatalogMapper.mapAnimPresetToClipAnimMode(anim)
+                    val cur = clipProExtrasMap[target.id] ?: ClipProExtras()
+                    val nextAnim = when {
+                        anim.mode.equals("In", true) -> cur.anim.copy(inAnim = mode)
+                        anim.mode.equals("Out", true) -> cur.anim.copy(outAnim = mode)
+                        else -> cur.anim.copy(inAnim = mode, outAnim = mode)
+                    }
+                    clipProExtrasMap[target.id] = cur.copy(anim = nextAnim)
+                    Toast.makeText(context, "Applied ${anim.mode} anim: ${anim.label}", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Select a clip first", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onApplyTransition = { tr ->
+                val idx = clips.indexOfFirst { it.id == selectedClipId }.takeIf { it >= 0 } ?: activeClipIndex
+                val target = clips.getOrNull(idx)
+                if (target != null) {
+                    pushUndo()
+                    val mapped = NexoraProCatalogMapper.mapTransitionPresetToType(tr)
+                    clips = clips.mapIndexed { i, c ->
+                        if (i == idx) c.copy(outTransition = ClipTransition(type = mapped, durationMs = 500L)) else c
+                    }
+                    Toast.makeText(context, "Applied transition: ${tr.name} → ${mapped.label}", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Select a clip first", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onApplyLut = { lut ->
+                val target = selectedClip ?: activeClip
+                if (target != null) {
+                    pushUndo()
+                    val nextAdj = NexoraProCatalogMapper.applyLutToColorAdjust(lut, target.adjust)
+                    clips = clips.map { if (it.id == target.id) it.copy(adjust = nextAdj) else it }
+                } else {
+                    Toast.makeText(context, "Select a clip first", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDismiss = { showProCatalogDialog = false }
         )
     }
 
@@ -2854,6 +2928,7 @@ private fun NexoraEditorTopBar(
     onClose: () -> Unit,
     onToggleExportSettings: () -> Unit,
     onOpenGemini: () -> Unit = {},
+    onOpenCatalog: () -> Unit = {},
     onExportClick: () -> Unit
 ) {
     Row(
@@ -2861,13 +2936,23 @@ private fun NexoraEditorTopBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.weight(1f).padding(end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Box(modifier = Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF1E2433)).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
                 Text("✕", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
-            Text(initialLabel, color = Color(0xFFCBD5E1), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 115.dp))
+            Text(initialLabel, color = Color(0xFFCBD5E1), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF1E2433))
+                    .border(1.dp, cyan.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                    .clickable(onClick = onOpenCatalog)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            ) { Text("FX", color = cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
             NexoraAnimatedIconButton(
                 icon = "✦",
                 motion = NexoraIconMotion.PULSE_GLOW,
