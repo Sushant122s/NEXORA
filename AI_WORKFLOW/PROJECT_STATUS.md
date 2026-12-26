@@ -8,14 +8,14 @@
 |---|---|
 | Repository | `https://github.com/Sushant122s/NEXORA` |
 | Primary Branch | `main` |
-| Latest Code Commit | `4e0fd6b` (`TASK-0006` §13 image clip routing fix + diagnostics + tests) / `2d63f8a` (release bump) |
-| Latest Release Tag | `v10.0.19-production` (`versionCode 1019`) |
-| `app/build.gradle` Version | `versionName '10.0.19-production'` / `versionCode 1019` |
+| Latest Code Commit | `0ac9ee4` + `4d93894` (`TASK-0007` A–Z Smart Bug Detector + 6 `NewApi` fixes) / `1c63118` (release bump) |
+| Latest Release Tag | `v10.0.20-production` (`versionCode 1020`) |
+| `app/build.gradle` Version | `versionName '10.0.20-production'` / `versionCode 1020` |
 | SDK Config | `minSdk 24`, `compileSdk 34`, `targetSdk 34`, `abiFilters 'arm64-v8a'` |
-| Latest Published Release | `https://github.com/Sushant122s/NEXORA-Releases/releases/tag/v10.0.19-production` (`NEXORA.apk`: 85,291,846 bytes, SHA-256: `3d05516bc7d1ffd07c4b1c5885c03c44f62a5727c0b39841e9b4efc57ffb5a2b`) |
-| Latest `main` CI Run | `51952823949` (`success`, `4e0fd6b`) — `https://github.com/Sushant122s/NEXORA/actions/runs/51952823949` |
-| Latest Release CI Run | `51953550426` (`success`, all 3 jobs, `v10.0.19-production`) — `https://github.com/Sushant122s/NEXORA/actions/runs/51953550426` |
-| Latest Android Lint Report | `285 errors, 253 warnings` (non-blocking CI artifact `nexora-lint-report` on run `51952823949`; 0 new `NewApi`/runtime errors in modified files) |
+| Latest Published Release | `https://github.com/Sushant122s/NEXORA-Releases/releases/tag/v10.0.20-production` (`NEXORA.apk`: 85,344,134 bytes, SHA-256: `60680b08fc3aad8197d72c9c7b8699e64177925eeb084223be087978d0e4197b`) |
+| Latest `main` CI Run | `51956659862` (`success`, `4d93894`) — `https://github.com/Sushant122s/NEXORA/actions/runs/51956659862` |
+| Latest Release CI Run | `51957334455` (`success`, all 3 jobs, `v10.0.20-production`) — `https://github.com/Sushant122s/NEXORA/actions/runs/51957334455` |
+| Latest Android Lint Report | `279 errors (0 NewApi!), 253 warnings` (CI artifacts `nexora-lint-report` & `nexora-ci-diagnostics`) |
 | Application ID | `com.nexora.standalone.v6` |
 | Namespace | `com.acf.standalone` |
 | Build & Test Policy | GitHub Actions only (no local Gradle builds or local APK signing) |
@@ -38,6 +38,7 @@
 | `TASK-0004` | `TASK-0004_PROFESSIONAL_CAPCUT_LEVEL_EDITOR_TRANSFORMATION.md` (PR #4, open) | Pro CapCut-Level Editor Milestone + OTA `v10.0.16-production` | `COMPLETED` | `2026-12-26` | `RPT-0005` |
 | `TASK-0005` | `TASK-0005_PROFESSIONAL_COMPOSITING_RENDERING.md` (PR #5 — **MERGED** at `a11a1fa`) | Multi-Video PIP, Transitions & Rendering + OTA `v10.0.17-production` | `COMPLETED` | `2026-12-26` | `RPT-0006` |
 | `TASK-0006` | `TASK-0006_PRO_EDITOR_COMPLETION.md` (PR #6 — **MERGED** at `60be5e0`; PR #7 §13 — **MERGED** at `577e34c`) | Pro Editor Completion, CI Lint & §13 Image Playback Fix + OTA `v10.0.19-production` | `COMPLETED` | `2026-12-26` | `RPT-0007` |
+| `TASK-0007` | `TASK-0007_SMART_BUG_DETECTOR.md` (PR #8 — **MERGED** at `770013e`) | NEXORA A–Z Smart Bug Detector, 6 `NewApi` Fixes & CI Diagnostics + OTA `v10.0.20-production` | `COMPLETED` | `2026-12-26` | `RPT-0008` |
 
 ## Report History (`ANTIGRAVITY_TO_CHATGPT/`)
 
@@ -50,13 +51,14 @@
 | `RPT-0005` | `RPT-0005_ADVANCED_EDITOR_PARITY.md` | `TASK-0004` | `COMPLETED` | Real FFmpeg reverse pass (`BUG-007`), multi-image overlays, 25/50fps fix, preflight check, AMOLED Material 3 theme + 5 tests; OTA `v10.0.16-production` (`51941562119` green) | `2026-12-26` |
 | `RPT-0006` | `RPT-0006_PROFESSIONAL_COMPOSITING_RENDERING.md` | `TASK-0005` | `COMPLETED` | Multi-video PIP (`V9VideoOverlaySpec` + dynamic compositor), exported transitions (`NexoraTransitionMath`), reverse cancel + URI-hash cache, two-pass bitmap downsampling + 5 tests; OTA `v10.0.17-production` (`51943731337` green) | `2026-12-26` |
 | `RPT-0007` | `RPT-0007_PRO_EDITOR_COMPLETION.md` | `TASK-0006` | `COMPLETED` | Transition preview/export parity, per-PIP fields, trailing-silence fix, LUT guard, `NexoraEditorDialogs.kt`, CI Lint report (`v10.0.18`, `51946879416`) + **§13 image/freeze ExoPlayer routing fix, MIME-aware ImageAssetLoader export, recoverable error banner, safe breadcrumbs/diagnostics & 5 tests (`v10.0.19`, `51953550426` green)** | `2026-12-26` |
+| `RPT-0008` | `RPT-0008_SMART_BUG_DETECTOR.md` | `TASK-0007` | `COMPLETED` | A–Z Smart Bug Detector (21 real read-only checks A–R, stable SHA-256 fingerprints, NEW/KNOWN/RESOLVED/REGRESSED/UNVERIFIED, atomic history, redacted MD/JSON share, Compose UI), fixed ALL 6 real `NewApi` errors (`newApiErrors: 0`), CI `nexora-ci-diagnostics` JSON + 6 tests; OTA `v10.0.20-production` (`51957334455` green) | `2026-12-26` |
 
 ## Pending / Next IDs
 
-- **Next Task ID:** `TASK-0007`
-- **Next Report ID:** `RPT-0008`
+- **Next Task ID:** `TASK-0008`
+- **Next Report ID:** `RPT-0009`
 - **Open Notes for ChatGPT:**
-  1. OTA **`v10.0.19-production` (`1019`)** is live — fixes `vivo V2321` / SDK 35 `IMG-20261226-WA0002.jpg` `ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED` (`device testing: NOT RUN`).
-  2. PR #1, #3, #5, #6, #7 are **MERGED**; PR #2 and #4 remain open for owner merge.
-  3. See `RPT-0007` §8 for exact root cause, files, CI/lint (`285 errors, 253 warnings`), tests, and live `latest.json` SHA-256 verification.
+  1. OTA **`v10.0.20-production` (`1020`)** is live — includes both the `v10.0.19` image playback crash fix AND the A–Z Smart Bug Detector (`device testing: NOT RUN`).
+  2. PR #1, #3, #5, #6, #7, #8 are **MERGED**; PR #2 and #4 remain open for owner merge.
+  3. All 6 real `NewApi` errors are fixed (**`newApiErrors: 0`**); remaining 279 errors are strictly pre-existing Media3 `UnsafeOptInUsageError`. See `RPT-0008` for full details and recommended `TASK-0008`.
   4. Manually review and run `SUPABASE_V10_SECURITY_AND_ADMIN.sql` only after verifying live Supabase schema + DB backup.
