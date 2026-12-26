@@ -1787,6 +1787,7 @@ private fun queryFileName(context: Context, uri: Uri): String {
 }
 
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 private fun NexoraLiveAudioEqEffect(
     exoPlayer: ExoPlayer,
