@@ -274,7 +274,7 @@ object NexoraDiagnosticRegistry {
                 val fade = NexoraTransitionMath.evaluateOutTransition("BLACK_FADE", 1f)
                 val flash = NexoraTransitionMath.evaluateOutTransition("WHITE_FLASH", 0.5f)
                 val zoom = NexoraTransitionMath.evaluateOutTransition("ZOOM_IN", 1f)
-                val ok = fade.blackAlpha >= 0.9f && flash.whiteAlpha > 0f && zoom.scaleX > 1f
+                val ok = fade.blackAlpha >= 0.9f && flash.whiteAlpha > 0f && zoom.scale > 1f
                 NexoraDiagnosticResult(
                     checkId = "D_TRANSITION_MATH",
                     module = DiagnosticModule.D_TIMELINE_EDITING,
@@ -282,7 +282,7 @@ object NexoraDiagnosticRegistry {
                     status = if (ok) DiagnosticStatus.PASS else DiagnosticStatus.FAIL,
                     severity = if (ok) DiagnosticSeverity.INFO else DiagnosticSeverity.MEDIUM,
                     summary = if (ok) "Transition curves produce valid preview/export transforms." else "Transition math produced unexpected bounds.",
-                    evidence = "fadeAlpha=${fade.blackAlpha}, flashAlpha=${flash.whiteAlpha}, zoomX=${zoom.scaleX}",
+                    evidence = "fadeAlpha=${fade.blackAlpha}, flashAlpha=${flash.whiteAlpha}, zoomScale=${zoom.scale}",
                     errorSignature = if (ok) "" else "TRANSITION_MATH_FAIL"
                 )
             },
@@ -316,7 +316,7 @@ object NexoraDiagnosticRegistry {
                 }
             },
             simpleCheck("E_EXPORT_PREFLIGHT", DiagnosticModule.E_EXPORT_RENDERING, "Export Preflight & FPS Validation") {
-                val res = NexoraExportPreflight.checkDeviceStorage(appCtx, durationMs = 10_000L, bitrateMbps = 12, exportFps = 30)
+                val res = NexoraExportPreflight.checkDeviceStorage(appCtx, durationMs = 10_000L, bitrateMbps = 12, targetFps = 30)
                 val fpsOk = listOf(24, 25, 30, 50, 60).all { NexoraV9ExportEngine.isSupportedFrameDropFps(it) }
                 if (res.isSuccess && fpsOk) {
                     NexoraDiagnosticResult(
