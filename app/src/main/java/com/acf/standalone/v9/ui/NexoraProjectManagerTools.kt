@@ -52,7 +52,7 @@ object NexoraProjectDraftManager {
 
     fun listDrafts(context: Context): List<NexoraDraftInfo> {
         val dir = projectsDir(context)
-        val files = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".json") }.orEmpty()
+        val files = dir.listFiles()?.filter { it.isFile && it.name.startsWith("proj_") && it.name.endsWith(".json") }.orEmpty()
         return files.mapNotNull { file ->
             try {
                 val root = JSONObject(file.readText())

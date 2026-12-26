@@ -12,7 +12,8 @@ class NexoraDiagnosticCoordinator(
     private val checks: List<NexoraDiagnosticCheck>,
     private val historyFile: File? = null,
     private val isEditorBusy: () -> Boolean = { false },
-    private val limitations: List<String> = emptyList()
+    private val limitations: List<String> = emptyList(),
+    private val forensicProvider: (() -> ProjectDirectoryForensicAudit)? = null
 ) {
     private val running = AtomicBoolean(false)
 
@@ -156,7 +157,8 @@ class NexoraDiagnosticCoordinator(
                 lowCount = activeIssues.count { it.severity == DiagnosticSeverity.LOW },
                 results = results,
                 limitations = limitations,
-                cancelled = cancelled
+                cancelled = cancelled,
+                forensicAudit = runCatching { forensicProvider?.invoke() }.getOrNull()
             )
 
             if (historyFile != null && !cancelled) {

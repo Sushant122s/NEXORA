@@ -39,6 +39,23 @@ object NexoraDiagnosticRegistry {
     fun historyFile(context: Context): File =
         File(context.filesDir, HISTORY_RELATIVE_PATH)
 
+    fun projectsDir(context: Context): File =
+        File(context.filesDir, "nexora_v9_projects")
+
+    fun runProjectForensics(context: Context): ProjectDirectoryForensicAudit {
+        val appCtx = context.applicationContext
+        return NexoraProjectForensics.auditDirectory(
+            dir = projectsDir(appCtx),
+            dirRelativePath = "nexora_v9_projects",
+            isMediaReadable = { uriStr ->
+                runCatching {
+                    val uri = Uri.parse(uriStr)
+                    NexoraMediaSourceRouter.canReadStream(appCtx, uri)
+                }.getOrDefault(false)
+            }
+        )
+    }
+
     fun defaultLimitations(): List<String> = listOf(
         "On-device scanner runs read-only checks and cannot inspect full Kotlin/Java source defects; review CI artifact nexora-ci-diagnostics.json for source-level Lint & build diagnostics.",
         "Cloud backend/Supabase RLS, billing, and live AI API requests are intentionally not called during scans to avoid cost, data upload, or destructive side effects.",
@@ -385,62 +402,76 @@ object NexoraDiagnosticRegistry {
                 )
             },
 
-            // === H. Project Management ===
-            simpleCheck("H_PROJECT_JSON_INTEGRITY", DiagnosticModule.H_PROJECT_MANAGEMENT, "Saved Project Files Integrity (Read-Only)", quickEligible = true) {
-                val dir = File(appCtx.filesDir, "nexora_v9_projects")
-                if (!dir.exists()) {
-                    NexoraDiagnosticResult(
-                        checkId = "H_PROJECT_JSON_INTEGRITY",
+            // === H. Project Management (Deep Forensic Analysis) ===
+            simpleCheck("H_PROJECT_MIGRATION_AUDIT", DiagnosticModule.H_PROJECT_MANAGEMENT, "Project & Extras Forensic Migration Audit", quickEligible = true) {
+                val audit = runProjectForensics(appCtx)
+                val mig = audit.migrationAudit
+                val details = linkedMapOf(
+                    "directory" to audit.directoryRelativePath,
+                    "totalJsonFiles" to audit.totalJsonFiles.toString(),
+                    "projFiles" to audit.projFilesCount.toString(),
+                    "extrasFiles" to audit.extrasFilesCount.toString(),
+                    "corruptFiles" to audit.corruptFilesCount.toString(),
+                    "recoverableWithBackup" to audit.recoverableWithBackupCount.toString(),
+                    "v1Total" to mig.v1Total.toString(),
+                    "v1ValidMigratable" to mig.v1Migratable.toString(),
+                    "v1Corrupt" to mig.v1Corrupt.toString(),
+                    "v2Valid" to mig.v2Valid.toString(),
+                    "v2Corrupt" to mig.v2Corrupt.toString(),
+                    "extrasValid" to mig.extrasValid.toString(),
+                    "extrasNoVersion" to mig.extrasLegacyNoVersion.toString(),
+                    "tmpOrphans" to mig.tmpOrphanFiles.size.toString(),
+                    "simulatedMigrationOk" to mig.simulatedMigrationOkCount.toString(),
+                    "simulatedMigrationFail" to mig.simulatedMigrationFailCount.toString()
+                )
+                val summaryMsg = "Scanned ${audit.totalJsonFiles} JSON (${audit.projFilesCount} proj, ${audit.extrasFilesCount} extras): " +
+                    "${audit.corruptFilesCount} corrupt, ${audit.warningFilesCount} warn, ${mig.v1Migratable} V1 safely migratable, ${audit.recoverableWithBackupCount} recoverable via .bak."
+                val corruptNames = audit.files.filter { it.status == ForensicStatus.CORRUPT }.joinToString(", ") { it.fileName }
+                when {
+                    audit.corruptFilesCount > 0 -> NexoraDiagnosticResult(
+                        checkId = "H_PROJECT_MIGRATION_AUDIT",
                         module = DiagnosticModule.H_PROJECT_MANAGEMENT,
-                        title = "Saved Project Files Integrity (Read-Only)",
-                        status = DiagnosticStatus.PASS,
-                        summary = "No saved project files yet (clean state).",
-                        evidence = "projects=0"
+                        title = "Project & Extras Forensic Migration Audit",
+                        status = DiagnosticStatus.FAIL,
+                        severity = DiagnosticSeverity.HIGH,
+                        summary = summaryMsg,
+                        evidence = "corrupt=[$corruptNames], tmpOrphans=${mig.tmpOrphanFiles.size}",
+                        relativePath = audit.directoryRelativePath,
+                        rootCauseLabel = "CONFIRMED",
+                        rootCause = "One or more project/extras JSON files failed strict parsing or schema validation (see per-file forensic checks below).",
+                        userImpact = "Affected draft(s) or companion FX/track extras may not load completely.",
+                        suggestedFix = "Inspect each individual H_FILE_* check below for exact line/column error and .bak recovery status (no files were modified).",
+                        limitation = "Read-only scan; never automatically restores or overwrites user project files.",
+                        errorSignature = "FORENSIC_CORRUPT_PROJECTS",
+                        details = details
                     )
-                } else {
-                    val jsonFiles = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".json") }.orEmpty()
-                    val tmpOrphans = dir.listFiles()?.count { it.isFile && it.name.endsWith(".tmp") } ?: 0
-                    var corrupt = 0
-                    var legacyV1 = 0
-                    jsonFiles.forEach { f ->
-                        val ok = runCatching {
-                            val obj = JSONObject(f.readText())
-                            if (obj.optInt("version", 1) < NexoraProjectPersistence.SCHEMA_VERSION) legacyV1++
-                            obj.has("clips")
-                        }.getOrDefault(false)
-                        if (!ok) corrupt++
-                    }
-                    when {
-                        corrupt > 0 -> NexoraDiagnosticResult(
-                            checkId = "H_PROJECT_JSON_INTEGRITY",
-                            module = DiagnosticModule.H_PROJECT_MANAGEMENT,
-                            title = "Saved Project Files Integrity (Read-Only)",
-                            status = DiagnosticStatus.FAIL,
-                            severity = DiagnosticSeverity.HIGH,
-                            summary = "$corrupt corrupt project JSON file(s) detected (not deleted).",
-                            evidence = "total=${jsonFiles.size}, corrupt=$corrupt, legacyV1=$legacyV1, tmpOrphans=$tmpOrphans",
-                            suggestedFix = "Open project to attempt automatic .bak recovery.",
-                            errorSignature = "CORRUPT_PROJECT_JSON"
-                        )
-                        tmpOrphans > 0 -> NexoraDiagnosticResult(
-                            checkId = "H_PROJECT_JSON_INTEGRITY",
-                            module = DiagnosticModule.H_PROJECT_MANAGEMENT,
-                            title = "Saved Project Files Integrity (Read-Only)",
-                            status = DiagnosticStatus.WARNING,
-                            severity = DiagnosticSeverity.LOW,
-                            summary = "$tmpOrphans orphaned .tmp autosave file(s) found alongside ${jsonFiles.size} valid project(s).",
-                            evidence = "total=${jsonFiles.size}, legacyV1=$legacyV1, tmpOrphans=$tmpOrphans",
-                            errorSignature = "ORPHAN_PROJECT_TMP"
-                        )
-                        else -> NexoraDiagnosticResult(
-                            checkId = "H_PROJECT_JSON_INTEGRITY",
-                            module = DiagnosticModule.H_PROJECT_MANAGEMENT,
-                            title = "Saved Project Files Integrity (Read-Only)",
-                            status = DiagnosticStatus.PASS,
-                            summary = "All ${jsonFiles.size} saved project JSON file(s) parse cleanly.",
-                            evidence = "total=${jsonFiles.size}, legacyV1=$legacyV1, tmpOrphans=0"
-                        )
-                    }
+                    audit.warningFilesCount > 0 || mig.tmpOrphanFiles.isNotEmpty() -> NexoraDiagnosticResult(
+                        checkId = "H_PROJECT_MIGRATION_AUDIT",
+                        module = DiagnosticModule.H_PROJECT_MANAGEMENT,
+                        title = "Project & Extras Forensic Migration Audit",
+                        status = DiagnosticStatus.WARNING,
+                        severity = DiagnosticSeverity.MEDIUM,
+                        summary = summaryMsg,
+                        evidence = "warnings=${audit.warningFilesCount}, tmpOrphans=${mig.tmpOrphanFiles.joinToString()}",
+                        relativePath = audit.directoryRelativePath,
+                        rootCauseLabel = "CONFIRMED",
+                        rootCause = "All JSON parsed cleanly; warnings indicate missing media references, duplicate IDs, unknown files, or orphaned .tmp files.",
+                        suggestedFix = "Inspect flagged H_FILE_* checks below to relink missing media.",
+                        limitation = "Read-only scan; never modifies original files.",
+                        errorSignature = "FORENSIC_PROJECT_WARNINGS",
+                        details = details
+                    )
+                    else -> NexoraDiagnosticResult(
+                        checkId = "H_PROJECT_MIGRATION_AUDIT",
+                        module = DiagnosticModule.H_PROJECT_MANAGEMENT,
+                        title = "Project & Extras Forensic Migration Audit",
+                        status = DiagnosticStatus.PASS,
+                        summary = summaryMsg,
+                        evidence = "v2Valid=${mig.v2Valid}, v1Migratable=${mig.v1Migratable}, extrasValid=${mig.extrasValid}",
+                        relativePath = audit.directoryRelativePath,
+                        limitation = "Simulated V1→V2 migration runs in memory on copies only.",
+                        details = details
+                    )
                 }
             },
 
@@ -747,6 +778,7 @@ object NexoraDiagnosticRegistry {
                     evidence = "ciArtifact=nexora-ci-diagnostics.json"
                 )
             },
+            // === R. Other Registered Modules & Honest Source/Cloud Limits ===
             simpleCheck("R_BACKEND_RLS_BOUNDARY", DiagnosticModule.R_OTHER_MODULES, "Supabase RLS & Cloud Billing Audit") {
                 NexoraDiagnosticResult(
                     checkId = "R_BACKEND_RLS_BOUNDARY",
@@ -755,9 +787,99 @@ object NexoraDiagnosticRegistry {
                     status = DiagnosticStatus.SKIPPED,
                     severity = DiagnosticSeverity.INFO,
                     summary = "Skipped by safe-scan policy (no production database queries, no paid API calls, no automatic uploads).",
-                    evidence = "safeScanPolicy=read-only-local"
+                    evidence = "safeScanPolicy=read-only-local",
+                    limitation = "Requires offline SQL/backend audit outside the mobile client."
                 )
             }
-        )
+        ) + buildPerFileChecks(appCtx)
+    }
+
+    private fun buildPerFileChecks(appCtx: Context): List<NexoraDiagnosticCheck> {
+        val dir = projectsDir(appCtx)
+        if (!dir.exists() || !dir.isDirectory) return emptyList()
+        val files = dir.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".json") }
+            ?.sortedBy { it.name }
+            ?.take(50)
+            .orEmpty()
+        return files.map { file ->
+            val checkId = "H_FILE_${file.nameWithoutExtension}"
+            simpleCheck(
+                id = checkId,
+                module = DiagnosticModule.H_PROJECT_MANAGEMENT,
+                title = "File Forensic: ${file.name}",
+                quickEligible = false
+            ) {
+                val rep = NexoraProjectForensics.inspectFile(
+                    file = file,
+                    dirRelativePath = "nexora_v9_projects",
+                    isMediaReadable = { uriStr ->
+                        runCatching {
+                            NexoraMediaSourceRouter.canReadStream(appCtx, Uri.parse(uriStr))
+                        }.getOrDefault(false)
+                    }
+                )
+                val status = when (rep.status) {
+                    ForensicStatus.VALID -> DiagnosticStatus.PASS
+                    ForensicStatus.WARNING -> DiagnosticStatus.WARNING
+                    ForensicStatus.CORRUPT -> DiagnosticStatus.FAIL
+                }
+                val sev = when (rep.status) {
+                    ForensicStatus.CORRUPT -> if (rep.kind == ProjectFileKind.PROJECT_MAIN) DiagnosticSeverity.HIGH else DiagnosticSeverity.MEDIUM
+                    ForensicStatus.WARNING -> if (rep.missingMediaCount > 0) DiagnosticSeverity.MEDIUM else DiagnosticSeverity.LOW
+                    ForensicStatus.VALID -> DiagnosticSeverity.INFO
+                }
+                val details = linkedMapOf(
+                    "kind" to rep.kind.name,
+                    "sizeBytes" to rep.sizeBytes.toString(),
+                    "sha256" to rep.sha256.take(16) + "...",
+                    "schemaVersion" to (rep.schemaVersion?.toString() ?: "none"),
+                    "migrationState" to rep.migrationState.name,
+                    "jsonValid" to rep.jsonValid.toString(),
+                    "expectedStructure" to rep.expectedStructure,
+                    "actualStructure" to rep.actualStructure,
+                    "referencedMedia" to rep.referencedMediaCount.toString(),
+                    "missingMedia" to rep.missingMediaCount.toString(),
+                    "backupExists" to rep.backup.exists.toString(),
+                    "backupStatus" to rep.backup.recoveryStatus.name,
+                    "backupRecommendation" to rep.backup.recommendation
+                )
+                rep.parseError?.let { pe ->
+                    details["parseException"] = pe.exceptionClass
+                    details["parseLine"] = (pe.line?.toString() ?: "unknown")
+                    details["parseColumn"] = (pe.column?.toString() ?: "unknown")
+                    details["parseOffset"] = (pe.charOffset?.toString() ?: "unknown")
+                    details["likelyTruncated"] = pe.likelyTruncated.toString()
+                }
+                if (rep.missingRequiredFields.isNotEmpty()) details["missingFields"] = rep.missingRequiredFields.joinToString(",")
+                if (rep.invalidFieldTypes.isNotEmpty()) details["invalidTypes"] = rep.invalidFieldTypes.joinToString(",")
+                if (rep.emptyCriticalValues.isNotEmpty()) details["emptyCritical"] = rep.emptyCriticalValues.joinToString(",")
+                if (rep.duplicateIds.isNotEmpty()) details["duplicateIds"] = rep.duplicateIds.joinToString(",")
+                if (rep.backup.exists) {
+                    details["backupSha256"] = rep.backup.sha256.take(16) + "..."
+                    if (rep.backup.potentialDataLossNote.isNotBlank()) {
+                        details["backupDataLossNote"] = rep.backup.potentialDataLossNote
+                    }
+                }
+                NexoraDiagnosticResult(
+                    checkId = checkId,
+                    module = DiagnosticModule.H_PROJECT_MANAGEMENT,
+                    title = "File Forensic: ${file.name}",
+                    status = status,
+                    severity = sev,
+                    confidence = DiagnosticConfidence.HIGH,
+                    summary = rep.summary,
+                    evidence = "size=${rep.sizeBytes}B, sha256=${rep.sha256.take(16)}, schema=${rep.schemaVersion ?: "none"}, bak=${rep.backup.recoveryStatus.name}",
+                    relativePath = rep.relativePath,
+                    rootCauseLabel = rep.rootCauseLabel,
+                    rootCause = rep.rootCause,
+                    userImpact = rep.userImpact,
+                    suggestedFix = rep.recommendation,
+                    limitation = "Read-only inspection; original file and .bak backup were not altered.",
+                    errorSignature = if (status == DiagnosticStatus.PASS) "" else "FILE_${rep.kind.name}_${rep.status.name}:${file.name}",
+                    details = details
+                )
+            }
+        }
     }
 }

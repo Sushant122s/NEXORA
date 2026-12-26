@@ -2,9 +2,11 @@ package com.acf.standalone.v9.ui
 
 import android.content.Context
 import androidx.compose.ui.geometry.Offset
+import com.acf.standalone.v9.engine.NexoraAtomicFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 import kotlin.math.abs
 
 data class SavedExtrasState(
@@ -15,14 +17,34 @@ data class SavedExtrasState(
 )
 
 object NexoraExtrasPersistence {
-    private fun extrasFile(context: Context, projectKey: String): File {
-        val dir = File(context.filesDir, "nexora_v9_projects").apply { mkdirs() }
-        return File(dir, "extras_${abs(projectKey.hashCode())}.json")
+    const val SCHEMA_VERSION = 1
+
+    internal fun safeExtrasFileName(projectKey: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(projectKey.toByteArray(Charsets.UTF_8))
+        val hex = digest.take(8).joinToString("") { "%02x".format(it) }
+        return "extras_$hex.json"
     }
+
+    internal fun legacyExtrasFileName(projectKey: String): String {
+        val mag = abs(projectKey.hashCode().toLong())
+        return "extras_$mag.json"
+    }
+
+    private fun extrasDir(context: Context): File =
+        File(context.filesDir, "nexora_v9_projects").apply { mkdirs() }
+
+    private fun extrasFile(context: Context, projectKey: String): File =
+        File(extrasDir(context), safeExtrasFileName(projectKey))
+
+    private fun legacyExtrasFile(context: Context, projectKey: String): File =
+        File(extrasDir(context), legacyExtrasFileName(projectKey))
 
     fun save(context: Context, projectKey: String, state: SavedExtrasState): Boolean {
         return try {
             val root = JSONObject()
+            root.put("version", SCHEMA_VERSION)
+            root.put("savedAt", System.currentTimeMillis())
 
             val extrasObj = JSONObject()
             state.clipExtras.forEach { (clipId, ex) ->
@@ -103,18 +125,18 @@ object NexoraExtrasPersistence {
             }
             root.put("strokes", drArr)
 
-            extrasFile(context, projectKey).writeText(root.toString())
-            true
+            NexoraAtomicFile.writeUtf8Atomic(extrasFile(context, projectKey), root.toString())
         } catch (_: Exception) {
             false
         }
     }
 
     fun load(context: Context, projectKey: String): SavedExtrasState? {
-        val file = extrasFile(context, projectKey)
-        if (!file.exists()) return null
-        return try {
-            val root = JSONObject(file.readText())
+        return NexoraAtomicFile.readWithRecovery(
+            target = extrasFile(context, projectKey),
+            legacyFallbacks = listOf(legacyExtrasFile(context, projectKey))
+        ) { raw ->
+            val root = JSONObject(raw)
 
             val clipExtras = mutableMapOf<String, ClipProExtras>()
             val exObj = root.optJSONObject("clipExtras")
@@ -207,15 +229,12 @@ object NexoraExtrasPersistence {
                 stickers = stickers,
                 strokes = strokes
             )
-        } catch (_: Exception) {
-            null
         }
     }
 
-    fun delete(context: Context, projectKey: String): Boolean {
-        return runCatching {
-            val f = extrasFile(context, projectKey)
-            if (f.exists()) f.delete() else true
-        }.getOrDefault(false)
-    }
+    fun delete(context: Context, projectKey: String): Boolean =
+        NexoraAtomicFile.deleteAll(
+            target = extrasFile(context, projectKey),
+            legacyFiles = listOf(legacyExtrasFile(context, projectKey))
+        )
 }

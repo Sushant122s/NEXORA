@@ -53,6 +53,46 @@ object NexoraDiagnosticReportExporter {
         appendIssueGroup("Resolved Issues", summary.resolvedIssues)
         appendIssueGroup("Unverified Issues", summary.unverifiedIssues)
 
+        summary.forensicAudit?.let { fa ->
+            val mig = fa.migrationAudit
+            appendLine("## Project Files & V1→V2 Migration Forensic Audit")
+            appendLine("- Directory: `${fa.directoryRelativePath}` | Total JSON: ${fa.totalJsonFiles} (`proj_*`: ${fa.projFilesCount}, `extras_*`: ${fa.extrasFilesCount})")
+            appendLine("- Status: Valid=${fa.validFilesCount}, Warning=${fa.warningFilesCount}, Corrupt=${fa.corruptFilesCount}, RecoverableViaBackup=${fa.recoverableWithBackupCount}")
+            appendLine("- V1 Projects: total=${mig.v1Total}, valid=${mig.v1Valid}, corrupt=${mig.v1Corrupt}, safelyMigratable=${mig.v1Migratable} (in-memory sim ok=${mig.simulatedMigrationOkCount}, fail=${mig.simulatedMigrationFailCount})")
+            appendLine("- V2 Projects: total=${mig.v2Total}, valid=${mig.v2Valid}, corrupt=${mig.v2Corrupt}")
+            appendLine("- Extras Files: total=${mig.extrasTotal}, valid=${mig.extrasValid}, corrupt=${mig.extrasCorrupt}, legacyNoVersion=${mig.extrasLegacyNoVersion}")
+            if (mig.tmpOrphanFiles.isNotEmpty()) appendLine("- Orphan `.tmp` files: ${mig.tmpOrphanFiles.joinToString(", ")}")
+            appendLine()
+            fa.files.forEach { f ->
+                appendLine("### `${f.relativePath}` — ${f.status} (${f.kind})")
+                appendLine("- Size: ${f.sizeBytes} B | Schema: ${f.schemaVersion ?: "none"} | Migration: ${f.migrationState} | SHA-256: `${f.sha256}`")
+                appendLine("- Structure: expected=`${f.expectedStructure}` | actual=`${redact(f.actualStructure)}`")
+                f.parseError?.let { pe ->
+                    appendLine("- Parse Error: `${pe.exceptionClass}` at line ${pe.line ?: "?"}, col ${pe.column ?: "?"}, offset ${pe.charOffset ?: "?"} (truncated=${pe.likelyTruncated}): ${redact(pe.message)}")
+                }
+                if (f.missingRequiredFields.isNotEmpty()) appendLine("- Missing fields: ${f.missingRequiredFields.joinToString(", ")}")
+                if (f.invalidFieldTypes.isNotEmpty()) appendLine("- Invalid types: ${f.invalidFieldTypes.joinToString(", ")}")
+                if (f.emptyCriticalValues.isNotEmpty()) appendLine("- Empty critical: ${f.emptyCriticalValues.joinToString(", ")}")
+                if (f.duplicateIds.isNotEmpty()) appendLine("- Duplicate IDs: ${f.duplicateIds.joinToString(", ")}")
+                appendLine("- Media refs: ${f.referencedMediaCount} (missing/unreadable: ${f.missingMediaCount})")
+                appendLine("- Backup (`${f.backup.backupRelativePath}`): exists=${f.backup.exists}, status=${f.backup.recoveryStatus}, schema=${f.backup.schemaVersion ?: "none"}, valid=${f.backup.jsonValid}")
+                if (f.backup.potentialDataLossNote.isNotBlank()) appendLine("  - Data loss note: ${f.backup.potentialDataLossNote}")
+                if (f.rootCause.isNotBlank()) appendLine("- Root Cause (${f.rootCauseLabel}): ${redact(f.rootCause)}")
+                if (f.recommendation.isNotBlank()) appendLine("- Recommendation: ${redact(f.recommendation)}")
+                appendLine()
+            }
+        }
+
+        val ranked = (summary.regressedIssues + summary.newIssues + summary.knownIssues)
+            .sortedBy { it.severity.ordinal }
+        if (ranked.isNotEmpty()) {
+            appendLine("## Risk Ranking & Recommended Fix Sequence")
+            ranked.forEachIndexed { i, iss ->
+                appendLine("${i + 1}. **[${iss.severity}]** `${iss.issueId}` (${iss.module.code}) — ${redact(iss.title)} → ${redact(iss.suggestedFix.ifBlank { "Investigate evidence." })}")
+            }
+            appendLine()
+        }
+
         val skipped = summary.results.filter {
             it.status == DiagnosticStatus.SKIPPED || it.status == DiagnosticStatus.NOT_SUPPORTED
         }
@@ -133,10 +173,79 @@ object NexoraDiagnosticReportExporter {
                         put("confidence", r.confidence.name)
                         put("summary", redact(r.summary))
                         put("evidence", redact(r.evidence))
+                        if (r.relativePath.isNotBlank()) put("relativePath", redact(r.relativePath))
+                        if (r.limitation.isNotBlank()) put("limitation", redact(r.limitation))
+                        if (r.userImpact.isNotBlank()) put("userImpact", redact(r.userImpact))
+                        if (r.details.isNotEmpty()) {
+                            put("details", JSONObject().apply {
+                                r.details.forEach { (k, v) -> put(k, redact(v)) }
+                            })
+                        }
                         put("durationMs", r.durationMs)
                     })
                 }
             })
+            summary.forensicAudit?.let { fa ->
+                put("projectForensics", JSONObject().apply {
+                    put("directory", fa.directoryRelativePath)
+                    put("totalJsonFiles", fa.totalJsonFiles)
+                    put("projFilesCount", fa.projFilesCount)
+                    put("extrasFilesCount", fa.extrasFilesCount)
+                    put("validFilesCount", fa.validFilesCount)
+                    put("warningFilesCount", fa.warningFilesCount)
+                    put("corruptFilesCount", fa.corruptFilesCount)
+                    put("recoverableWithBackupCount", fa.recoverableWithBackupCount)
+                    put("migrationAudit", JSONObject().apply {
+                        val m = fa.migrationAudit
+                        put("v1Total", m.v1Total)
+                        put("v1Valid", m.v1Valid)
+                        put("v1Corrupt", m.v1Corrupt)
+                        put("v1Migratable", m.v1Migratable)
+                        put("v2Total", m.v2Total)
+                        put("v2Valid", m.v2Valid)
+                        put("v2Corrupt", m.v2Corrupt)
+                        put("extrasTotal", m.extrasTotal)
+                        put("extrasValid", m.extrasValid)
+                        put("extrasCorrupt", m.extrasCorrupt)
+                        put("extrasLegacyNoVersion", m.extrasLegacyNoVersion)
+                        put("simulatedMigrationOk", m.simulatedMigrationOkCount)
+                        put("simulatedMigrationFail", m.simulatedMigrationFailCount)
+                    })
+                    put("files", JSONArray().apply {
+                        fa.files.forEach { f ->
+                            put(JSONObject().apply {
+                                put("fileName", f.fileName)
+                                put("relativePath", f.relativePath)
+                                put("kind", f.kind.name)
+                                put("status", f.status.name)
+                                put("sizeBytes", f.sizeBytes)
+                                put("sha256", f.sha256)
+                                put("jsonValid", f.jsonValid)
+                                put("schemaVersion", f.schemaVersion ?: JSONObject.NULL)
+                                put("migrationState", f.migrationState.name)
+                                put("expectedStructure", f.expectedStructure)
+                                put("actualStructure", redact(f.actualStructure))
+                                put("referencedMedia", f.referencedMediaCount)
+                                put("missingMedia", f.missingMediaCount)
+                                put("backupExists", f.backup.exists)
+                                put("backupRecoveryStatus", f.backup.recoveryStatus.name)
+                                put("backupSha256", f.backup.sha256)
+                                put("recommendation", redact(f.recommendation))
+                                f.parseError?.let { pe ->
+                                    put("parseError", JSONObject().apply {
+                                        put("exception", pe.exceptionClass)
+                                        put("message", redact(pe.message))
+                                        put("line", pe.line ?: JSONObject.NULL)
+                                        put("column", pe.column ?: JSONObject.NULL)
+                                        put("charOffset", pe.charOffset ?: JSONObject.NULL)
+                                        put("likelyTruncated", pe.likelyTruncated)
+                                    })
+                                }
+                            })
+                        }
+                    })
+                })
+            }
             put("limitations", JSONArray().apply {
                 summary.limitations.forEach { put(redact(it)) }
             })

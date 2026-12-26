@@ -79,7 +79,11 @@ data class NexoraDiagnosticResult(
     val verificationStatus: String = "ON_DEVICE_CHECK",
     val fingerprint: String = "",
     val durationMs: Long = 0L,
-    val errorSignature: String = ""
+    val errorSignature: String = "",
+    val relativePath: String = "",
+    val limitation: String = "",
+    val userImpact: String = "",
+    val details: Map<String, String> = emptyMap()
 )
 
 data class NexoraIssueRecord(
@@ -131,7 +135,8 @@ data class NexoraScanSummary(
     val lowCount: Int,
     val results: List<NexoraDiagnosticResult>,
     val limitations: List<String>,
-    val cancelled: Boolean = false
+    val cancelled: Boolean = false,
+    val forensicAudit: ProjectDirectoryForensicAudit? = null
 )
 
 data class NexoraDiagnosticProgress(

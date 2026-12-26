@@ -51,7 +51,8 @@ fun NexoraDiagnosticCenterDialog(
         NexoraDiagnosticCoordinator(
             checks = NexoraDiagnosticRegistry.buildChecks(context),
             historyFile = historyFile,
-            limitations = NexoraDiagnosticRegistry.defaultLimitations()
+            limitations = NexoraDiagnosticRegistry.defaultLimitations(),
+            forensicProvider = { NexoraDiagnosticRegistry.runProjectForensics(context) }
         )
     }
 
@@ -247,6 +248,31 @@ fun NexoraDiagnosticCenterDialog(
                         }
                     }
 
+                    s.forensicAudit?.let { fa ->
+                        val mig = fa.migrationAudit
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF141824))
+                                .border(1.dp, Color(0xFF334155), RoundedCornerShape(12.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text("Project Files & Recovery Audit", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Total: ${fa.totalJsonFiles} • proj_*: ${fa.projFilesCount} • extras_*: ${fa.extrasFilesCount} • Corrupt: ${fa.corruptFilesCount} • .bak Recoverable: ${fa.recoverableWithBackupCount}",
+                                color = Color(0xFFCBD5E1),
+                                fontSize = 11.sp
+                            )
+                            Text(
+                                "V2: ${mig.v2Valid} ok / ${mig.v2Corrupt} bad • V1: ${mig.v1Migratable} migratable / ${mig.v1Corrupt} bad • Extras: ${mig.extrasValid} ok (${mig.extrasLegacyNoVersion} no-ver)",
+                                color = NexoraTheme.TextSecondary,
+                                fontSize = 10.sp
+                            )
+                        }
+                    }
+
                     // Filter Tabs
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -307,9 +333,15 @@ fun NexoraDiagnosticCenterDialog(
                             }
                             Text(r.summary, color = Color(0xFFCBD5E1), fontSize = 11.sp)
                             if (isExpanded) {
+                                if (r.relativePath.isNotBlank()) Text("Path: ${r.relativePath}", color = Color(0xFF93C5FD), fontSize = 10.sp)
                                 if (r.evidence.isNotBlank()) Text("Evidence: ${NexoraIssueFingerprint.redactSensitive(r.evidence)}", color = NexoraTheme.TextSecondary, fontSize = 10.sp)
                                 if (r.rootCause.isNotBlank()) Text("Root cause (${r.rootCauseLabel}): ${r.rootCause}", color = NexoraTheme.TextSecondary, fontSize = 10.sp)
+                                if (r.userImpact.isNotBlank()) Text("Impact: ${r.userImpact}", color = Color(0xFFFCD34D), fontSize = 10.sp)
                                 if (r.suggestedFix.isNotBlank()) Text("Fix: ${r.suggestedFix}", color = NexoraTheme.AccentCyan, fontSize = 10.sp)
+                                if (r.limitation.isNotBlank()) Text("Limitation: ${r.limitation}", color = NexoraTheme.TextSecondary, fontSize = 9.sp)
+                                r.details.entries.forEach { (k, v) ->
+                                    Text("• $k: ${NexoraIssueFingerprint.redactSensitive(v)}", color = Color(0xFF94A3B8), fontSize = 9.sp)
+                                }
                                 Text("Confidence: ${r.confidence} • Severity: ${r.severity} • ${r.durationMs}ms", color = NexoraTheme.TextSecondary, fontSize = 9.sp)
                             }
                         }
