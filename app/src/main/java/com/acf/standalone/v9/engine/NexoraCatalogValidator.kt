@@ -22,7 +22,7 @@ object NexoraCatalogValidator {
     const val TARGET_MINIMUM = 150
 
     fun validateAnimations(): CatalogIntegrityReport {
-        val items = NexoraV9AnimAndFxCatalog.ANIMATIONS_54
+        val items = NexoraV9AnimAndFxCatalog.ALL_ANIMATIONS
         return buildReport(
             name = "Animations",
             entries = items.map { Triple(it.id, it.label, it.mode) }
@@ -30,7 +30,7 @@ object NexoraCatalogValidator {
     }
 
     fun validateEffects(): CatalogIntegrityReport {
-        val items = NexoraV9AnimAndFxCatalog.PRO_FX_50
+        val items = NexoraV9AnimAndFxCatalog.ALL_FX
         return buildReport(
             name = "Effects",
             entries = items.map { Triple(it.id, it.label, it.category) }
@@ -38,7 +38,7 @@ object NexoraCatalogValidator {
     }
 
     fun validateTransitions(): CatalogIntegrityReport {
-        val items = NexoraV9TransitionCatalog.presets
+        val items = NexoraV9TransitionCatalog.ALL_PRESETS
         return buildReport(
             name = "Transitions",
             entries = items.map { Triple(it.id, it.name, it.category) }

@@ -80,26 +80,57 @@ class NexoraTask0009MasterTest {
     }
 
     @Test
-    fun catalogValidatorReportsExactHonestBaselineCounts() {
+    fun catalogValidatorConfirms150UniqueAnimationsEffectsAndTransitions() {
         val anims = NexoraCatalogValidator.validateAnimations()
         val fx = NexoraCatalogValidator.validateEffects()
         val tr = NexoraCatalogValidator.validateTransitions()
 
-        assertTrue(anims.duplicateIds.isEmpty())
-        assertTrue(fx.duplicateIds.isEmpty())
-        assertTrue(tr.duplicateIds.isEmpty())
+        assertTrue("Duplicate anim IDs: ${anims.duplicateIds}", anims.duplicateIds.isEmpty())
+        assertTrue("Duplicate fx IDs: ${fx.duplicateIds}", fx.duplicateIds.isEmpty())
+        assertTrue("Duplicate tr IDs: ${tr.duplicateIds}", tr.duplicateIds.isEmpty())
         assertEquals(0, anims.blankCategories)
         assertEquals(0, fx.blankCategories)
         assertEquals(0, tr.blankCategories)
 
-        // Honest baseline counts — do NOT inflate toward 150
-        assertEquals(54, anims.uniqueIds)
-        assertEquals(50, fx.uniqueIds)
-        assertEquals(50, tr.uniqueIds)
-        assertFalse(anims.meetsTarget)
-        assertEquals(96, anims.remainingToTarget)
-        assertEquals(100, fx.remainingToTarget)
-        assertEquals(100, tr.remainingToTarget)
+        assertEquals(150, anims.uniqueIds)
+        assertEquals(150, fx.uniqueIds)
+        assertEquals(150, tr.uniqueIds)
+        assertTrue(anims.meetsTarget)
+        assertTrue(fx.meetsTarget)
+        assertTrue(tr.meetsTarget)
+
+        // Verify ALL 150 animations evaluate to distinct motion trajectories
+        val animSignatures = com.acf.standalone.v9.engine.NexoraV9AnimAndFxCatalog.ALL_ANIMATIONS.groupBy { a ->
+            val samples = listOf(100L, 300L, 500L, 700L, 900L).joinToString("|") { t ->
+                val f = com.acf.standalone.v9.engine.NexoraV9AnimAndFxCatalog.evaluateAnimation(a.id, a.mode, t, 0L, 2000L, 1000L)
+                "%.3f,%.3f,%.3f,%.2f,%.1f,%.1f".format(f.alpha, f.zoom, f.blur, f.rotDeg, f.txPx, f.tyPx)
+            }
+            samples
+        }
+        val dupAnimCurves = animSignatures.filterValues { it.size > 1 }.values.map { list -> list.map { it.id } }
+        assertTrue("Duplicate animation curves: $dupAnimCurves", dupAnimCurves.isEmpty())
+
+        // Verify ALL 150 effects have distinct shader parameter signatures
+        val fxSignatures = com.acf.standalone.v9.engine.NexoraV9AnimAndFxCatalog.ALL_FX.groupBy { e ->
+            "${e.filmGrain}|${e.dreamyGlow}|${e.cinemaBars}|${e.beatFlash}|${e.proGradeId}|${e.filmScratches}|${e.invertXray}|${e.pixelate}|${e.comicMode}|${e.kaleidoscope}|${e.rgbSplit}|${e.vhsAmount}|${e.vignette}|${e.saturation}|${e.contrast}|${e.warmth}|${e.tint}|${e.brightness}|${e.exposure}|${e.sharpness}"
+        }
+        val dupFx = fxSignatures.filterValues { it.size > 1 }.values.map { list -> list.map { it.id } }
+        assertTrue("Duplicate effect signatures: $dupFx", dupFx.isEmpty())
+
+        // Verify ALL 150 transitions evaluate to distinct trajectories
+        val trSignatures = com.acf.standalone.v9.engine.NexoraV9TransitionCatalog.ALL_PRESETS.groupBy { t ->
+            listOf(0.1f, 0.3f, 0.5f, 0.7f, 0.9f).joinToString("|") { p ->
+                val f = com.acf.standalone.v9.engine.NexoraV9TransitionCatalog.evaluate(t.id, p, (p * 1000L).toLong())
+                "%.3f,%.3f,%.3f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%s,%s".format(
+                    f.alpha, f.shiftX, f.scale, f.rotationDeg, f.exposureBoost,
+                    f.rgbSplitBoost, f.vhsBoost, f.vignetteBoost, f.shakeBoost, f.flipX, f.flipY
+                )
+            }
+        }
+        val dupTr = trSignatures.filterValues { it.size > 1 }.values.map { list -> list.map { it.id } }
+        // Existing legacy fade & dissolve share formula intentionally; ensure no new duplicates beyond that
+        val unexpectedDupTr = dupTr.filterNot { it.toSet() == setOf("fade", "dissolve") }
+        assertTrue("Duplicate transition curves: $unexpectedDupTr", unexpectedDupTr.isEmpty())
     }
 
     @Test

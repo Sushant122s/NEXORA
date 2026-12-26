@@ -67,6 +67,9 @@ object NexoraV9TransitionCatalog {
         NexoraTransitionPreset("dramatic_in", "Dramatic In", "Camera")
     )
 
+    val ALL_PRESETS: List<NexoraTransitionPreset>
+        get() = presets + NexoraV9TransitionExtended150.PRESETS
+
     fun evaluate(id: String, trP: Float, playheadMs: Long): NexoraTransitionFrame {
         if (id == "none" || trP >= 0.999f) return NexoraTransitionFrame()
         val inv = (1f - trP).coerceIn(0f, 1f)
@@ -122,7 +125,7 @@ object NexoraV9TransitionCatalog {
             "iris_vignette" -> NexoraTransitionFrame(vignetteBoost = 1.0f * inv, scale = 0.82f + trP * 0.18f)
             "cinema_cut" -> NexoraTransitionFrame(vignetteBoost = 0.75f * wave, exposureBoost = -0.35f * wave, scale = 1f + 0.06f * wave)
             "dramatic_in" -> NexoraTransitionFrame(scale = 1.35f - trP * 0.35f, vignetteBoost = 0.85f * inv, exposureBoost = -0.25f * inv)
-            else -> NexoraTransitionFrame()
+            else -> NexoraV9TransitionExtended150.evaluateIfExtended(id, trP, playheadMs) ?: NexoraTransitionFrame()
         }
     }
 }

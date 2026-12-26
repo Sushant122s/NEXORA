@@ -57,8 +57,11 @@ object NexoraV9AnimAndFxCatalog {
         V9ClipAnimPreset("combo_micro", "Micro Shake", "Combo"), V9ClipAnimPreset("combo_orbit", "Orbit", "Combo")
     )
 
+    val ALL_ANIMATIONS: List<V9ClipAnimPreset>
+        get() = ANIMATIONS_54 + NexoraV9AnimExtended150.PRESETS
+
     fun animationsByMode(mode: String): List<V9ClipAnimPreset> =
-        ANIMATIONS_54.filter { it.mode.equals(mode, ignoreCase = true) }
+        ALL_ANIMATIONS.filter { it.mode.equals(mode, ignoreCase = true) }
 
     fun evaluateAnimation(animId: String, mode: String, playheadMs: Long, clipStartMs: Long, clipEndMs: Long, animDurMs: Long): V9ClipAnimFrame {
         if (animId == "none" || animId.isBlank()) return V9ClipAnimFrame()
@@ -128,11 +131,14 @@ object NexoraV9AnimAndFxCatalog {
             "combo_tilt" -> V9ClipAnimFrame(zoom = 1.10f, rotDeg = 3.5f * cos(tSec * 1.8f))
             "combo_micro" -> V9ClipAnimFrame(zoom = 1.04f, txPx = 4f * sin(tSec * 22f), tyPx = 3f * cos(tSec * 19f))
             "combo_orbit" -> V9ClipAnimFrame(zoom = 1.12f, txPx = 16f * cos(tSec * 1.8f), tyPx = 16f * sin(tSec * 1.8f))
-            else -> V9ClipAnimFrame()
+            else -> NexoraV9AnimExtended150.evaluateIfExtended(animId, mode, pIn, pOut, tSec, pAll) ?: V9ClipAnimFrame()
         }
     }
 
-    val FX_CATEGORIES = listOf("All", "Trending", "Cinema", "Retro", "Glow", "Distort", "B&W")
+    val FX_CATEGORIES = listOf("All", "Trending", "Cinema", "Retro", "Glow", "Distort", "B&W", "Color", "Film", "Mood", "Creative")
+
+    val ALL_FX: List<V9ProFxPreset50>
+        get() = PRO_FX_50 + NexoraV9FxExtended150.PRESETS
 
     val PRO_FX_50: List<V9ProFxPreset50> = listOf(
         V9ProFxPreset50("fx_reset", "None", "Trending"),
