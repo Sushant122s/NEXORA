@@ -110,7 +110,74 @@
 - **279 pre-existing Android Lint errors** (tracked in `nexora-lint-report` CI artifact) should be triaged in bulk — especially any remaining `NewApi` errors affecting `minSdk 24`.
 - **Device testing (`NOT RUN`):** Verify `v10.0.18-production` on Vivo T2 Pro 5G (8 GB RAM).
 - **Recommended `TASK-0007`:**
-  1. Download & triage `nexora-lint-report` (`279 errors`) — fix top `NewApi` / `MissingPermission` / `ResourceType` errors in priority order.
+  1. Download & triage `nexora-lint-report` (`285 errors`, mostly pre-existing Media3 `@OptIn(UnstableApi::class)` + `NewApi` in legacy Java) — fix top real runtime/API-24 risks in priority order.
   2. Add Compose UI controls for independent per-PIP `trim`/`mute`/`volume`/`visible`/`duplicate` + silence-removal sheet wired to `NexoraV9LocalAiEngine.detectSilenceRanges`.
   3. Wire `.cube` LUT file picker + color-grading export using `NexoraV9LutLoader`.
   4. Continue extracting `NexoraEditorScreen.kt` (timeline pane, preview canvas, toolbars) and assess `compileSdk`/`targetSdk` 35+ edge-to-edge migration.
+
+---
+
+## 8. Addendum — `TASK-0006` §13 Critical Device Bug (`v10.0.19-production` / `1019`)
+
+- **Linked PR:** PR #7 (`task-0006-image-playback-regression`, **MERGED** at `577e34c`)
+- **Reported Device:** `vivo V2321`, Android SDK 35 (`NEXORA v10.0.18-production`)
+- **Reported Clip / Error:** `IMG-20261226-WA0002.jpg`, Playhead `0`, Duration `8000 ms`, `exoPlayer.onPlayerError` → `ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED: None of the available extractors could read the stream. {contentIsMalformed=false, dataType=1}`
+- **Implementation Commit:** `4e0fd6b` (`fix(player,export): route image/freeze clips away from ExoPlayer with MIME-aware ImageAssetLoader and safe diagnostics (TASK-0006 §13)`)
+- **Release Bump Commit / Tag:** `2d63f8a` / `v10.0.19-production` (`versionCode 1019`)
+- **Implementation CI Run:** https://github.com/Sushant122s/NEXORA/actions/runs/51952823949 (`success`, `4m49s`)
+- **Release CI Run:** https://github.com/Sushant122s/NEXORA/actions/runs/51953550426 (`success`, all 3 jobs)
+- **Published OTA Release:** https://github.com/Sushant122s/NEXORA-Releases/releases/tag/v10.0.19-production
+
+### Exact Root Cause (Code-Verified)
+1. **Image Picker → Main Timeline Without Type Classification:**
+   - `NexoraV9HomeHub.kt:184-186` launches `imagePicker.launch(arrayOf("image/*"))` for `photo_tools`, `remove_bg`, `ai_photo`, and `edit_photo`, then passes the image URI into `NexoraEditorScreen(initialUri, initialLabel, initialToolId)`.
+   - `NexoraEditorScreen.kt:83-94` called `NexoraAudioTrackEngine.probeDurationMs(context, initialUri)` on the `.jpg` image. `MediaMetadataRetriever` fails on still images and falls back to **`8000L` ms** — matching **`Duration: 8000 ms`** in the device report verbatim.
+   - `EditorClip` had **no `isImage` or `mimeType` fields**, so `NexoraEditorScreen.kt:355-364` & `425-434` unconditionally passed `IMG-20261226-WA0002.jpg` (and `isFreezeFrame` clips) into `exoPlayer.setMediaItem(MediaItem.fromUri(c.uri))` / `exoPlayer.prepare()`. ExoPlayer attempted video/audio container extraction on a JPEG stream and failed with `ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED`.
+2. **Additional Same-Class Entry Points & Gaps Found:**
+   - `NexoraEditorScreen.kt:1273-1280` (`"Maintrack"` action) promoted image overlays (`ov.isImage == true`) onto the main track without preserving `isImage`.
+   - `NexoraEditorScreen.kt` (`videoPicker` / `Replace` / `relinkPickerLauncher`) did not classify image MIME/extensions.
+   - `NexoraPreviewSection` had no main-track image renderer (only ExoPlayer's `TextureView`).
+   - `NexoraV9ExportEngine.kt:834-836` only recognized `file://` `.png`/`.jpg` freeze images, missing `content://` image URIs, `.jpeg`, `.webp`, and explicit `setMimeType(...)` for Media3 `ImageAssetLoader`.
+   - `extractFilmstripThumbs` and `extractSingleFrame` only used `MediaMetadataRetriever` (returning empty/null for images).
+   - `NexoraBugDetector` breadcrumbs (`Last 40 user actions`) were empty because Home/Editor lifecycle, media pick, and clip-routing events were never logged.
+
+### Exact Files Modified (`4e0fd6b` & `2d63f8a`)
+| Action | Path | Notes |
+|---|---|---|
+| `ADDED` | `app/src/main/java/com/acf/standalone/v9/ui/NexoraMediaSourceRouter.kt` | Pure-JVM media classifier (`jpg/jpeg/png/webp/bmp/gif/tiff/tif/svg` + `content://` MIME), renderer router (`EXO_PLAYER_VIDEO` / `IMAGE_FRAME` / `FREEZE_FRAME`), default image duration (`5000ms`), export classifier, and privacy-safe diagnostic formatter (no raw URI paths/queries/contents) |
+| `MODIFIED` | `app/src/main/java/com/acf/standalone/v9/ui/NexoraEditorState.kt` | Added `isImage: Boolean = false` and `mimeType: String = ""` to `EditorClip` |
+| `MODIFIED` | `app/src/main/java/com/acf/standalone/v9/engine/NexoraV9TimelineEngine.kt` | Added `isImage: Boolean = false` and `mimeType: String = ""` to `V9TimelineClip` |
+| `MODIFIED` | `app/src/main/java/com/acf/standalone/v9/ui/NexoraProjectPersistence.kt` | Persists/loads `isImage` & `mimeType`; legacy drafts auto-detect image clips from `label`/`uri` |
+| `MODIFIED` | `app/src/main/java/com/acf/standalone/v9/ui/NexoraEditorExportEngine.kt` | Propagates `isImage` & normalized `mimeType` into `V9TimelineClip`; skips reverse/freeze extraction on images |
+| `MODIFIED` | `app/src/main/java/com/acf/standalone/v9/engine/NexoraV9ExportEngine.kt` | Routes `content://` & `file://` image clips (JPG/JPEG/PNG/WEBP) through `MediaItem.Builder().setMimeType(...).setImageDurationMs(...)` (both multi-clip and single-clip fallback) |
+| `MODIFIED` | `app/src/main/java/com/acf/standalone/v9/ui/NexoraV9HomeHub.kt` | Added safe breadcrumbs on `launchTool` & `handlePickedMedia` (scheme + MIME only) |
+| `MODIFIED` | `app/src/main/java/com/acf/standalone/v9/ui/NexoraV9StudioActivity.kt` | Added safe breadcrumbs on Studio open/close |
+| `MODIFIED` | `app/src/main/java/com/acf/standalone/v9/ui/NexoraEditorScreen.kt` | Classified `isImage`/`mimeType` across initial clip, `videoPicker`, `relinkPickerLauncher`, and `"Maintrack"`; bypassed ExoPlayer for image/freeze clips; added downsampled `mainImageBitmapCache` + `Image` overlay renderer with kept-mounted `TextureView` (`onRelease`); added timed still-frame advance for image/mixed timelines; allowed `splitVideoClip` on images; guarded `extractAudio`/`AutoCut`/`FREEZE` for images; updated image filmstrip/cover decoding; added dismissible `playerErrorBanner` and rich safe `onPlayerError` diagnostics |
+| `ADDED` | `app/src/test/java/com/acf/standalone/v9/ui/NexoraTask0006ImageRoutingTest.kt` | 5 unit regression tests: JPG/JPEG/PNG/WEBP + `content://` classification, ExoPlayer bypass, export URI routing, default image duration vs video fallback, MIME resolution & privacy-safe diagnostics |
+| `MODIFIED` | `app/build.gradle` (`2d63f8a`) | Bumped `versionCode 1018 -> 1019`, `versionName '10.0.18-production' -> '10.0.19-production'` |
+
+### CI, Lint, Regression Tests & OTA Verification (`v10.0.19-production`)
+| Check | Run / Job | Result | Evidence |
+|---|---|---|---|
+| Static bracket/brace balance (10 files) | Local Python | `PASS` | All 10 files `OK` |
+| Implementation CI (`4e0fd6b` on `main`) | `51952823949` (`4m49s`) | `success` | https://github.com/Sushant122s/NEXORA/actions/runs/51952823949 |
+| Android Lint (`nexora-lint-report` on `4e0fd6b`) | `51952823949` | `REPORTED` (non-blocking) | `285 errors, 253 warnings` (+6 `UnsafeOptInUsageError` from Media3 `@UnstableApi` `setImageDurationMs`/`clearVideoTextureView`; **0** new `NewApi`/runtime/permission errors in modified files) |
+| Tag `v10.0.19-production` — `Debug Build & Unit Tests` | `160630570334` (`2m14s`) | `success` | https://github.com/Sushant122s/NEXORA/actions/runs/51953550426/job/160630570334 |
+| Tag `v10.0.19-production` — `Signed Release APK & AAB` | `160631470518` (`3m27s`) | `success` | https://github.com/Sushant122s/NEXORA/actions/runs/51953550426/job/160631470518 |
+| Tag `v10.0.19-production` — `Auto Publish to NEXORA-Releases` | `160632825127` (`24s`) | `success` | https://github.com/Sushant122s/NEXORA/actions/runs/51953550426/job/160632825127 |
+| Real Android device testing (`vivo V2321`, SDK 35) | Device | **`NOT RUN`** | Update via in-app **Check for Update** and test JPG/JPEG/PNG/WEBP, mixed image+video, seek/trim/split/transitions, and export |
+
+- **Published Release URL:** https://github.com/Sushant122s/NEXORA-Releases/releases/tag/v10.0.19-production (`2026-12-26T13:27:04Z`)
+- **APK Asset:** `NEXORA.apk` (`85,291,846` bytes; **+7.6 KB** vs `v10.0.18-production`)
+- **SHA-256 (`latest.json` === `NEXORA-release.sha256`):** `3d05516bc7d1ffd07c4b1c5885c03c44f62a5727c0b39841e9b4efc57ffb5a2b`
+- **Live `latest.json`:**
+```json
+{
+  "versionCode": 1019,
+  "versionName": "10.0.19-production",
+  "apkUrl": "https://github.com/Sushant122s/NEXORA-Releases/releases/latest/download/NEXORA.apk",
+  "sha256": "3d05516bc7d1ffd07c4b1c5885c03c44f62a5727c0b39841e9b4efc57ffb5a2b",
+  "notes": "NEXORA 10.0.19-production release"
+}
+```
+- **Honest Verification Note:** Real-device testing on `vivo V2321` (Android SDK 35) for JPG/JPEG/PNG/WEBP, seeking, trimming, transitions, mixed image+video timelines, and export is **`NOT RUN`**; JVM routing tests and CI build/release checks passed cleanly.
