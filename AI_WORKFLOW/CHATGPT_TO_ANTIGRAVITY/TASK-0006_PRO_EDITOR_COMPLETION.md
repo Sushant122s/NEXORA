@@ -235,3 +235,41 @@ TASK-0006 is complete only when:
 - OTA release is published only if all release gates pass.
 
 Final objective: Build a genuinely professional, stable and reliable Android video editor—not a UI full of non-functional buttons.
+
+13. CRITICAL DEVICE BUG — PLAYER SOURCE PARSING FAILURE
+
+Investigate this actual NEXORA v10.0.18-production device report.
+
+Device: vivo V2321, Android SDK 35
+Clip: IMG-20261226-WA0002.jpg
+Playhead: 0
+Duration: 8000 ms
+Action: exoPlayer.onPlayerError
+
+Error:
+ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+
+Extractor failure:
+None of the available extractors could read the stream.
+
+Additional diagnostic:
+contentIsMalformed=false, dataType=1
+
+Last 40 user actions were unavailable, so the reproduction sequence is currently unknown.
+
+MANDATORY INVESTIGATION:
+
+1. Trace the complete source creation and playback path for this clip.
+2. Inspect media classification, MIME detection, URI resolution, ContentResolver access and stream handling.
+3. Verify whether image clips are incorrectly routed into ExoPlayer's video extraction pipeline.
+4. If image routing is incorrect, implement the appropriate image-frame renderer while preserving configured timeline duration.
+5. If the image URI or stream is invalid, fix the actual access/resolution issue instead of masking it.
+6. Test JPG, JPEG, PNG and WEBP, including content:// URIs.
+7. Test seeking, trimming, transitions, multiple image clips, mixed image/video timelines and export.
+8. Ensure unsupported media produces a recoverable error rather than breaking the editor.
+9. Add regression tests for source routing and playback.
+10. Improve crash diagnostics so the next report captures recent user actions, media MIME type, URI scheme, renderer type and underlying cause without exposing private media contents or credentials.
+
+Do not assume the root cause before tracing the source code.
+
+Include exact root cause, evidence, modified files, regression tests and device verification status in RPT-0007.
