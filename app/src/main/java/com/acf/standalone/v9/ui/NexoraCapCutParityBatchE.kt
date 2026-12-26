@@ -242,11 +242,11 @@ fun NexoraProExportSettingsSheet(
             )
         }
 
-        // Optical Flow Toggle + Live Size Summary
+        // Bitrate Boost Toggle + Live Size Summary (honest label: frame interpolation not bundled yet)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column {
-                Text("Optical flow (smooth motion)", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                Text("Estimated file size: ~$estMb MB ($exportRes · ${exportFps}fps)", color = cyan, fontSize = 10.sp)
+            Column(Modifier.weight(1f)) {
+                Text("High-bitrate motion boost (+10%)", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text("Optical flow interpolation pending · Est: ~$estMb MB ($exportRes · ${exportFps}fps)", color = cyan, fontSize = 10.sp)
             }
             Switch(checked = opticalFlow, onCheckedChange = onOpticalFlowChange)
         }

@@ -34,13 +34,18 @@ object NexoraAudioTrackEngine {
      * Extracts normalized waveform peaks (0.08f..1.0f) from any audio or video URI.
      * Samples chunks across the file for fast, low-memory rendering.
      */
-    fun extractWaveform(context: Context, uri: Uri, buckets: Int = 72): List<Float> {
+    /**
+     * Real PCM waveform extraction with explicit failure reporting (no fake hash fallback).
+     * Returns emptyList() from [extractWaveform] when audio cannot be decoded.
+     */
+    fun extractWaveformResult(context: Context, uri: Uri, buckets: Int = 72): Result<List<Float>> {
         val cacheKey = "${uri}_$buckets"
         synchronized(waveformCache) {
-            waveformCache[cacheKey]?.let { return it }
+            waveformCache[cacheKey]?.let { return Result.success(it) }
         }
 
-        val peaks = FloatArray(buckets) { 0.12f }
+        val peaks = FloatArray(buckets) { 0f }
+        var decodedAnyTrack = false
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -56,75 +61,79 @@ object NexoraAudioTrackEngine {
                     break
                 }
             }
-            if (audioTrackIndex >= 0 && audioFormat != null) {
-                extractor.selectTrack(audioTrackIndex)
-                val durationUs = if (audioFormat.containsKey(MediaFormat.KEY_DURATION)) {
-                    audioFormat.getLong(MediaFormat.KEY_DURATION).coerceAtLeast(500_000L)
-                } else {
-                    probeDurationMs(context, uri) * 1000L
-                }
-                val mime = audioFormat.getString(MediaFormat.KEY_MIME)!!
-                codec = MediaCodec.createDecoderByType(mime)
-                codec.configure(audioFormat, null, null, 0)
-                codec.start()
+            if (audioTrackIndex < 0 || audioFormat == null) {
+                return Result.failure(IllegalStateException("No audio track found in media."))
+            }
+            extractor.selectTrack(audioTrackIndex)
+            val durationUs = if (audioFormat.containsKey(MediaFormat.KEY_DURATION)) {
+                audioFormat.getLong(MediaFormat.KEY_DURATION).coerceAtLeast(500_000L)
+            } else {
+                probeDurationMs(context, uri) * 1000L
+            }
+            val mime = audioFormat.getString(MediaFormat.KEY_MIME)
+                ?: return Result.failure(IllegalStateException("Audio MIME type missing."))
+            codec = MediaCodec.createDecoderByType(mime)
+            codec.configure(audioFormat, null, null, 0)
+            codec.start()
 
-                val info = MediaCodec.BufferInfo()
-                val stepUs = (durationUs / buckets.coerceAtLeast(1)).coerceAtLeast(40_000L)
+            val info = MediaCodec.BufferInfo()
+            val stepUs = (durationUs / buckets.coerceAtLeast(1)).coerceAtLeast(40_000L)
 
-                for (b in 0 until buckets) {
-                    val targetUs = b * stepUs
-                    extractor.seekTo(targetUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
-                    codec.flush()
+            for (b in 0 until buckets) {
+                val targetUs = b * stepUs
+                extractor.seekTo(targetUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                codec.flush()
 
-                    var maxSample = 0
-                    var attempts = 0
-                    while (attempts < 4) {
-                        attempts++
-                        val inIdx = codec.dequeueInputBuffer(8_000L)
-                        if (inIdx >= 0) {
-                            val inBuf = codec.getInputBuffer(inIdx)
-                            if (inBuf != null) {
-                                val size = extractor.readSampleData(inBuf, 0)
-                                if (size >= 0) {
-                                    codec.queueInputBuffer(inIdx, 0, size, extractor.sampleTime, 0)
-                                    extractor.advance()
-                                } else {
-                                    codec.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                                }
+                var maxSample = 0
+                var attempts = 0
+                while (attempts < 4) {
+                    attempts++
+                    val inIdx = codec.dequeueInputBuffer(8_000L)
+                    if (inIdx >= 0) {
+                        val inBuf = codec.getInputBuffer(inIdx)
+                        if (inBuf != null) {
+                            val size = extractor.readSampleData(inBuf, 0)
+                            if (size >= 0) {
+                                codec.queueInputBuffer(inIdx, 0, size, extractor.sampleTime, 0)
+                                extractor.advance()
+                            } else {
+                                codec.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             }
-                        }
-                        val outIdx = codec.dequeueOutputBuffer(info, 8_000L)
-                        if (outIdx >= 0) {
-                            val outBuf = codec.getOutputBuffer(outIdx)
-                            if (outBuf != null && info.size > 1) {
-                                outBuf.order(ByteOrder.LITTLE_ENDIAN)
-                                val shortCount = min(info.size / 2, 1024)
-                                for (s in 0 until shortCount) {
-                                    val v = abs(outBuf.short.toInt())
-                                    if (v > maxSample) maxSample = v
-                                }
-                            }
-                            codec.releaseOutputBuffer(outIdx, false)
-                            if (maxSample > 0) break
                         }
                     }
-                    peaks[b] = (maxSample / 32768f).coerceIn(0.08f, 1.0f)
+                    val outIdx = codec.dequeueOutputBuffer(info, 8_000L)
+                    if (outIdx >= 0) {
+                        val outBuf = codec.getOutputBuffer(outIdx)
+                        if (outBuf != null && info.size > 1) {
+                            outBuf.order(ByteOrder.LITTLE_ENDIAN)
+                            val shortCount = min(info.size / 2, 1024)
+                            for (s in 0 until shortCount) {
+                                val v = abs(outBuf.short.toInt())
+                                if (v > maxSample) maxSample = v
+                            }
+                            decodedAnyTrack = true
+                        }
+                        codec.releaseOutputBuffer(outIdx, false)
+                        if (maxSample > 0) break
+                    }
                 }
+                peaks[b] = (maxSample / 32768f).coerceIn(0f, 1.0f)
             }
-        } catch (_: Exception) {
-            // Deterministic fallback from URI hash so UI never crashes on exotic codecs
-            val seed = abs(uri.toString().hashCode())
-            for (i in 0 until buckets) {
-                peaks[i] = 0.2f + (((seed + i * 37) % 75) / 100f)
-            }
+        } catch (e: Exception) {
+            return Result.failure(e)
         } finally {
             try { codec?.stop() } catch (_: Exception) {}
             try { codec?.release() } catch (_: Exception) {}
             try { extractor.release() } catch (_: Exception) {}
         }
 
-        val maxVal = peaks.maxOrNull()?.coerceAtLeast(0.15f) ?: 1f
-        val normalized = peaks.map { (it / maxVal).coerceIn(0.1f, 1.0f) }
+        if (!decodedAnyTrack) {
+            return Result.failure(IllegalStateException("Unable to decode audio waveform samples."))
+        }
+
+        val maxVal = peaks.maxOrNull()?.takeIf { it > 0.001f }
+            ?: return Result.failure(IllegalStateException("Audio waveform is silent or unreadable."))
+        val normalized = peaks.map { (it / maxVal).coerceIn(0f, 1.0f) }
         synchronized(waveformCache) {
             if (waveformCache.size >= 24) {
                 val firstKey = waveformCache.keys.firstOrNull()
@@ -132,8 +141,11 @@ object NexoraAudioTrackEngine {
             }
             waveformCache[cacheKey] = normalized
         }
-        return normalized
+        return Result.success(normalized)
     }
+
+    fun extractWaveform(context: Context, uri: Uri, buckets: Int = 72): List<Float> =
+        extractWaveformResult(context, uri, buckets).getOrDefault(emptyList())
 
     /**
      * Auto-detects beat peaks from waveform amplitudes and returns local timestamps (ms).

@@ -242,7 +242,7 @@ fun NexoraCapCutAdjustSheet(
                         onSelectStabilize()
                     }
                     AdjustChip(
-                        label = if (opticalFlowOn) "Optical flow ON" else "Optical flow",
+                        label = if (opticalFlowOn) "Bitrate+ ON" else "Bitrate+",
                         selected = opticalFlowOn,
                         activeBg = cyan,
                         idleBg = chipBg

@@ -811,7 +811,11 @@ fun NexoraEditorScreen(
                 minSegmentMs = 1000L
             )
             if (cuts.isEmpty()) {
-                Toast.makeText(context, "Clear beats nahi mile — clip normal hai", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    context,
+                    if (wf.isEmpty()) "Waveform unavailable — audio track unreadable" else "Clear beats nahi mile — clip normal hai",
+                    Toast.LENGTH_SHORT
+                ).show()
             } else {
                 pushUndo()
                 val replaced = NexoraOfflineAutoCut.splitClipAtPoints(target, cuts)
@@ -1191,8 +1195,12 @@ fun NexoraEditorScreen(
                         val w = waveformCache[target.uri.toString()] ?: withContext(Dispatchers.IO) {
                             NexoraAudioTrackEngine.extractWaveform(context, target.uri, 72)
                         }.also { waveformCache[target.uri.toString()] = it }
-                        val thr = (0.92f - beatsIntensity * 0.45f).coerceIn(0.4f, 0.92f)
-                        customBeatsMs = NexoraAudioTrackEngine.detectBeatsMs(w, wDur, thr)
+                        if (w.isEmpty()) {
+                            Toast.makeText(context, "Waveform unavailable for beat detection", Toast.LENGTH_SHORT).show()
+                        } else {
+                            val thr = (0.92f - beatsIntensity * 0.45f).coerceIn(0.4f, 0.92f)
+                            customBeatsMs = NexoraAudioTrackEngine.detectBeatsMs(w, wDur, thr)
+                        }
                     }
                 }
             )
@@ -1302,10 +1310,12 @@ fun NexoraEditorScreen(
                                         override fun onDone(utteranceId: String?) {
                                             val durMs = runCatching {
                                                 val mmr = android.media.MediaMetadataRetriever()
-                                                mmr.setDataSource(outWav.absolutePath)
-                                                val d = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 2000L
-                                                mmr.release()
-                                                d
+                                                try {
+                                                    mmr.setDataSource(outWav.absolutePath)
+                                                    mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 2000L
+                                                } finally {
+                                                    runCatching { mmr.release() }
+                                                }
                                             }.getOrDefault(2000L).coerceAtLeast(500L)
                                             android.os.Handler(android.os.Looper.getMainLooper()).post {
                                                 if (outWav.exists() && outWav.length() > 100L) {
@@ -1560,6 +1570,7 @@ fun NexoraEditorScreen(
 
     NexoraEditorDialogs(
         context = context,
+        projectKey = projectKey,
         cyan = cyan,
         playheadMs = playheadMs,
         coverPreview = coverPreview,
@@ -1592,6 +1603,7 @@ fun NexoraEditorScreen(
 @Composable
 private fun NexoraEditorDialogs(
     context: Context,
+    projectKey: String,
     cyan: Color,
     playheadMs: Long,
     coverPreview: Bitmap?,
@@ -1620,7 +1632,17 @@ private fun NexoraEditorDialogs(
             text = {
                 Image(bitmap = bmp.asImageBitmap(), contentDescription = "Cover frame", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(10.dp)))
             },
-            confirmButton = { TextButton(onClick = { onDismissCover(); Toast.makeText(context, "Cover frame set", Toast.LENGTH_SHORT).show() }) { Text("Set Cover", color = cyan) } },
+            confirmButton = {
+                TextButton(onClick = {
+                    val res = NexoraProjectPersistence.saveProjectCoverBitmap(context, projectKey, bmp)
+                    res.onSuccess { savedName ->
+                        Toast.makeText(context, "Cover saved: $savedName", Toast.LENGTH_SHORT).show()
+                        onDismissCover()
+                    }.onFailure { err ->
+                        Toast.makeText(context, "Cover save failed: ${err.localizedMessage ?: "error"}", Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("Save Cover", color = cyan) }
+            },
             dismissButton = { TextButton(onClick = onDismissCover) { Text("Cancel", color = Color(0xFF94A3B8)) } }
         )
     }

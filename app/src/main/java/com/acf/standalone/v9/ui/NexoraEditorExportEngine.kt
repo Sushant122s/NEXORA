@@ -14,6 +14,7 @@ import com.acf.standalone.v9.engine.ExportStickerSpec
 import com.acf.standalone.v9.engine.NexoraTextLayer
 import com.acf.standalone.v9.engine.NexoraV9ExportEngine
 import com.acf.standalone.v9.engine.ProTextStyle
+import com.acf.standalone.v9.engine.V9ClipExportOverrides
 import com.acf.standalone.v9.engine.V9TimelineClip
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
@@ -55,20 +56,17 @@ object NexoraEditorExportEngine {
             return ExportResult(false, message = "Export ke liye kam se kam 1 active video clip chahiye.")
         }
 
-        val primary = validClips.first()
-        val primaryExtras = clipExtras[primary.id] ?: ClipProExtras()
-        val mappedAudioEq = when {
-            primaryExtras.reduceNoise -> NexoraAudioEqState(bassDb = -2f, midDb = 1.5f, trebleDb = -2.5f, noiseGate = 0.35f, presetId = "denoise")
-            primaryExtras.enhanceVoice -> NexoraAudioEqState(bassDb = -1.5f, midDb = 4.5f, trebleDb = 2f, noiseGate = 0.2f, presetId = "voice")
-            primaryExtras.eqPreset == AudioEqPreset.BASS -> NexoraAudioEqState(bassDb = 6f, midDb = 0f, trebleDb = 1f, presetId = "bass")
-            primaryExtras.eqPreset == AudioEqPreset.VOCAL -> NexoraAudioEqState(bassDb = -3f, midDb = 5f, trebleDb = 3f, presetId = "vocal")
-            primaryExtras.eqPreset == AudioEqPreset.CINEMA -> NexoraAudioEqState(bassDb = 5f, midDb = 1f, trebleDb = 4f, presetId = "cinema")
-            primaryExtras.eqPreset == AudioEqPreset.LOFI -> NexoraAudioEqState(bassDb = 3f, midDb = -1f, trebleDb = -5f, presetId = "lofi")
-            primaryExtras.eqPreset == AudioEqPreset.PODCAST -> NexoraAudioEqState(bassDb = 2f, midDb = 4f, trebleDb = 2f, noiseGate = 0.2f, presetId = "podcast")
+        fun mapAudioEq(ex: ClipProExtras): NexoraAudioEqState = when {
+            ex.reduceNoise -> NexoraAudioEqState(bassDb = -2f, midDb = 1.5f, trebleDb = -2.5f, noiseGate = 0.35f, presetId = "denoise")
+            ex.enhanceVoice -> NexoraAudioEqState(bassDb = -1.5f, midDb = 4.5f, trebleDb = 2f, noiseGate = 0.2f, presetId = "voice")
+            ex.eqPreset == AudioEqPreset.BASS -> NexoraAudioEqState(bassDb = 6f, midDb = 0f, trebleDb = 1f, presetId = "bass")
+            ex.eqPreset == AudioEqPreset.VOCAL -> NexoraAudioEqState(bassDb = -3f, midDb = 5f, trebleDb = 3f, presetId = "vocal")
+            ex.eqPreset == AudioEqPreset.CINEMA -> NexoraAudioEqState(bassDb = 5f, midDb = 1f, trebleDb = 4f, presetId = "cinema")
+            ex.eqPreset == AudioEqPreset.LOFI -> NexoraAudioEqState(bassDb = 3f, midDb = -1f, trebleDb = -5f, presetId = "lofi")
+            ex.eqPreset == AudioEqPreset.PODCAST -> NexoraAudioEqState(bassDb = 2f, midDb = 4f, trebleDb = 2f, noiseGate = 0.2f, presetId = "podcast")
             else -> NexoraAudioEqState()
         }
-
-        val mappedMaskType = when (primaryExtras.mask.shape) {
+        fun mapMaskType(ex: ClipProExtras): Int = when (ex.mask.shape) {
             NexoraMaskShape.NONE -> 0
             NexoraMaskShape.LINEAR -> 1
             NexoraMaskShape.MIRROR -> 2
@@ -76,15 +74,12 @@ object NexoraEditorExportEngine {
             NexoraMaskShape.RECT -> 4
             NexoraMaskShape.SPLIT -> 5
         }
-        val mappedChromaColor = when (primaryExtras.chromaColor) {
+        fun mapChromaColor(ex: ClipProExtras): Int = when (ex.chromaColor) {
             "Blue" -> 1
             "Black" -> 2
             else -> 0
         }
-        val adj = primary.adjust
-
-        // Map FilterPreset -> proGradeId & tonal boosts for Media3 GL pipeline
-        val proGradeId = when (primary.filter) {
+        fun mapProGradeId(filter: FilterPreset): Int = when (filter) {
             FilterPreset.CINEMA -> 1
             FilterPreset.WARM -> 2
             FilterPreset.COOL -> 3
@@ -96,6 +91,14 @@ object NexoraEditorExportEngine {
             FilterPreset.CYBER -> 9
             FilterPreset.NONE -> 0
         }
+
+        val primary = validClips.first()
+        val primaryExtras = clipExtras[primary.id] ?: ClipProExtras()
+        val mappedAudioEq = mapAudioEq(primaryExtras)
+        val mappedMaskType = mapMaskType(primaryExtras)
+        val mappedChromaColor = mapChromaColor(primaryExtras)
+        val adj = primary.adjust
+        val proGradeId = mapProGradeId(primary.filter)
 
         val hasVhs = effectItems.any { it.preset == EffectPreset.VHS_RETRO }
         val hasGlitch = effectItems.any { it.preset == EffectPreset.GLITCH }
@@ -164,12 +167,15 @@ object NexoraEditorExportEngine {
                 runCatching {
                     val outPng = java.io.File(freezeDir, "freeze_${c.id}.png")
                     val mmr = android.media.MediaMetadataRetriever()
-                    mmr.setDataSource(context, c.uri)
-                    val frame = mmr.getFrameAtTime(
-                        c.freezeAtMs.coerceAtLeast(0L) * 1000L,
-                        android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-                    )
-                    mmr.release()
+                    val frame = try {
+                        mmr.setDataSource(context, c.uri)
+                        mmr.getFrameAtTime(
+                            c.freezeAtMs.coerceAtLeast(0L) * 1000L,
+                            android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                        )
+                    } finally {
+                        runCatching { mmr.release() }
+                    }
                     if (frame != null) {
                         java.io.FileOutputStream(outPng).use { fos ->
                             frame.compress(android.graphics.Bitmap.CompressFormat.PNG, 95, fos)
@@ -240,6 +246,41 @@ object NexoraEditorExportEngine {
             else "Rendering GL effects & exporting..."
         )
 
+        val clipOverrides = validClips.associate { c ->
+            val ex = clipExtras[c.id] ?: ClipProExtras()
+            val cAdj = c.adjust
+            val clipSnap = V9RenderSnapshot(
+                brightness = (cAdj.brightness + if (cAdj.autoEnhance) 0.08f else 0f).coerceIn(-1f, 1f),
+                contrast = (1f + cAdj.contrast + if (cAdj.autoEnhance) 0.22f else 0f).coerceIn(0.2f, 2.5f),
+                saturation = (1f + cAdj.saturation + if (cAdj.autoEnhance) 0.15f else 0f).coerceIn(0f, 2.5f),
+                warmth = cAdj.warmth.coerceIn(-1f, 1f),
+                rgbSplit = if (hasGlitch) 0.7f else 0f,
+                vhsAmount = if (hasVhs) 0.75f else 0f,
+                vignette = maxOf(cAdj.vignette, hasVignetteFx?.intensity ?: 0f).coerceIn(0f, 1f),
+                chromaKey = if (ex.chromaEnabled) ex.chromaStrength.coerceIn(0f, 1f) else 0f,
+                sharpness = (cAdj.clarity + if (cAdj.autoEnhance) 0.2f else 0f).coerceIn(0f, 1f),
+                speed = c.speed.coerceIn(0.25f, 4f),
+                volume = if (mainTrackMuted || c.muted) 0f else c.volume.coerceIn(0f, 1f),
+                customText = primaryText?.text.orEmpty(),
+                captionCount = textItems.size
+            )
+            c.id to V9ClipExportOverrides(
+                snap = clipSnap,
+                rotationDeg = c.rotationDeg,
+                flipX = c.flipH,
+                clipOpacity = c.opacity.coerceIn(0.05f, 1f),
+                proGradeId = mapProGradeId(c.filter),
+                maskType = mapMaskType(ex),
+                maskFeather = ex.mask.feather,
+                maskSize = ex.mask.size,
+                maskInvert = ex.mask.invert,
+                chromaColorMode = mapChromaColor(ex),
+                audioEq = mapAudioEq(ex),
+                audioPitch = ex.audioPitch.coerceIn(0.5f, 2f),
+                clipAnimationsJson = buildExportAnimJson(ex, clipCombos[c.id])
+            )
+        }
+
         return suspendCancellableCoroutine { cont ->
             cont.invokeOnCancellation {
                 runCatching { NexoraV9ExportEngine.cancelExport() }
@@ -260,6 +301,7 @@ object NexoraEditorExportEngine {
                 attachedAudioUri = customAudio?.uri,
                 extraAudioUris = extraAudioUris,
                 extraAudioSpecs = extraAudioSpecs,
+                clipOverrides = clipOverrides,
                 clips = v9Clips,
                 pipBitmap = imagePipBitmap,
                 overlayVideoUri = videoOverlay?.uri,

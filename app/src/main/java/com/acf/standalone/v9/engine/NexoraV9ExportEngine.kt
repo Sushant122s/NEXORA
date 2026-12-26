@@ -75,7 +75,36 @@ data class V9ExtraAudioSpec(
     val fadeOutMs: Long = 0L
 )
 
+data class V9ClipExportOverrides(
+    val snap: V9RenderSnapshot,
+    val rotationDeg: Float = 0f,
+    val flipX: Boolean = false,
+    val flipY: Boolean = false,
+    val clipOpacity: Float = 1f,
+    val proGradeId: Int = 0,
+    val maskType: Int = 0,
+    val maskFeather: Float = 0.06f,
+    val maskSize: Float = 0.36f,
+    val maskInvert: Boolean = false,
+    val chromaColorMode: Int = 0,
+    val audioEq: NexoraAudioEqState = NexoraAudioEqState(),
+    val audioPitch: Float = 1f,
+    val clipAnimationsJson: String = ""
+)
+
 object NexoraV9ExportEngine {
+
+    /**
+     * Pure speed-aware timeline duration calculation (prevents SFX/export desync).
+     */
+    internal fun computeTimelineDurationMs(clips: List<V9TimelineClip>): Long {
+        if (clips.isEmpty()) return 0L
+        return clips.sumOf { c ->
+            val rawSpan = (c.trimOutMs - c.trimInMs).coerceAtLeast(200L)
+            val safeSpeed = c.speed.coerceIn(0.25f, 4f)
+            (rawSpan / safeSpeed).toLong().coerceAtLeast(200L)
+        }
+    }
 
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val exportIoExecutor by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
@@ -234,6 +263,7 @@ object NexoraV9ExportEngine {
         drawOverlayBitmap: Bitmap? = null,
         extraAudioUris: List<Uri> = emptyList(),
         extraAudioSpecs: List<V9ExtraAudioSpec> = emptyList(),
+        clipOverrides: Map<String, V9ClipExportOverrides> = emptyMap(),
         onProgress: (Int) -> Unit = {},
         onResult: (String) -> Unit
     ) {
@@ -241,7 +271,7 @@ object NexoraV9ExportEngine {
         activeJobId = jobId
         exportIoExecutor.execute {
             val probedDurationMs = if (clips.isNotEmpty()) {
-                clips.sumOf { (it.trimOutMs - it.trimInMs).coerceAtLeast(200L) }
+                computeTimelineDurationMs(clips)
             } else {
                 val mmr = android.media.MediaMetadataRetriever()
                 try {
@@ -274,141 +304,160 @@ object NexoraV9ExportEngine {
                     val displayName = if (cleanBase.isNotBlank()) "${cleanBase}.mp4" else "NEXORA_EXPORT_${System.currentTimeMillis()}.mp4"
                     val outMp4 = File(context.cacheDir, "tmp_${jobId}_$displayName")
 
-                // 1. Build GPU Video Effects matching live preview
-                val videoEffects = mutableListOf<Effect>()
-
-                val effBright = snap.brightness.coerceIn(-0.9f, 0.9f)
-                if (abs(effBright) > 0.01f) {
-                    videoEffects.add(Brightness(effBright))
-                }
-                val effContrast = (snap.contrast - 1f).coerceIn(-0.9f, 0.9f)
-                if (abs(effContrast) > 0.01f) {
-                    videoEffects.add(Contrast(effContrast))
-                }
-                val effSat = ((snap.saturation - 1f) * 100f).coerceIn(-100f, 100f)
-                if (abs(effSat) > 1f) {
-                    videoEffects.add(HslAdjustment.Builder().adjustSaturation(effSat).build())
-                }
-                if (abs(snap.warmth) > 0.02f || abs(snap.tint) > 0.02f) {
-                    val rScale = (1f + snap.warmth * 0.25f).coerceIn(0.5f, 1.8f)
-                    val gScale = (1f + snap.tint * 0.25f).coerceIn(0.5f, 1.8f)
-                    val bScale = (1f - snap.warmth * 0.25f).coerceIn(0.5f, 1.8f)
-                    videoEffects.add(
-                        RgbAdjustment.Builder()
-                            .setRedScale(rScale)
-                            .setGreenScale(gScale)
-                            .setBlueScale(bScale)
-                            .build()
-                    )
-                }
-                if (
-                    snap.vignette > 0.05f ||
-                    snap.rgbSplit > 0.01f ||
-                    snap.sharpness > 0.05f ||
-                    snap.chromaKey > 0.05f ||
-                    abs(snap.highlights) > 0.02f ||
-                    abs(snap.shadows) > 0.02f ||
-                    snap.vhsAmount > 0.02f ||
-                    maskType > 0 ||
-                    filmGrain > 0.02f ||
-                    dreamyGlow > 0.02f ||
-                    videoFadeSec > 0.05f ||
-                    cinemaBars ||
-                    beatFlash ||
-                    proGradeId > 0 ||
-                    filmScratches ||
-                    invertXray ||
-                    pixelate > 0.01f ||
-                    comicMode ||
-                    kaleidoscope ||
-                    shakeIntensity > 0.01f ||
-                    clipOpacity < 0.99f ||
-                    abs(whites) > 0.01f ||
-                    abs(blacks) > 0.01f ||
-                    fade > 0.01f ||
-                    abs(snap.warmth) > 0.01f ||
-                    abs(snap.tint) > 0.01f ||
-                    abs(snap.exposure) > 0.01f
-                ) {
-                    videoEffects.add(
-                        NexoraV9CompositeGlEffect(
-                            vignette = snap.vignette,
-                            rgbSplit = snap.rgbSplit,
-                            sharpness = snap.sharpness,
-                            chromaKey = snap.chromaKey,
-                            highlights = snap.highlights,
-                            shadows = snap.shadows,
-                            vhsAmount = snap.vhsAmount,
-                            maskType = maskType,
-                            filmGrain = filmGrain,
-                            dreamyGlow = dreamyGlow,
-                            videoFadeSec = videoFadeSec,
-                            totalDurationSec = (totalDurationMs / 1000f).coerceAtLeast(0f),
-                            cinemaBars = cinemaBars,
-                            beatFlash = beatFlash,
-                            proGradeId = proGradeId,
-                            filmScratches = filmScratches,
-                            invertXray = invertXray,
-                            pixelate = pixelate,
-                            comicMode = comicMode,
-                            kaleidoscope = kaleidoscope,
-                            shakeIntensity = shakeIntensity,
-                            shakeStartSec = (shakeStartMs.coerceAtLeast(0L) / 1000f),
-                            shakeEndSec = (shakeEndMs.coerceAtLeast(0L) / 1000f),
-                            clipOpacity = clipOpacity,
-                            maskFeather = maskFeather,
-                            maskSize = maskSize,
-                            maskRotation = maskRotation,
-                            maskInvert = maskInvert,
-                            maskCenterX = maskCenterX,
-                            maskCenterY = maskCenterY,
-                            chromaColorMode = chromaColorMode,
-                            chromaFeather = chromaFeather,
-                            chromaSpill = chromaSpill,
-                            whites = whites,
-                            blacks = blacks,
-                            fade = fade,
-                            warmth = snap.warmth,
-                            tint = snap.tint,
-                            exposure = snap.exposure
+                // 1. Build per-clip GPU Video Effects matching live preview (avoids primary-only export bug)
+                fun buildVideoEffectsFor(
+                    effSnap: V9RenderSnapshot,
+                    effSpeedRaw: Float,
+                    effRotDeg: Float,
+                    effFlipX: Boolean,
+                    effFlipY: Boolean,
+                    effOpacity: Float,
+                    effGradeId: Int,
+                    effMaskType: Int,
+                    effMaskFeather: Float,
+                    effMaskSize: Float,
+                    effMaskInvert: Boolean,
+                    effChromaColor: Int,
+                    sharedOverlays: List<TextureOverlay>
+                ): MutableList<Effect> {
+                    val effects = mutableListOf<Effect>()
+                    val effBright = effSnap.brightness.coerceIn(-0.9f, 0.9f)
+                    if (abs(effBright) > 0.01f) {
+                        effects.add(Brightness(effBright))
+                    }
+                    val effContrast = (effSnap.contrast - 1f).coerceIn(-0.9f, 0.9f)
+                    if (abs(effContrast) > 0.01f) {
+                        effects.add(Contrast(effContrast))
+                    }
+                    val effSat = ((effSnap.saturation - 1f) * 100f).coerceIn(-100f, 100f)
+                    if (abs(effSat) > 1f) {
+                        effects.add(HslAdjustment.Builder().adjustSaturation(effSat).build())
+                    }
+                    if (abs(effSnap.warmth) > 0.02f || abs(effSnap.tint) > 0.02f) {
+                        val rScale = (1f + effSnap.warmth * 0.25f).coerceIn(0.5f, 1.8f)
+                        val gScale = (1f + effSnap.tint * 0.25f).coerceIn(0.5f, 1.8f)
+                        val bScale = (1f - effSnap.warmth * 0.25f).coerceIn(0.5f, 1.8f)
+                        effects.add(
+                            RgbAdjustment.Builder()
+                                .setRedScale(rScale)
+                                .setGreenScale(gScale)
+                                .setBlueScale(bScale)
+                                .build()
                         )
-                    )
+                    }
+                    if (
+                        effSnap.vignette > 0.05f ||
+                        effSnap.rgbSplit > 0.01f ||
+                        effSnap.sharpness > 0.05f ||
+                        effSnap.chromaKey > 0.05f ||
+                        abs(effSnap.highlights) > 0.02f ||
+                        abs(effSnap.shadows) > 0.02f ||
+                        effSnap.vhsAmount > 0.02f ||
+                        effMaskType > 0 ||
+                        filmGrain > 0.02f ||
+                        dreamyGlow > 0.02f ||
+                        videoFadeSec > 0.05f ||
+                        cinemaBars ||
+                        beatFlash ||
+                        effGradeId > 0 ||
+                        filmScratches ||
+                        invertXray ||
+                        pixelate > 0.01f ||
+                        comicMode ||
+                        kaleidoscope ||
+                        shakeIntensity > 0.01f ||
+                        effOpacity < 0.99f ||
+                        abs(whites) > 0.01f ||
+                        abs(blacks) > 0.01f ||
+                        fade > 0.01f ||
+                        abs(effSnap.warmth) > 0.01f ||
+                        abs(effSnap.tint) > 0.01f ||
+                        abs(effSnap.exposure) > 0.01f
+                    ) {
+                        effects.add(
+                            NexoraV9CompositeGlEffect(
+                                vignette = effSnap.vignette,
+                                rgbSplit = effSnap.rgbSplit,
+                                sharpness = effSnap.sharpness,
+                                chromaKey = effSnap.chromaKey,
+                                highlights = effSnap.highlights,
+                                shadows = effSnap.shadows,
+                                vhsAmount = effSnap.vhsAmount,
+                                maskType = effMaskType,
+                                filmGrain = filmGrain,
+                                dreamyGlow = dreamyGlow,
+                                videoFadeSec = videoFadeSec,
+                                totalDurationSec = (totalDurationMs / 1000f).coerceAtLeast(0f),
+                                cinemaBars = cinemaBars,
+                                beatFlash = beatFlash,
+                                proGradeId = effGradeId,
+                                filmScratches = filmScratches,
+                                invertXray = invertXray,
+                                pixelate = pixelate,
+                                comicMode = comicMode,
+                                kaleidoscope = kaleidoscope,
+                                shakeIntensity = shakeIntensity,
+                                shakeStartSec = (shakeStartMs.coerceAtLeast(0L) / 1000f),
+                                shakeEndSec = (shakeEndMs.coerceAtLeast(0L) / 1000f),
+                                clipOpacity = effOpacity,
+                                maskFeather = effMaskFeather,
+                                maskSize = effMaskSize,
+                                maskRotation = maskRotation,
+                                maskInvert = effMaskInvert,
+                                maskCenterX = maskCenterX,
+                                maskCenterY = maskCenterY,
+                                chromaColorMode = effChromaColor,
+                                chromaFeather = chromaFeather,
+                                chromaSpill = chromaSpill,
+                                whites = whites,
+                                blacks = blacks,
+                                fade = fade,
+                                warmth = effSnap.warmth,
+                                tint = effSnap.tint,
+                                exposure = effSnap.exposure
+                            )
+                        )
+                    }
+                    val effSpeed = effSpeedRaw.coerceIn(0.25f, 3.0f)
+                    if (abs(effSpeed - 1f) > 0.02f) {
+                        effects.add(SpeedChangeEffect(effSpeed))
+                    }
+                    val normRot = ((effRotDeg % 360f) + 360f) % 360f
+                    if (normRot != 0f || effFlipX || effFlipY) {
+                        effects.add(
+                            ScaleAndRotateTransformation.Builder()
+                                .setRotationDegrees(-normRot)
+                                .setScale(if (effFlipX) -1f else 1f, if (effFlipY) -1f else 1f)
+                                .build()
+                        )
+                    }
+                    if (targetFps in listOf(24, 30, 60)) {
+                        effects.add(FrameDropEffect.createDefaultFrameDropEffect(targetFps.toFloat()))
+                    }
+                    if (targetHeight in listOf(360, 480, 720, 1080, 1440, 2160)) {
+                        if (targetAspectRatio > 0.1f) {
+                            val outH = (targetHeight / 2) * 2
+                            val outW = (((targetHeight * targetAspectRatio).toInt()) / 2) * 2
+                            effects.add(
+                                Presentation.createForWidthAndHeight(
+                                    outW.coerceAtLeast(360),
+                                    outH.coerceAtLeast(360),
+                                    Presentation.LAYOUT_SCALE_TO_FIT
+                                )
+                            )
+                        } else {
+                            effects.add(Presentation.createForHeight(targetHeight))
+                        }
+                    }
+                    if (sharedOverlays.isNotEmpty()) {
+                        effects.add(OverlayEffect(com.google.common.collect.ImmutableList.copyOf(sharedOverlays)))
+                    }
+                    return effects
                 }
+
                 val safeSpeed = snap.speed.coerceIn(0.25f, 3.0f)
                 val safePitch = audioPitch.coerceIn(0.5f, 2.0f)
                 val needsSonic = abs(safeSpeed - 1f) > 0.02f || abs(safePitch - 1f) > 0.02f
-                if (abs(safeSpeed - 1f) > 0.02f) {
-                    videoEffects.add(SpeedChangeEffect(safeSpeed))
-                }
-                val normRot = ((rotationDeg % 360f) + 360f) % 360f
-                if (normRot != 0f || flipX || flipY) {
-                    videoEffects.add(
-                        ScaleAndRotateTransformation.Builder()
-                            .setRotationDegrees(-normRot)
-                            .setScale(if (flipX) -1f else 1f, if (flipY) -1f else 1f)
-                            .build()
-                    )
-                }
-                if (targetFps in listOf(24, 30, 60)) {
-                    videoEffects.add(FrameDropEffect.createDefaultFrameDropEffect(targetFps.toFloat()))
-                }
-
-                // 1B. Target export resolution (720p / 1080p)
-                if (targetHeight in listOf(360, 480, 720, 1080, 1440, 2160)) {
-                    if (targetAspectRatio > 0.1f) {
-                        val outH = (targetHeight / 2) * 2
-                        val outW = (((targetHeight * targetAspectRatio).toInt()) / 2) * 2
-                        videoEffects.add(
-                            Presentation.createForWidthAndHeight(
-                                outW.coerceAtLeast(360),
-                                outH.coerceAtLeast(360),
-                                Presentation.LAYOUT_SCALE_TO_FIT
-                            )
-                        )
-                    } else {
-                        videoEffects.add(Presentation.createForHeight(targetHeight))
-                    }
-                }
 
                 // 2. Burn-in Timed Karaoke Text & PIP Overlays
                 val overlays = mutableListOf<TextureOverlay>()
@@ -600,28 +649,28 @@ object NexoraV9ExportEngine {
                 if (drawOverlayBitmap != null && !drawOverlayBitmap.isRecycled) {
                     overlays.add(BitmapOverlay.createStaticBitmapOverlay(drawOverlayBitmap))
                 }
-                if (overlays.isNotEmpty()) {
-                    videoEffects.add(OverlayEffect(com.google.common.collect.ImmutableList.copyOf(overlays)))
-                }
                 fun buildMainAudioProcessors(
                     clipDurMs: Long,
                     fadeInMs: Long,
                     fadeOutMs: Long,
                     clipSpeed: Float = safeSpeed,
-                    clipVolume: Float = snap.volume
+                    clipVolume: Float = snap.volume,
+                    clipEq: NexoraAudioEqState = audioEq,
+                    clipPitch: Float = safePitch
                 ): List<AudioProcessor> {
                     val list = mutableListOf<AudioProcessor>()
                     val effSpeed = clipSpeed.coerceIn(0.25f, 4f)
-                    val effNeedsSonic = kotlin.math.abs(effSpeed - 1f) > 0.01f || kotlin.math.abs(safePitch - 1f) > 0.01f
+                    val effPitch = clipPitch.coerceIn(0.5f, 2f)
+                    val effNeedsSonic = kotlin.math.abs(effSpeed - 1f) > 0.01f || kotlin.math.abs(effPitch - 1f) > 0.01f
                     if (effNeedsSonic) {
                         val sonic = SonicAudioProcessor()
                         sonic.setSpeed(effSpeed)
-                        sonic.setPitch(safePitch)
+                        sonic.setPitch(effPitch)
                         list.add(sonic)
                     }
                     val scaledDurMs = (clipDurMs / effSpeed).toLong().coerceAtLeast(200L)
-                    if (audioEq.isActive()) {
-                        list.add(EqNoiseGateAudioProcessor(audioEq))
+                    if (clipEq.isActive()) {
+                        list.add(EqNoiseGateAudioProcessor(clipEq))
                     }
                     val effVol = clipVolume.coerceIn(0f, 1f)
                     if (fadeInMs > 0L || fadeOutMs > 0L || effVol < 0.99f) {
@@ -630,15 +679,32 @@ object NexoraV9ExportEngine {
                     return list
                 }
 
-                // 3. Build EditedMediaItem list from real timeline clips (Split / Trim / Duplicate / Delete)
+                // 3. Build EditedMediaItem list with per-clip effects, speed, transforms & audio EQ
                 val editedItems = if (clips.isNotEmpty()) {
                     clips.mapIndexed { idx, c ->
+                        val ov = clipOverrides[c.id]
                         val clipUri = c.sourceUri?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) } ?: videoUri
-                        val clipDurMs = (c.trimOutMs - c.trimInMs).coerceAtLeast(200L)
+                        val rawClipDurMs = (c.trimOutMs - c.trimInMs).coerceAtLeast(200L)
+                        val effSpeed = c.speed.coerceIn(0.25f, 4f)
+                        val scaledClipDurMs = (rawClipDurMs / effSpeed).toLong().coerceAtLeast(200L)
                         val cFadeIn = if (idx == 0) audioFadeMs else 0L
                         val cFadeOut = if (idx == clips.lastIndex) audioFadeMs else 0L
-                        val clipVideoEffects = videoEffects.toMutableList()
-                        val exportAnimStack = NexoraAnimationEngine.fromJson(clipAnimationsJson)
+                        val clipVideoEffects = buildVideoEffectsFor(
+                            effSnap = ov?.snap ?: snap,
+                            effSpeedRaw = effSpeed,
+                            effRotDeg = ov?.rotationDeg ?: rotationDeg,
+                            effFlipX = ov?.flipX ?: flipX,
+                            effFlipY = ov?.flipY ?: flipY,
+                            effOpacity = ov?.clipOpacity ?: clipOpacity,
+                            effGradeId = ov?.proGradeId ?: proGradeId,
+                            effMaskType = ov?.maskType ?: maskType,
+                            effMaskFeather = ov?.maskFeather ?: maskFeather,
+                            effMaskSize = ov?.maskSize ?: maskSize,
+                            effMaskInvert = ov?.maskInvert ?: maskInvert,
+                            effChromaColor = ov?.chromaColorMode ?: chromaColorMode,
+                            sharedOverlays = overlays
+                        )
+                        val exportAnimStack = NexoraAnimationEngine.fromJson(ov?.clipAnimationsJson ?: clipAnimationsJson)
                         val exportFxStack = NexoraEffectsEngine.fromJson(clipEffectsJson)
                         if (exportAnimStack.isNotEmpty() || exportFxStack.isNotEmpty()) {
                             clipVideoEffects.add(object : MatrixTransformation {
@@ -648,7 +714,7 @@ object NexoraV9ExportEngine {
                                         animations = exportAnimStack,
                                         playheadMs = tMs,
                                         clipStartMs = 0L,
-                                        clipEndMs = clipDurMs.coerceAtLeast(100L)
+                                        clipEndMs = scaledClipDurMs.coerceAtLeast(100L)
                                     )
                                     val fxu = NexoraEffectsEngine.evaluateStack(exportFxStack, tMs)
                                     return android.graphics.Matrix().apply {
@@ -668,14 +734,25 @@ object NexoraV9ExportEngine {
                         if (isFreezeImage) {
                             val imgMi = MediaItem.Builder()
                                 .setUri(clipUri)
-                                .setImageDurationMs(clipDurMs)
+                                .setImageDurationMs(rawClipDurMs)
                                 .build()
                             EditedMediaItem.Builder(imgMi)
                                 .setEffects(Effects(emptyList(), clipVideoEffects))
                                 .setRemoveAudio(true)
                                 .build()
                         } else {
-                            val clipEffects = Effects(buildMainAudioProcessors(clipDurMs, cFadeIn, cFadeOut, c.speed, c.volume), clipVideoEffects)
+                            val clipEffects = Effects(
+                                buildMainAudioProcessors(
+                                    clipDurMs = rawClipDurMs,
+                                    fadeInMs = cFadeIn,
+                                    fadeOutMs = cFadeOut,
+                                    clipSpeed = effSpeed,
+                                    clipVolume = c.volume,
+                                    clipEq = ov?.audioEq ?: audioEq,
+                                    clipPitch = ov?.audioPitch ?: safePitch
+                                ),
+                                clipVideoEffects
+                            )
                             val mi = MediaItem.Builder()
                                 .setUri(clipUri)
                                 .setClippingConfiguration(
@@ -692,7 +769,22 @@ object NexoraV9ExportEngine {
                         }
                     }
                 } else {
-                    val singleEffects = Effects(buildMainAudioProcessors(totalDurationMs, audioFadeMs, audioFadeMs), videoEffects)
+                    val singleVideoEffects = buildVideoEffectsFor(
+                        effSnap = snap,
+                        effSpeedRaw = safeSpeed,
+                        effRotDeg = rotationDeg,
+                        effFlipX = flipX,
+                        effFlipY = flipY,
+                        effOpacity = clipOpacity,
+                        effGradeId = proGradeId,
+                        effMaskType = maskType,
+                        effMaskFeather = maskFeather,
+                        effMaskSize = maskSize,
+                        effMaskInvert = maskInvert,
+                        effChromaColor = chromaColorMode,
+                        sharedOverlays = overlays
+                    )
+                    val singleEffects = Effects(buildMainAudioProcessors(totalDurationMs, audioFadeMs, audioFadeMs), singleVideoEffects)
                     listOf(
                         EditedMediaItem.Builder(MediaItem.fromUri(videoUri))
                             .setEffects(singleEffects)

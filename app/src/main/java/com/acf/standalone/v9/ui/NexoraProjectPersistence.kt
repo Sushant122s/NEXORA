@@ -410,12 +410,75 @@ object NexoraProjectPersistence {
         }
     }
 
+    private fun coverRefFile(context: Context, projectKey: String): File {
+        val base = safeProjectFileName(projectKey).removeSuffix(".json")
+        return File(projectsDir(context), "${base}_cover.txt")
+    }
+
+    /**
+     * Saves a real cover PNG to Pictures/NEXORA/ and persists its association with [projectKey]
+     * so reopening the project retains the saved cover reference.
+     */
+    fun saveProjectCoverBitmap(
+        context: Context,
+        projectKey: String,
+        bmp: android.graphics.Bitmap,
+        filePrefix: String = "NEXORA_Cover"
+    ): Result<String> = runCatching {
+        val fileName = "${filePrefix}_${System.currentTimeMillis()}.png"
+        val savedRef = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/NEXORA")
+                put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: error("MediaStore insert failed")
+            try {
+                resolver.openOutputStream(uri)?.use { out ->
+                    if (!bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)) {
+                        error("PNG compression failed")
+                    }
+                } ?: error("OutputStream null")
+                values.clear()
+                values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            } catch (t: Throwable) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw t
+            }
+            uri.toString()
+        } else {
+            val dir = File(
+                android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES),
+                "NEXORA"
+            ).apply { mkdirs() }
+            val outFile = File(dir, fileName)
+            java.io.FileOutputStream(outFile).use { out ->
+                if (!bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)) {
+                    error("PNG compression failed")
+                }
+            }
+            Uri.fromFile(outFile).toString()
+        }
+        NexoraAtomicFile.writeUtf8Atomic(coverRefFile(context, projectKey), savedRef)
+        fileName
+    }
+
+    fun loadProjectCoverRef(context: Context, projectKey: String): String? =
+        NexoraAtomicFile.readWithRecovery(coverRefFile(context, projectKey)) { raw ->
+            raw.trim().takeIf { it.isNotEmpty() }
+        }
+
     fun delete(context: Context, projectKey: String): Boolean {
         return runCatching {
             val target = projectFile(context, projectKey)
             val legacy = legacyProjectFile(context, projectKey)
             val legacyList = if (legacy.name != target.name) listOf(legacy) else emptyList()
-            NexoraAtomicFile.deleteAll(target, legacyList)
+            val coverOk = NexoraAtomicFile.deleteAll(coverRefFile(context, projectKey))
+            NexoraAtomicFile.deleteAll(target, legacyList) && coverOk
         }.getOrDefault(false)
     }
 }

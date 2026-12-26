@@ -16,7 +16,7 @@ public final class AuthRepository {
     }
 
     public static boolean isValidStrongPassword(String password) {
-        if (password == null || password.length() < 6) return false;
+        if (password == null || password.length() < 8) return false;
         boolean hasLetter = false;
         boolean hasDigit = false;
         boolean hasSymbol = false;
@@ -90,7 +90,7 @@ public final class AuthRepository {
             throw new IllegalArgumentException("Enter a valid email address.");
         }
         if (password == null || !isValidStrongPassword(password)) {
-            throw new IllegalArgumentException("Password must be 6+ characters with at least 1 letter, 1 number, and 1 special symbol.");
+            throw new IllegalArgumentException("Password must be 8+ characters with at least 1 letter, 1 number, and 1 special symbol.");
         }
         if (password.equalsIgnoreCase(uname) || password.equalsIgnoreCase(email)) {
             throw new IllegalArgumentException("Password cannot match your username or email.");
@@ -168,7 +168,7 @@ public final class AuthRepository {
             throw new IllegalArgumentException("Enter the 6-digit verification code sent to your email.");
         }
         if (!isValidStrongPassword(newPassword)) {
-            throw new IllegalArgumentException("New password must be 6+ chars with letter, number, and symbol.");
+            throw new IllegalArgumentException("New password must be 8+ chars with letter, number, and symbol.");
         }
         if (!newPassword.equals(confirmPassword)) {
             throw new IllegalArgumentException("Confirm password does not match.");
@@ -210,7 +210,7 @@ public final class AuthRepository {
         }
         if (newPassword != null && !newPassword.isEmpty()) {
             if (!isValidStrongPassword(newPassword)) {
-                throw new IllegalArgumentException("New password must be 6+ chars with letter, number, and symbol.");
+                throw new IllegalArgumentException("New password must be 8+ chars with letter, number, and symbol.");
             }
             client.requestRaw(
                     "PUT",
