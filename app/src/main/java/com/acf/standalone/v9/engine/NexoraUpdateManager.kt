@@ -194,6 +194,48 @@ object NexoraUpdateManager {
                 error("Package ID mismatch: ${pkgInfo.packageName}")
             }
 
+            // Verify APK signing certificate matches currently installed app
+            val installedInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        PackageManager.GET_SIGNING_CERTIFICATES
+                    } else {
+                        PackageManager.GET_SIGNATURES
+                    }
+                )
+            }
+
+            fun certDigests(info: android.content.pm.PackageInfo): Set<String> {
+                val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val si = info.signingInfo
+                    if (si == null) emptyArray()
+                    else if (si.hasMultipleSigners()) si.apkContentsSigners
+                    else si.signingCertificateHistory
+                } else {
+                    @Suppress("DEPRECATION")
+                    info.signatures ?: emptyArray()
+                }
+                return sigs.map { sig ->
+                    MessageDigest.getInstance("SHA-256")
+                        .digest(sig.toByteArray())
+                        .joinToString("") { "%02x".format(it) }
+                }.toSet()
+            }
+
+            val installedCerts = certDigests(installedInfo)
+            val downloadedCerts = certDigests(pkgInfo)
+            if (installedCerts.isNotEmpty() && downloadedCerts.intersect(installedCerts).isEmpty()) {
+                outFile.delete()
+                error("Signing certificate mismatch! APK is not signed by the official NEXORA key.")
+            }
+
             onProgress(100)
             outFile
         }

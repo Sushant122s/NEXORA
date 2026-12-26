@@ -33,9 +33,16 @@ object NexoraV9AiConfig {
                 .getOrDefault("").trim()
             if (fromVault.isNotEmpty()) return fromVault
         }
-        // 2) Fallback: V9 local prefs (keeps already-saved editor key working)
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_API, "")?.trim().orEmpty()
+        // 2) Legacy migration: move plaintext key into KeyVault if uid is now active
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val legacy = prefs.getString(KEY_API, "")?.trim().orEmpty()
+        if (legacy.isNotEmpty() && uid.isNotEmpty()) {
+            val migrated = runCatching { vault(context).saveSecret(uid, VAULT_SLOT_GEMINI, legacy) }.isSuccess
+            if (migrated) {
+                prefs.edit().remove(KEY_API).commit()
+            }
+        }
+        return legacy
     }
 
     fun setApiKey(context: Context, key: String) {
@@ -53,8 +60,13 @@ object NexoraV9AiConfig {
         if (savedInVault) {
             // Avoid keeping a plaintext duplicate when KeyVault succeeded
             editor.remove(KEY_API)
-        } else {
+        } else if (uid.isEmpty()) {
+            // Offline-only mode before sign-in: keep temporary local key until uid activates
             editor.putString(KEY_API, clean)
+        } else {
+            // Do not silently downgrade an authenticated user's key to plaintext
+            editor.remove(KEY_API)
+            editor.putBoolean(KEY_ENABLED, false)
         }
         editor.commit()
     }
