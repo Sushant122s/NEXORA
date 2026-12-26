@@ -729,11 +729,19 @@ fun NexoraV9HomeHub(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    NexoraV9AiConfig.setApiKey(context, keyInput)
-                    NexoraV9AiConfig.setEnabled(context, enabledInput && keyInput.isNotBlank())
-                    aiConnected = NexoraV9AiConfig.isEnabled(context)
-                    showAiDialog = false
-                    Toast.makeText(context, if (aiConnected) "BYOK Gemini AI enabled" else "Offline mode active", Toast.LENGTH_SHORT).show()
+                    val saveResult = runCatching {
+                        if (keyInput.isNotBlank()) {
+                            NexoraV9AiConfig.setApiKey(context, keyInput)
+                        }
+                        NexoraV9AiConfig.setEnabled(context, enabledInput && keyInput.isNotBlank())
+                    }
+                    if (saveResult.isSuccess) {
+                        aiConnected = NexoraV9AiConfig.isEnabled(context)
+                        showAiDialog = false
+                        Toast.makeText(context, if (aiConnected) "BYOK Gemini AI enabled" else "Offline mode active", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Keystore error: API key securely save nahi hui.", Toast.LENGTH_LONG).show()
+                    }
                 }) { Text("Save", color = NexoraTheme.AccentCyan) }
             },
             dismissButton = {

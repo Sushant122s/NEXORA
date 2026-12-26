@@ -61,14 +61,18 @@ public final class AdminRepository {
     public PagedCustomers fetchCustomers(String search, String statusFilter, int limit, int offset) throws Exception {
         if (!session.isAdmin()) throw new SecurityException("Admin privileges required.");
         String tok = session.ensureValidToken();
+        int safeLimit = Math.max(1, Math.min(limit, 100));
+        int safeOffset = Math.max(0, offset);
+        String safeStatus = (statusFilter == null || statusFilter.trim().isEmpty())
+                ? "all" : statusFilter.trim().toLowerCase(java.util.Locale.US);
         JSONObject resp = client.postSupabase(
                 "/rest/v1/rpc/admin_list_customers",
                 tok,
                 SupabaseClient.json(
                         "p_search", search != null ? search.trim() : "",
-                        "p_status", statusFilter != null ? statusFilter : "all",
-                        "p_limit", limit,
-                        "p_offset", offset
+                        "p_status", safeStatus,
+                        "p_limit", safeLimit,
+                        "p_offset", safeOffset
                 ),
                 null
         );
@@ -87,12 +91,16 @@ public final class AdminRepository {
     public void updateCustomer(String targetUid, String status, String plan, int maxDevices,
                                String expiresAtIso, Integer credits, boolean allowCloudGen, String note) throws Exception {
         if (!session.isAdmin()) throw new SecurityException("Admin privileges required.");
+        if (targetUid == null || targetUid.trim().isEmpty()) {
+            throw new IllegalArgumentException("Target user ID required.");
+        }
+        int safeMaxDevices = Math.max(1, Math.min(maxDevices, 20));
         String tok = session.ensureValidToken();
         JSONObject body = SupabaseClient.json(
-                "p_target_user_id", targetUid,
-                "p_status", status,
-                "p_plan", plan,
-                "p_max_devices", maxDevices,
+                "p_target_user_id", targetUid.trim(),
+                "p_status", status != null ? status.trim().toLowerCase(java.util.Locale.US) : "",
+                "p_plan", plan != null ? plan.trim().toLowerCase(java.util.Locale.US) : "",
+                "p_max_devices", safeMaxDevices,
                 "p_expires_at", (expiresAtIso == null || expiresAtIso.trim().isEmpty()) ? JSONObject.NULL : expiresAtIso.trim(),
                 "p_credits", credits != null ? credits : JSONObject.NULL,
                 "p_cloud_gen", allowCloudGen,
@@ -110,13 +118,16 @@ public final class AdminRepository {
 
     public void deleteCustomerPermanently(String targetUid) throws Exception {
         if (!session.isAdmin()) throw new SecurityException("Admin privileges required.");
+        if (targetUid == null || targetUid.trim().isEmpty()) {
+            throw new IllegalArgumentException("Target user ID required.");
+        }
         String tok = session.ensureValidToken();
         client.requestRaw(
                 "POST",
                 SupabaseClient.BASE_URL + "/rest/v1/rpc/owner_delete_customer",
                 SupabaseClient.ANON_KEY,
                 tok,
-                SupabaseClient.json("p_user_id", targetUid),
+                SupabaseClient.json("p_user_id", targetUid.trim()),
                 null
         );
     }

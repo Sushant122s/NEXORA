@@ -12,6 +12,7 @@ object NexoraV9AiConfig {
     private const val KEY_MODEL = "gemini_model"
     private const val KEY_DRAFTS = "nexora_recent_drafts"
     private const val VAULT_SLOT_GEMINI = "provider_0"
+    private const val FALLBACK_VAULT_UID = "local_device"
     const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
     private fun resolveActiveUid(context: Context): String {
@@ -22,53 +23,64 @@ object NexoraV9AiConfig {
         return gp.getString("user_id", gp.getString("uid", ""))?.trim().orEmpty()
     }
 
+    private fun resolveVaultUid(context: Context): String =
+        resolveActiveUid(context).ifEmpty { FALLBACK_VAULT_UID }
+
     private fun vault(context: Context): KeyVault =
         KeyVault(context.getSharedPreferences(GLOBAL_PREFS, Context.MODE_PRIVATE))
 
     fun getApiKey(context: Context): String {
+        val kv = vault(context)
+        val activeUid = resolveActiveUid(context)
+
         // 1) Primary: Encrypted Profile KeyVault (provider_0)
-        val uid = resolveActiveUid(context)
-        if (uid.isNotEmpty()) {
-            val fromVault = runCatching { vault(context).readSecret(uid, VAULT_SLOT_GEMINI) }
+        if (activeUid.isNotEmpty()) {
+            val fromVault = runCatching { kv.readSecret(activeUid, VAULT_SLOT_GEMINI).orEmpty() }
                 .getOrDefault("").trim()
             if (fromVault.isNotEmpty()) return fromVault
         }
-        // 2) Legacy migration: move plaintext key into KeyVault if uid is now active
+
+        // 2) Device-local KeyVault slot (encrypted via Android Keystore, never plaintext)
+        val fromDeviceVault = runCatching { kv.readSecret(FALLBACK_VAULT_UID, VAULT_SLOT_GEMINI).orEmpty() }
+            .getOrDefault("").trim()
+        if (fromDeviceVault.isNotEmpty()) return fromDeviceVault
+
+        // 3) One-time migration: encrypt legacy plaintext key into KeyVault & purge plaintext
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val legacy = prefs.getString(KEY_API, "")?.trim().orEmpty()
-        if (legacy.isNotEmpty() && uid.isNotEmpty()) {
-            val migrated = runCatching { vault(context).saveSecret(uid, VAULT_SLOT_GEMINI, legacy) }.isSuccess
+        if (legacy.isNotEmpty()) {
+            val targetUid = activeUid.ifEmpty { FALLBACK_VAULT_UID }
+            val migrated = runCatching { kv.saveSecret(targetUid, VAULT_SLOT_GEMINI, legacy) }.isSuccess
             if (migrated) {
                 prefs.edit().remove(KEY_API).commit()
+                return legacy
             }
+            // Do not keep exposing unencrypted key if Keystore encryption is unavailable
+            prefs.edit().remove(KEY_API).putBoolean(KEY_ENABLED, false).commit()
+            return ""
         }
-        return legacy
+        return ""
     }
 
     fun setApiKey(context: Context, key: String) {
         val clean = key.trim()
         if (clean.isEmpty()) return
-        val uid = resolveActiveUid(context)
-        val savedInVault = if (uid.isNotEmpty()) {
-            runCatching { vault(context).saveSecret(uid, VAULT_SLOT_GEMINI, clean) }.isSuccess
-        } else {
-            false
+        val vaultUid = resolveVaultUid(context)
+        val savedInVault = runCatching { vault(context).saveSecret(vaultUid, VAULT_SLOT_GEMINI, clean) }.isSuccess
+        if (!savedInVault) {
+            // Never silently fall back to plaintext SharedPreferences
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .remove(KEY_API)
+                .putBoolean(KEY_ENABLED, false)
+                .commit()
+            throw IllegalStateException("Android Keystore unavailable: API key was not saved in plaintext.")
         }
-        val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
+            .remove(KEY_API)
             .putBoolean(KEY_ENABLED, true)
-        if (savedInVault) {
-            // Avoid keeping a plaintext duplicate when KeyVault succeeded
-            editor.remove(KEY_API)
-        } else if (uid.isEmpty()) {
-            // Offline-only mode before sign-in: keep temporary local key until uid activates
-            editor.putString(KEY_API, clean)
-        } else {
-            // Do not silently downgrade an authenticated user's key to plaintext
-            editor.remove(KEY_API)
-            editor.putBoolean(KEY_ENABLED, false)
-        }
-        editor.commit()
+            .commit()
     }
 
     fun getModel(context: Context): String =
@@ -96,10 +108,12 @@ object NexoraV9AiConfig {
     fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().remove(KEY_API).putBoolean(KEY_ENABLED, false).commit()
+        val kv = vault(context)
         val uid = resolveActiveUid(context)
         if (uid.isNotEmpty()) {
-            runCatching { vault(context).saveSecret(uid, VAULT_SLOT_GEMINI, "") }
+            runCatching { kv.removeSecret(uid, VAULT_SLOT_GEMINI) }
         }
+        runCatching { kv.removeSecret(FALLBACK_VAULT_UID, VAULT_SLOT_GEMINI) }
     }
 
     fun saveRecentDraft(context: Context, uri: String, label: String) {

@@ -331,12 +331,13 @@ public final class SessionManager {
             SafeLog.error("SessionManager", "License details sync failed", e);
         }
 
-        // 5. Granular Entitlements & Credits
-        boolean eChat = feats == null || feats.optBoolean("ai_text", true);
-        boolean eVidEd = true;
-        boolean ePhoEd = true;
-        boolean eVoice = true;
-        boolean eCloud = feats != null && feats.optBoolean("video_generation", false);
+        // 5. Granular Entitlements & Credits (fail closed when account is not allowed)
+        boolean allowBaseline = allowed || adminFlag;
+        boolean eChat = allowBaseline && feats != null && feats.optBoolean("ai_text", false);
+        boolean eVidEd = allowBaseline && (feats == null || feats.optBoolean("video_editor", true));
+        boolean ePhoEd = allowBaseline && (feats == null || feats.optBoolean("photo_editor", true));
+        boolean eVoice = allowBaseline && (feats == null || feats.optBoolean("voice_studio", true));
+        boolean eCloud = allowBaseline && feats != null && feats.optBoolean("video_generation", false);
         int eStorage = 5120;
         try {
             JSONArray entArr = client.getSupabaseArray(
@@ -345,11 +346,11 @@ public final class SessionManager {
             );
             if (entArr.length() > 0) {
                 JSONObject eo = entArr.getJSONObject(0);
-                eChat = eo.optBoolean("ai_chat", eChat);
-                eVidEd = eo.optBoolean("video_editor", true);
-                ePhoEd = eo.optBoolean("photo_editor", true);
-                eVoice = eo.optBoolean("voice_studio", true);
-                eCloud = eo.optBoolean("cloud_generation", eCloud);
+                eChat = allowBaseline && eo.optBoolean("ai_chat", eChat);
+                eVidEd = allowBaseline && eo.optBoolean("video_editor", eVidEd);
+                ePhoEd = allowBaseline && eo.optBoolean("photo_editor", ePhoEd);
+                eVoice = allowBaseline && eo.optBoolean("voice_studio", eVoice);
+                eCloud = allowBaseline && eo.optBoolean("cloud_generation", eCloud);
                 eStorage = eo.optInt("max_storage_mb", 5120);
             }
         } catch (Exception e) {
@@ -438,14 +439,19 @@ public final class SessionManager {
             oldToken = this.accessToken;
         }
 
-        // Best-effort remote Supabase token revocation
-        if (!oldToken.isEmpty()) {
-            try {
-                client.requestRaw("POST", SupabaseClient.BASE_URL + "/auth/v1/logout",
-                        SupabaseClient.ANON_KEY, oldToken, new JSONObject(), null);
-            } catch (Exception e) {
-                SafeLog.error("SessionManager", "Remote logout call failed", e);
-            }
+        // Best-effort remote Supabase token revocation off the caller thread
+        if (!oldToken.isEmpty() && !oldToken.startsWith("offline_tok_")) {
+            final String logoutToken = oldToken;
+            Thread t = new Thread(() -> {
+                try {
+                    client.requestRaw("POST", SupabaseClient.BASE_URL + "/auth/v1/logout?scope=local",
+                            SupabaseClient.ANON_KEY, logoutToken, new JSONObject(), null);
+                } catch (Exception e) {
+                    SafeLog.error("SessionManager", "Remote logout call failed", e);
+                }
+            }, "nexora-logout");
+            t.setDaemon(true);
+            t.start();
         }
 
         if (!oldUid.isEmpty()) {

@@ -2,9 +2,11 @@ package com.acf.standalone.v9.ui
 
 import android.content.Context
 import android.net.Uri
+import com.acf.standalone.v9.engine.NexoraAtomicFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 import kotlin.math.abs
 
 data class SavedProjectState(
@@ -22,16 +24,40 @@ data class SavedProjectState(
 )
 
 object NexoraProjectPersistence {
-    private fun projectFile(context: Context, projectKey: String): File {
-        val dir = File(context.filesDir, "nexora_v9_projects").apply { mkdirs() }
-        val safeName = "proj_${abs(projectKey.hashCode())}.json"
-        return File(dir, safeName)
+    const val SCHEMA_VERSION = 2
+
+    private fun projectsDir(context: Context): File =
+        File(context.filesDir, "nexora_v9_projects").apply { mkdirs() }
+
+    /**
+     * Deterministic collision-resistant filename using SHA-256 prefix.
+     * Avoids `hashCode()` collisions and `abs(Int.MIN_VALUE)` overflow.
+     */
+    internal fun safeProjectFileName(projectKey: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(projectKey.toByteArray(Charsets.UTF_8))
+        val hex = digest.take(8).joinToString("") { "%02x".format(it) }
+        return "proj_$hex.json"
     }
+
+    /**
+     * Legacy v1 filename kept strictly for read/delete backwards compatibility.
+     */
+    internal fun legacyProjectFileName(projectKey: String): String {
+        val mag = abs(projectKey.hashCode().toLong())
+        return "proj_$mag.json"
+    }
+
+    private fun projectFile(context: Context, projectKey: String): File =
+        File(projectsDir(context), safeProjectFileName(projectKey))
+
+    private fun legacyProjectFile(context: Context, projectKey: String): File =
+        File(projectsDir(context), legacyProjectFileName(projectKey))
 
     fun save(context: Context, projectKey: String, state: SavedProjectState): Boolean {
         return try {
             val root = JSONObject()
-            root.put("version", 1)
+            root.put("version", SCHEMA_VERSION)
             root.put("savedAt", System.currentTimeMillis())
             root.put("mainTrackMuted", state.mainTrackMuted)
             root.put("audioTrackMuted", state.audioTrackMuted)
@@ -184,23 +210,24 @@ object NexoraProjectPersistence {
             root.put("markers", mkArr)
 
             val target = projectFile(context, projectKey)
-            val tmp = java.io.File(target.parentFile, "${target.name}.tmp")
-            tmp.writeText(root.toString())
-            if (!tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
-                tmp.delete()
-            }
-            true
+            NexoraAtomicFile.writeUtf8Atomic(target, root.toString())
         } catch (_: Exception) {
             false
         }
     }
 
     fun load(context: Context, projectKey: String): SavedProjectState? {
-        val file = projectFile(context, projectKey)
-        if (!file.exists()) return null
+        val target = projectFile(context, projectKey)
+        val legacy = legacyProjectFile(context, projectKey)
+        val legacyList = if (legacy.name != target.name) listOf(legacy) else emptyList()
+        return NexoraAtomicFile.readWithRecovery(target, legacyList) { raw ->
+            parseProjectJson(raw)
+        }
+    }
+
+    private fun parseProjectJson(raw: String): SavedProjectState? {
         return try {
-            val root = JSONObject(file.readText())
+            val root = JSONObject(raw)
             val clips = mutableListOf<EditorClip>()
             val cArr = root.optJSONArray("clips") ?: JSONArray()
             for (i in 0 until cArr.length()) {
@@ -385,8 +412,10 @@ object NexoraProjectPersistence {
 
     fun delete(context: Context, projectKey: String): Boolean {
         return runCatching {
-            val f = projectFile(context, projectKey)
-            if (f.exists()) f.delete() else true
+            val target = projectFile(context, projectKey)
+            val legacy = legacyProjectFile(context, projectKey)
+            val legacyList = if (legacy.name != target.name) listOf(legacy) else emptyList()
+            NexoraAtomicFile.deleteAll(target, legacyList)
         }.getOrDefault(false)
     }
 }

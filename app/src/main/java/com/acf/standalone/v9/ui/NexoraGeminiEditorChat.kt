@@ -136,12 +136,18 @@ fun NexoraGeminiEditorChatDialog(
                         Button(
                             onClick = {
                                 if (keyDraft.isNotBlank()) {
-                                    NexoraV9AiConfig.setApiKey(context, keyDraft)
-                                    NexoraV9AiConfig.setModel(context, modelDraft)
-                                    savedKey = NexoraV9AiConfig.getApiKey(context)
-                                    savedModel = NexoraV9AiConfig.getModel(context)
-                                    showKeyEditor = false
-                                    Toast.makeText(context, "Saved: $savedModel", Toast.LENGTH_SHORT).show()
+                                    val saved = runCatching {
+                                        NexoraV9AiConfig.setApiKey(context, keyDraft)
+                                        NexoraV9AiConfig.setModel(context, modelDraft)
+                                    }
+                                    if (saved.isSuccess) {
+                                        savedKey = NexoraV9AiConfig.getApiKey(context)
+                                        savedModel = NexoraV9AiConfig.getModel(context)
+                                        showKeyEditor = false
+                                        Toast.makeText(context, "Saved securely: $savedModel", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Toast.makeText(context, "Keystore error: API key save nahi hui.", Toast.LENGTH_LONG).show()
+                                    }
                                 } else {
                                     Toast.makeText(context, "Valid API key dalo", Toast.LENGTH_SHORT).show()
                                 }

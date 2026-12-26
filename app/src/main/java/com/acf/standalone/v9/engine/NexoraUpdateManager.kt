@@ -32,8 +32,22 @@ sealed class UpdateCheckResult {
 object NexoraUpdateManager {
     private const val UPDATE_METADATA_URL =
         "https://raw.githubusercontent.com/Sushant122s/NEXORA-Releases/main/latest.json"
-    private const val FILE_PROVIDER_AUTHORITY = "com.nexora.standalone.v6.mediaprovider"
     private const val AUTO_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
+    private const val MAX_REDIRECT_HOPS = 5
+    internal val ALLOWED_UPDATE_HOSTS = setOf(
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com"
+    )
+
+    internal fun isAllowedUpdateUrl(url: URL): Boolean =
+        url.protocol.equals("https", ignoreCase = true) &&
+            url.host.lowercase() in ALLOWED_UPDATE_HOSTS
+
+    internal fun hasMatchingSigningCert(installed: Set<String>, candidate: Set<String>): Boolean {
+        if (installed.isEmpty() || candidate.isEmpty()) return false
+        return candidate.intersect(installed).isNotEmpty()
+    }
 
     fun getInstalledVersionCode(context: Context): Long {
         val pInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -128,53 +142,65 @@ object NexoraUpdateManager {
             if (outFile.exists()) outFile.delete()
 
             val parsedUrl = URL(info.apkUrl)
-            val allowedHosts = setOf(
-                "github.com",
-                "objects.githubusercontent.com",
-                "release-assets.githubusercontent.com"
-            )
-            if (!parsedUrl.protocol.equals("https", ignoreCase = true) ||
-                parsedUrl.host.lowercase() !in allowedHosts
-            ) {
+            if (!isAllowedUpdateUrl(parsedUrl)) {
                 error("Blocked untrusted update URL host: ${parsedUrl.host}")
             }
             if (info.sha256.length != 64 || !info.sha256.matches(Regex("^[0-9a-fA-F]{64}$"))) {
                 error("Update rejected: missing or invalid SHA-256 hash in metadata.")
             }
-            val conn = (parsedUrl.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15000
-                readTimeout = 30000
-                instanceFollowRedirects = true
-            }
-            if (conn.responseCode !in 200..299) {
-                conn.disconnect()
-                error("Download failed: HTTP ${conn.responseCode}")
-            }
-            val finalUrl = conn.url
-            if (!finalUrl.protocol.equals("https", ignoreCase = true) ||
-                finalUrl.host.lowercase() !in allowedHosts
-            ) {
-                conn.disconnect()
-                error("Blocked untrusted redirect host: ${finalUrl.host}")
+
+            var currentUrl = parsedUrl
+            var activeConn: HttpURLConnection? = null
+            var hops = 0
+            while (true) {
+                val candidate = (currentUrl.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15000
+                    readTimeout = 30000
+                    instanceFollowRedirects = false
+                }
+                val code = candidate.responseCode
+                if (code in setOf(301, 302, 303, 307, 308)) {
+                    val loc = candidate.getHeaderField("Location")
+                    candidate.disconnect()
+                    if (loc.isNullOrBlank()) error("Redirect response missing Location header.")
+                    hops++
+                    if (hops > MAX_REDIRECT_HOPS) error("Too many redirects while downloading update.")
+                    val nextUrl = URL(currentUrl, loc)
+                    if (!isAllowedUpdateUrl(nextUrl)) {
+                        error("Blocked untrusted redirect host: ${nextUrl.host}")
+                    }
+                    currentUrl = nextUrl
+                    continue
+                }
+                if (code !in 200..299) {
+                    candidate.disconnect()
+                    error("Download failed: HTTP $code")
+                }
+                activeConn = candidate
+                break
             }
 
-            val total = conn.contentLengthLong
-            var downloaded = 0L
-            conn.inputStream.use { input ->
-                FileOutputStream(outFile).use { output ->
-                    val buf = ByteArray(16 * 1024)
-                    while (true) {
-                        val read = input.read(buf)
-                        if (read <= 0) break
-                        output.write(buf, 0, read)
-                        downloaded += read
-                        if (total > 0L) {
-                            onProgress(((downloaded * 100L) / total).toInt().coerceIn(0, 100))
+            val conn = activeConn ?: error("Unable to establish update download connection.")
+            try {
+                val total = conn.contentLengthLong
+                var downloaded = 0L
+                conn.inputStream.use { input ->
+                    FileOutputStream(outFile).use { output ->
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            output.write(buf, 0, read)
+                            downloaded += read
+                            if (total > 0L) {
+                                onProgress(((downloaded * 100L) / total).toInt().coerceIn(0, 100))
+                            }
                         }
                     }
                 }
+            } finally {
+                conn.disconnect()
             }
-            conn.disconnect()
 
             val actual = sha256(outFile)
             if (!actual.equals(info.sha256, ignoreCase = true)) {
@@ -182,9 +208,15 @@ object NexoraUpdateManager {
                 error("SHA-256 mismatch! Download corrupted or tampered.")
             }
 
+            val certFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                @Suppress("DEPRECATION")
+                PackageManager.GET_SIGNATURES
+            }
             val pkgInfo = context.packageManager.getPackageArchiveInfo(
                 outFile.absolutePath,
-                PackageManager.GET_SIGNING_CERTIFICATES
+                certFlags
             ) ?: run {
                 outFile.delete()
                 error("Invalid APK file.")
@@ -194,46 +226,22 @@ object NexoraUpdateManager {
                 error("Package ID mismatch: ${pkgInfo.packageName}")
             }
 
-            // Verify APK signing certificate matches currently installed app
+            // Fail-closed APK signing certificate verification (API 24+ safe)
             val installedInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 context.packageManager.getPackageInfo(
                     context.packageName,
-                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+                    PackageManager.PackageInfoFlags.of(certFlags.toLong())
                 )
             } else {
                 @Suppress("DEPRECATION")
-                context.packageManager.getPackageInfo(
-                    context.packageName,
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        PackageManager.GET_SIGNING_CERTIFICATES
-                    } else {
-                        PackageManager.GET_SIGNATURES
-                    }
-                )
+                context.packageManager.getPackageInfo(context.packageName, certFlags)
             }
 
-            fun certDigests(info: android.content.pm.PackageInfo): Set<String> {
-                val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val si = info.signingInfo
-                    if (si == null) emptyArray()
-                    else if (si.hasMultipleSigners()) si.apkContentsSigners
-                    else si.signingCertificateHistory
-                } else {
-                    @Suppress("DEPRECATION")
-                    info.signatures ?: emptyArray()
-                }
-                return sigs.map { sig ->
-                    MessageDigest.getInstance("SHA-256")
-                        .digest(sig.toByteArray())
-                        .joinToString("") { "%02x".format(it) }
-                }.toSet()
-            }
-
-            val installedCerts = certDigests(installedInfo)
-            val downloadedCerts = certDigests(pkgInfo)
-            if (installedCerts.isNotEmpty() && downloadedCerts.intersect(installedCerts).isEmpty()) {
+            val installedCerts = extractSigningCertSha256(installedInfo)
+            val downloadedCerts = extractSigningCertSha256(pkgInfo)
+            if (!hasMatchingSigningCert(installedCerts, downloadedCerts)) {
                 outFile.delete()
-                error("Signing certificate mismatch! APK is not signed by the official NEXORA key.")
+                error("Signing certificate mismatch or missing! APK rejected.")
             }
 
             onProgress(100)
@@ -262,6 +270,24 @@ object NexoraUpdateManager {
             }
             context.startActivity(intent)
         }
+    }
+
+    private fun extractSigningCertSha256(info: android.content.pm.PackageInfo): Set<String> {
+        val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val si = info.signingInfo ?: return emptySet()
+            if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures
+        } ?: return emptySet()
+
+        return sigs.mapNotNull { sig ->
+            runCatching {
+                MessageDigest.getInstance("SHA-256")
+                    .digest(sig.toByteArray())
+                    .joinToString("") { "%02x".format(it) }
+            }.getOrNull()
+        }.toSet()
     }
 
     private fun sha256(file: File): String {
