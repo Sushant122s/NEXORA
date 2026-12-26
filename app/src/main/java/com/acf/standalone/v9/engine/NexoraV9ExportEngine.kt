@@ -64,6 +64,17 @@ data class ExportStickerSpec(
     val scale: Float = 1f
 )
 
+data class V9ExtraAudioSpec(
+    val uri: Uri,
+    val trimStartMs: Long = 0L,
+    val trimEndMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val speed: Float = 1f,
+    val volume: Float = 1f,
+    val fadeInMs: Long = 0L,
+    val fadeOutMs: Long = 0L
+)
+
 object NexoraV9ExportEngine {
 
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
@@ -222,6 +233,7 @@ object NexoraV9ExportEngine {
         extraStickers: List<ExportStickerSpec> = emptyList(),
         drawOverlayBitmap: Bitmap? = null,
         extraAudioUris: List<Uri> = emptyList(),
+        extraAudioSpecs: List<V9ExtraAudioSpec> = emptyList(),
         onProgress: (Int) -> Unit = {},
         onResult: (String) -> Unit
     ) {
@@ -716,13 +728,47 @@ object NexoraV9ExportEngine {
                         .build()
                     sequences.add(EditedMediaItemSequence(listOf(audioItem)))
                 }
-                if (!audioMuted && extraAudioUris.isNotEmpty()) {
-                    extraAudioUris.forEach { extraUri ->
+                if (!audioMuted && (extraAudioSpecs.isNotEmpty() || extraAudioUris.isNotEmpty())) {
+                    val specs = if (extraAudioSpecs.isNotEmpty()) {
+                        extraAudioSpecs
+                    } else {
+                        extraAudioUris.map { V9ExtraAudioSpec(uri = it) }
+                    }
+                    specs.forEach { spec ->
                         val extraProcessors = mutableListOf<AudioProcessor>()
+                        val safeExtraSpeed = spec.speed.coerceIn(0.25f, 4f)
+                        if (kotlin.math.abs(safeExtraSpeed - 1f) > 0.01f) {
+                            val sonicExtra = SonicAudioProcessor()
+                            sonicExtra.setSpeed(safeExtraSpeed)
+                            extraProcessors.add(sonicExtra)
+                        }
                         if (audioEq.isActive()) {
                             extraProcessors.add(EqNoiseGateAudioProcessor(audioEq))
                         }
-                        val extraItem = EditedMediaItem.Builder(MediaItem.fromUri(extraUri))
+                        val safeVol = spec.volume.coerceIn(0f, 1f)
+                        val safeFadeIn = spec.fadeInMs.coerceAtLeast(0L)
+                        val safeFadeOut = spec.fadeOutMs.coerceAtLeast(0L)
+                        if (safeFadeIn > 0L || safeFadeOut > 0L || safeVol < 0.99f) {
+                            val rawDur = if (spec.trimEndMs > spec.trimStartMs) {
+                                spec.trimEndMs - spec.trimStartMs
+                            } else if (spec.durationMs > 0L) {
+                                spec.durationMs
+                            } else {
+                                totalDurationMs
+                            }
+                            val scaledDur = (rawDur / safeExtraSpeed).toLong().coerceAtLeast(200L)
+                            extraProcessors.add(FadeVolumeAudioProcessor(scaledDur, safeFadeIn, safeFadeOut, safeVol))
+                        }
+                        val mediaBuilder = MediaItem.Builder().setUri(spec.uri)
+                        if (spec.trimEndMs > spec.trimStartMs) {
+                            mediaBuilder.setClippingConfiguration(
+                                MediaItem.ClippingConfiguration.Builder()
+                                    .setStartPositionMs(spec.trimStartMs.coerceAtLeast(0L))
+                                    .setEndPositionMs(spec.trimEndMs)
+                                    .build()
+                            )
+                        }
+                        val extraItem = EditedMediaItem.Builder(mediaBuilder.build())
                             .setRemoveVideo(true)
                             .setEffects(Effects(extraProcessors, emptyList()))
                             .build()

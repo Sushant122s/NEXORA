@@ -24,7 +24,9 @@ data class ProTextStyle(
     val underline: Boolean = false,
     val letterSpacing: Float = 0f,
     val animationId: String = "none",
-    val animDurationMs: Long = 700L
+    val animDurationMs: Long = 700L,
+    val opacity: Float = 1f,
+    val rotationDeg: Float = 0f
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("fontId", fontId)
@@ -41,6 +43,8 @@ data class ProTextStyle(
         put("letterSpacing", letterSpacing.toDouble())
         put("animationId", animationId)
         put("animDurationMs", animDurationMs)
+        put("opacity", opacity.coerceIn(0f, 1f).toDouble())
+        put("rotationDeg", rotationDeg.toDouble())
     }
 
     companion object {
@@ -60,7 +64,9 @@ data class ProTextStyle(
                 underline = obj.optBoolean("underline", false),
                 letterSpacing = obj.optDouble("letterSpacing", 0.0).toFloat().coerceIn(0f, 0.35f),
                 animationId = obj.optString("animationId", "none"),
-                animDurationMs = obj.optLong("animDurationMs", 700L).coerceIn(200L, 3000L)
+                animDurationMs = obj.optLong("animDurationMs", 700L).coerceIn(200L, 3000L),
+                opacity = obj.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f),
+                rotationDeg = obj.optDouble("rotationDeg", 0.0).toFloat().coerceIn(-360f, 360f)
             )
         }
     }

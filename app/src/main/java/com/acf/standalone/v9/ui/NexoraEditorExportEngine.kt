@@ -43,6 +43,7 @@ object NexoraEditorExportEngine {
         exportFps: Int = 30,
         bitrateMbps: Int = 19,
         opticalFlow: Boolean = false,
+        useHevc: Boolean = false,
         clipExtras: Map<String, ClipProExtras> = emptyMap(),
         stickers: List<NexoraStickerItem> = emptyList(),
         drawStrokes: List<NexoraDrawStroke> = emptyList(),
@@ -175,6 +176,18 @@ object NexoraEditorExportEngine {
         val unmutedAudios = if (audioTrackMuted) emptyList() else audioClips.filter { !it.muted }
         val customAudio = unmutedAudios.firstOrNull()
         val extraAudioUris = unmutedAudios.drop(1).map { it.uri }
+        val extraAudioSpecs = unmutedAudios.drop(1).map { clip ->
+            com.acf.standalone.v9.engine.V9ExtraAudioSpec(
+                uri = clip.uri,
+                trimStartMs = clip.trimStartMs.coerceAtLeast(0L),
+                trimEndMs = clip.trimEndMs.coerceAtLeast(0L),
+                durationMs = clip.sourceDurationMs.coerceAtLeast(0L),
+                speed = clip.speed.coerceIn(0.25f, 4f),
+                volume = clip.volume.coerceIn(0f, 1f),
+                fadeInMs = clip.fadeInMs.coerceAtLeast(0L),
+                fadeOutMs = clip.fadeOutMs.coerceAtLeast(0L)
+            )
+        }
         val videoOverlay = overlayItems.firstOrNull { !it.isImage }
         val imageOverlay = overlayItems.firstOrNull { it.isImage }
         val imagePipBitmap = imageOverlay?.let { ov ->
@@ -210,11 +223,14 @@ object NexoraEditorExportEngine {
                 rotationDeg = primary.rotationDeg,
                 flipX = primary.flipH,
                 targetFps = exportFps,
+                useHevc = useHevc,
                 targetBitrateMbps = (if (opticalFlow) (bitrateMbps * 1.1f).toInt() else bitrateMbps).coerceIn(4, 40),
                 audioEq = mappedAudioEq,
                 clipAnimationsJson = buildExportAnimJson(primaryExtras, clipCombos[primary.id]),
                 targetHeight = targetHeight,
                 attachedAudioUri = customAudio?.uri,
+                extraAudioUris = extraAudioUris,
+                extraAudioSpecs = extraAudioSpecs,
                 clips = v9Clips,
                 pipBitmap = imagePipBitmap,
                 overlayVideoUri = videoOverlay?.uri,
