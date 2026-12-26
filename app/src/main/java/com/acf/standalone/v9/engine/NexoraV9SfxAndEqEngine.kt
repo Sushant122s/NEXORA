@@ -278,6 +278,7 @@ object NexoraSfxSynthesizer {
     }
 }
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class EqNoiseGateAudioProcessor(
     private val eq: NexoraAudioEqState
 ) : BaseAudioProcessor() {

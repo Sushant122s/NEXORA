@@ -70,6 +70,7 @@ import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 fun NexoraEditorScreen(
     initialUri: Uri,
@@ -1091,6 +1092,8 @@ fun NexoraEditorScreen(
                 onFullscreen = { isFullscreen = true },
                 onJumpPrev = { jumpEditPoint(false) },
                 onJumpNext = { jumpEditPoint(true) },
+                onStepFramePrev = { seekTimelineTo(NexoraFrameTimebase.stepFrameMs(playheadMs, exportFps, -1, totalDurationMs)) },
+                onStepFrameNext = { seekTimelineTo(NexoraFrameTimebase.stepFrameMs(playheadMs, exportFps, 1, totalDurationMs)) },
                 onPlayPause = { startOrPausePlayback() },
                 onToggleSnap = { magneticSnap = !magneticSnap },
                 onPushUndo = { pushUndo() },
@@ -2218,6 +2221,7 @@ private fun NexoraEditorInlineSheets(
 }
 
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 private fun ColumnScope.NexoraPreviewSection(
     isFullscreen: Boolean,
@@ -2902,6 +2906,8 @@ private fun NexoraEditorTransportBar(
     onFullscreen: () -> Unit,
     onJumpPrev: () -> Unit,
     onJumpNext: () -> Unit,
+    onStepFramePrev: () -> Unit = {},
+    onStepFrameNext: () -> Unit = {},
     onPlayPause: () -> Unit,
     onToggleSnap: () -> Unit,
     onPushUndo: () -> Unit,
@@ -2918,12 +2924,14 @@ private fun NexoraEditorTransportBar(
             Text("⛶", color = Color.White, fontSize = 15.sp, modifier = Modifier.clickable(onClick = onFullscreen).padding(3.dp))
             Text("${formatTimecode(playheadMs)} / ${formatTimecode(totalDurationMs)}", color = Color(0xFF94A3B8), fontSize = 11.sp)
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("⏮", color = Color(0xFF94A3B8), fontSize = 13.sp, modifier = Modifier.clickable(onClick = onJumpPrev).padding(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("⏮", color = Color(0xFF94A3B8), fontSize = 13.sp, modifier = Modifier.clickable(onClick = onJumpPrev).padding(3.dp))
+            Text("‹1f", color = Color(0xFFCBD5E1), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onStepFramePrev).padding(3.dp))
             Box(modifier = Modifier.size(32.dp).clip(CircleShape).background(Color(0xFF1E2433)).clickable(onClick = onPlayPause), contentAlignment = Alignment.Center) {
                 Text(if (isPlaying) "❚❚" else "▶", color = Color.White, fontSize = 12.sp)
             }
-            Text("⏭", color = Color(0xFF94A3B8), fontSize = 13.sp, modifier = Modifier.clickable(onClick = onJumpNext).padding(4.dp))
+            Text("1f›", color = Color(0xFFCBD5E1), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onStepFrameNext).padding(3.dp))
+            Text("⏭", color = Color(0xFF94A3B8), fontSize = 13.sp, modifier = Modifier.clickable(onClick = onJumpNext).padding(3.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (selectedClipId != null) {

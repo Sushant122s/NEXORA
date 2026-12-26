@@ -123,6 +123,7 @@ data class V9TimedImageOverlay(
     val blendMode: String = "Normal"
 )
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 object NexoraV9ExportEngine {
 
     internal fun sortVideoOverlays(overlays: List<V9VideoOverlaySpec>): List<V9VideoOverlaySpec> =

@@ -13,6 +13,7 @@ import androidx.media3.exoplayer.SeekParameters;
 import java.io.File;
 import java.util.List;
 
+@androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public final class ExoPreviewPlayer {
     private ExoPlayer player;
     private final Context ctx;
