@@ -1,10 +1,13 @@
 package com.acf.standalone.v9.ui
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 object NexoraTheme {
-    // Core Surfaces (Strict Obsidian Hierarchy)
+    // Core Surfaces (Strict Obsidian / AMOLED Hierarchy)
     val BgObsidian     = Color(0xFF090B10)
     val SurfaceLow     = Color(0xFF10131C)
     val SurfaceCard    = Color(0xFF151924)
@@ -31,4 +34,29 @@ object NexoraTheme {
     val RadiusLg = 16.dp
     val RadiusPill = 999.dp
     val Hairline = 0.75.dp
+}
+
+private val NexoraDarkColorScheme = darkColorScheme(
+    primary = NexoraTheme.AccentCyan,
+    onPrimary = Color(0xFF041016),
+    secondary = NexoraTheme.TrackEffect,
+    onSecondary = NexoraTheme.TextPrimary,
+    background = NexoraTheme.BgObsidian,
+    onBackground = NexoraTheme.TextPrimary,
+    surface = NexoraTheme.SurfaceCard,
+    onSurface = NexoraTheme.TextPrimary,
+    surfaceVariant = NexoraTheme.SurfaceRaised,
+    onSurfaceVariant = NexoraTheme.TextSecondary,
+    outline = NexoraTheme.BorderStrong,
+    outlineVariant = NexoraTheme.BorderHairline,
+    error = NexoraTheme.DangerRed,
+    onError = Color.White
+)
+
+@Composable
+fun NexoraMaterialTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = NexoraDarkColorScheme,
+        content = content
+    )
 }

@@ -13,23 +13,25 @@ class NexoraV9StudioActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         com.acf.standalone.v9.engine.NexoraCrashReporter.install(this)
         setContent {
-            var workspace by remember { mutableStateOf<ActiveWorkspace?>(null) }
+            NexoraMaterialTheme {
+                var workspace by remember { mutableStateOf<ActiveWorkspace?>(null) }
 
-            val current = workspace
-            if (current == null) {
-                NexoraV9HomeHub(
-                    onBack = { finish() },
-                    onOpenWorkspace = { uri, toolId, label ->
-                        workspace = ActiveWorkspace(uri, toolId, label)
-                    }
-                )
-            } else {
-                NexoraEditorScreen(
-                    initialUri = current.uri,
-                    initialLabel = current.label,
-                    initialToolId = current.toolId,
-                    onClose = { workspace = null }
-                )
+                val current = workspace
+                if (current == null) {
+                    NexoraV9HomeHub(
+                        onBack = { finish() },
+                        onOpenWorkspace = { uri, toolId, label ->
+                            workspace = ActiveWorkspace(uri, toolId, label)
+                        }
+                    )
+                } else {
+                    NexoraEditorScreen(
+                        initialUri = current.uri,
+                        initialLabel = current.label,
+                        initialToolId = current.toolId,
+                        onClose = { workspace = null }
+                    )
+                }
             }
         }
     }

@@ -11,10 +11,13 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import com.acf.standalone.v9.engine.ExportStickerSpec
+import com.acf.standalone.v9.engine.NexoraExportPreflight
+import com.acf.standalone.v9.engine.NexoraReverseClipProcessor
 import com.acf.standalone.v9.engine.NexoraTextLayer
 import com.acf.standalone.v9.engine.NexoraV9ExportEngine
 import com.acf.standalone.v9.engine.ProTextStyle
 import com.acf.standalone.v9.engine.V9ClipExportOverrides
+import com.acf.standalone.v9.engine.V9TimedImageOverlay
 import com.acf.standalone.v9.engine.V9TimelineClip
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
@@ -159,9 +162,17 @@ object NexoraEditorExportEngine {
             captionCount = textItems.size
         )
 
+        // Storage & parameter preflight check before starting heavy encoding
+        val estimatedTotalMs = validClips.sumOf { if (it.isFreezeFrame) it.freezeDurationMs.coerceAtLeast(300L) else it.timelineDurationMs }
+        val preflight = NexoraExportPreflight.checkDeviceStorage(context, estimatedTotalMs, bitrateMbps, exportFps)
+        if (preflight.isFailure) {
+            return ExportResult(false, message = preflight.exceptionOrNull()?.message ?: "Export preflight check failed.")
+        }
+
         val freezeDir = java.io.File(context.cacheDir, "nexora_freeze").apply { mkdirs() }
         var cursorMs = 0L
-        val v9Clips = validClips.map { c ->
+        val v9Clips = mutableListOf<V9TimelineClip>()
+        for (c in validClips) {
             val dur = if (c.isFreezeFrame) c.freezeDurationMs.coerceAtLeast(300L) else c.timelineDurationMs
             val freezeFileUri = if (c.isFreezeFrame) {
                 runCatching {
@@ -186,20 +197,48 @@ object NexoraEditorExportEngine {
                 }.getOrNull()
             } else null
 
+            val wantsReverse = !c.isFreezeFrame && (clipExtras[c.id]?.reversed == true)
+            var reversedFileUri: String? = null
+            if (wantsReverse) {
+                onProgress(3, "Reversing clip '${c.label}' (FFmpeg frame pass)...")
+                val revRes = NexoraReverseClipProcessor.reverseClipToCache(
+                    context = context,
+                    clipId = c.id,
+                    sourceUri = c.uri,
+                    trimStartMs = c.trimStartMs,
+                    trimEndMs = c.trimEndMs
+                )
+                if (revRes.isFailure) {
+                    val errMsg = revRes.exceptionOrNull()?.message ?: "Reverse rendering failed."
+                    return ExportResult(false, message = "Reverse failed for '${c.label}': $errMsg")
+                }
+                reversedFileUri = Uri.fromFile(revRes.getOrThrow()).toString()
+            }
+
+            val rawSpan = (c.trimEndMs - c.trimStartMs).coerceAtLeast(200L)
             val mapped = V9TimelineClip(
                 id = c.id,
                 label = c.label,
                 startMs = cursorMs,
                 endMs = cursorMs + dur,
-                trimInMs = if (freezeFileUri != null) 0L else c.trimStartMs,
-                trimOutMs = if (freezeFileUri != null) dur else c.trimEndMs,
-                sourceUri = freezeFileUri ?: c.uri.toString(),
+                trimInMs = when {
+                    freezeFileUri != null -> 0L
+                    reversedFileUri != null -> 0L
+                    else -> c.trimStartMs
+                },
+                trimOutMs = when {
+                    freezeFileUri != null -> dur
+                    reversedFileUri != null -> rawSpan
+                    else -> c.trimEndMs
+                },
+                sourceUri = freezeFileUri ?: reversedFileUri ?: c.uri.toString(),
+                isReversed = reversedFileUri != null,
                 isMuted = c.isFreezeFrame || mainTrackMuted || c.muted,
                 speed = if (freezeFileUri != null) 1f else c.speed.coerceIn(0.25f, 4f),
                 volume = if (freezeFileUri != null) 0f else c.volume.coerceIn(0f, 1f)
             )
+            v9Clips.add(mapped)
             cursorMs += dur
-            mapped
         }
 
         val unmutedAudios = if (audioTrackMuted) emptyList() else audioClips.filter { !it.muted }
@@ -218,11 +257,24 @@ object NexoraEditorExportEngine {
             )
         }
         val videoOverlay = overlayItems.firstOrNull { !it.isImage }
-        val imageOverlay = overlayItems.firstOrNull { it.isImage }
-        val imagePipBitmap = imageOverlay?.let { ov ->
-            runCatching { loadOverlayBitmap(context, ov.uri, isImage = true) }.getOrNull()
+        val timedImageOverlays = overlayItems.filter { it.isImage }.mapNotNull { ov ->
+            val bmp = runCatching { loadOverlayBitmap(context, ov.uri, isImage = true) }.getOrNull()
+            if (bmp != null && !bmp.isRecycled) {
+                V9TimedImageOverlay(
+                    bitmap = bmp,
+                    startMs = ov.startTimelineMs.coerceAtLeast(0L),
+                    endMs = ov.endTimelineMs.coerceAtLeast(ov.startTimelineMs + 200L),
+                    xNorm = ov.xNorm,
+                    yNorm = ov.yNorm,
+                    scale = ov.scale,
+                    rotationDeg = ov.rotationDeg,
+                    opacity = ov.opacity,
+                    blendMode = ov.blendMode.label
+                )
+            } else null
         }
-        val primaryPip = videoOverlay ?: imageOverlay
+        val imagePipBitmap = timedImageOverlays.firstOrNull()?.bitmap
+        val primaryPip = videoOverlay ?: overlayItems.firstOrNull { it.isImage }
 
         val targetHeight = when (exportRes.uppercase()) {
             "480P" -> 480
@@ -239,12 +291,7 @@ object NexoraEditorExportEngine {
             CanvasBgMode.BLACK -> "Black"
         }
 
-        val hasReversed = validClips.any { clipExtras[it.id]?.reversed == true }
-        onProgress(
-            5,
-            if (hasReversed) "Exporting (note: reverse frame pass pending, exporting forward)..."
-            else "Rendering GL effects & exporting..."
-        )
+        onProgress(5, "Rendering GL effects & exporting...")
 
         val clipOverrides = validClips.associate { c ->
             val ex = clipExtras[c.id] ?: ClipProExtras()
@@ -302,6 +349,7 @@ object NexoraEditorExportEngine {
                 extraAudioUris = extraAudioUris,
                 extraAudioSpecs = extraAudioSpecs,
                 clipOverrides = clipOverrides,
+                extraImageOverlays = timedImageOverlays,
                 clips = v9Clips,
                 pipBitmap = imagePipBitmap,
                 overlayVideoUri = videoOverlay?.uri,

@@ -92,7 +92,27 @@ data class V9ClipExportOverrides(
     val clipAnimationsJson: String = ""
 )
 
+data class V9TimedImageOverlay(
+    val bitmap: Bitmap,
+    val startMs: Long,
+    val endMs: Long,
+    val xNorm: Float = 0f,
+    val yNorm: Float = 0f,
+    val scale: Float = 0.42f,
+    val rotationDeg: Float = 0f,
+    val opacity: Float = 1f,
+    val blendMode: String = "Normal"
+)
+
 object NexoraV9ExportEngine {
+
+    internal fun isSupportedFrameDropFps(fps: Int): Boolean = fps in NexoraExportPreflight.SUPPORTED_FPS
+
+    internal fun isOverlayVisibleAt(playMs: Long, startMs: Long, endMs: Long): Boolean {
+        val safeStart = startMs.coerceAtLeast(0L)
+        val safeEnd = endMs.coerceAtLeast(safeStart + 1L)
+        return playMs in safeStart..safeEnd
+    }
 
     /**
      * Pure speed-aware timeline duration calculation (prevents SFX/export desync).
@@ -264,6 +284,7 @@ object NexoraV9ExportEngine {
         extraAudioUris: List<Uri> = emptyList(),
         extraAudioSpecs: List<V9ExtraAudioSpec> = emptyList(),
         clipOverrides: Map<String, V9ClipExportOverrides> = emptyMap(),
+        extraImageOverlays: List<V9TimedImageOverlay> = emptyList(),
         onProgress: (Int) -> Unit = {},
         onResult: (String) -> Unit
     ) {
@@ -431,7 +452,7 @@ object NexoraV9ExportEngine {
                                 .build()
                         )
                     }
-                    if (targetFps in listOf(24, 30, 60)) {
+                    if (isSupportedFrameDropFps(targetFps)) {
                         effects.add(FrameDropEffect.createDefaultFrameDropEffect(targetFps.toFloat()))
                     }
                     if (targetHeight in listOf(360, 480, 720, 1080, 1440, 2160)) {
@@ -467,7 +488,31 @@ object NexoraV9ExportEngine {
                 if (bgMatteBmp != null) {
                     overlays.add(BitmapOverlay.createStaticBitmapOverlay(bgMatteBmp))
                 }
-                if (pipBitmap != null && !pipBitmap.isRecycled) {
+                if (extraImageOverlays.isNotEmpty()) {
+                    extraImageOverlays.filter { !it.bitmap.isRecycled }.forEach { ov ->
+                        val blended = runCatching {
+                            NexoraBlendModeHelper.applyBlendToBitmap(ov.bitmap, ov.blendMode)
+                        }.getOrDefault(ov.bitmap)
+                        val ox = (ov.xNorm * 1.8f).coerceIn(-0.88f, 0.88f)
+                        val oy = (-ov.yNorm * 1.8f).coerceIn(-0.88f, 0.88f)
+                        val oScale = ov.scale.coerceIn(0.1f, 2.0f)
+                        val oAlpha = ov.opacity.coerceIn(0f, 1f)
+                        val oRot = -ov.rotationDeg
+                        overlays.add(object : BitmapOverlay() {
+                            override fun getBitmap(presentationTimeUs: Long): Bitmap = blended
+                            override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+                                val playMs = (presentationTimeUs / 1000L).coerceAtLeast(0L)
+                                val visible = isOverlayVisibleAt(playMs, ov.startMs, ov.endMs)
+                                return OverlaySettings.Builder()
+                                    .setScale(oScale, oScale)
+                                    .setBackgroundFrameAnchor(ox, oy)
+                                    .setRotationDegrees(oRot)
+                                    .setAlphaScale(if (visible) oAlpha else 0f)
+                                    .build()
+                            }
+                        })
+                    }
+                } else if (pipBitmap != null && !pipBitmap.isRecycled) {
                     val blendedPip = runCatching {
                         NexoraBlendModeHelper.applyBlendToBitmap(pipBitmap, overlaySpliceName)
                     }.getOrDefault(pipBitmap)
