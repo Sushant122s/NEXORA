@@ -91,17 +91,28 @@ enum class HomeTab(val label: String, val icon: String) {
 @Composable
 fun NexoraV9HomeHub(
     onBack: () -> Unit,
-    onOpenWorkspace: (uri: Uri, toolId: String, label: String) -> Unit
+    onOpenWorkspace: (uri: Uri, toolId: String, label: String) -> Unit,
+    onPrefsChanged: (com.acf.standalone.v9.engine.NexoraAppPrefs) -> Unit = {}
 ) {
     val context = LocalContext.current
+    var appPrefs by remember { mutableStateOf(com.acf.standalone.v9.engine.NexoraV9AppSettings.load(context)) }
     var activeTab by remember { mutableStateOf(HomeTab.EDIT) }
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var projectsQuery by remember { mutableStateOf("") }
     var showAiDialog by remember { mutableStateOf(false) }
     var showSpaceDialog by remember { mutableStateOf(false) }
     var showCrashDialog by remember { mutableStateOf(false) }
     var showDiagnosticCenter by remember { mutableStateOf(false) }
+    var showHelpDialog by remember { mutableStateOf(false) }
+    var showOnboarding by remember { mutableStateOf(!appPrefs.onboardingCompleted) }
     var crashTick by remember { mutableIntStateOf(0) }
+
+    fun updatePrefs(next: com.acf.standalone.v9.engine.NexoraAppPrefs) {
+        appPrefs = next
+        com.acf.standalone.v9.engine.NexoraV9AppSettings.save(context, next)
+        onPrefsChanged(next)
+    }
     var showAiGenDialog by remember { mutableStateOf(false) }
     var coverBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var inspectInfo by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -584,12 +595,27 @@ fun NexoraV9HomeHub(
                 HomeTab.PROJECTS -> {
                     Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("My Projects", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        if (recentDrafts.isEmpty()) {
+                        OutlinedTextField(
+                            value = projectsQuery,
+                            onValueChange = { projectsQuery = it },
+                            placeholder = { Text("Search projects...", fontSize = 12.sp) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        val filteredDrafts = remember(recentDrafts, projectsQuery) {
+                            val q = projectsQuery.trim().lowercase()
+                            if (q.isEmpty()) recentDrafts else recentDrafts.filter { it.second.lowercase().contains(q) }
+                        }
+                        if (filteredDrafts.isEmpty()) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("Koi project nahi hai abhi. 'New video' se shuru karo.", color = NexoraTheme.TextMuted, fontSize = 13.sp)
+                                Text(
+                                    if (recentDrafts.isEmpty()) "Koi project nahi hai abhi. 'New video' se shuru karo." else "No project matched '$projectsQuery'.",
+                                    color = NexoraTheme.TextMuted,
+                                    fontSize = 13.sp
+                                )
                             }
                         } else {
-                            recentDrafts.forEach { (uriStr, label, ts) ->
+                            filteredDrafts.forEach { (uriStr, label, ts) ->
                                 val d = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date(ts))
                                 Row(
                                     modifier = Modifier
@@ -626,7 +652,10 @@ fun NexoraV9HomeHub(
                 }
 
                 HomeTab.ME -> {
-                    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         Text("Settings & Local Space", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         Row(
                             modifier = Modifier
@@ -687,6 +716,68 @@ fun NexoraV9HomeHub(
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
+                        // Theme, Motion, Haptics, Tips & Offline Help
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(surface)
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Theme", color = Color.White, fontSize = 14.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                com.acf.standalone.v9.engine.NexoraThemeMode.values().forEach { mode ->
+                                    val sel = appPrefs.themeMode == mode
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (sel) NexoraTheme.AccentCyan else NexoraTheme.SurfaceRaised)
+                                            .clickable { updatePrefs(appPrefs.copy(themeMode = mode)) }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(mode.label, color = if (sel) Color.Black else Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(surface).padding(horizontal = 14.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Reduced Motion", color = Color.White, fontSize = 14.sp)
+                            Switch(checked = appPrefs.reducedMotion, onCheckedChange = { updatePrefs(appPrefs.copy(reducedMotion = it)) })
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(surface).padding(horizontal = 14.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("First-Use Tips", color = Color.White, fontSize = 14.sp)
+                            Switch(checked = appPrefs.showTips, onCheckedChange = { updatePrefs(appPrefs.copy(showTips = it)) })
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(surface).clickable { showHelpDialog = true }.padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Help & Tutorials (Offline)", color = Color.White, fontSize = 14.sp)
+                            Text("Open ›", color = NexoraTheme.AccentCyan)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(surface).clickable { showOnboarding = true }.padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Replay Onboarding Tour", color = Color.White, fontSize = 14.sp)
+                            Text("View ›", color = NexoraTheme.AccentCyan)
+                        }
+                        Text(
+                            "${NexoraBrand.PRODUCT_NAME} • ${NexoraBrand.CREATOR_CREDIT}",
+                            color = NexoraTheme.TextMuted,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
                     }
                 }
             }
@@ -839,6 +930,17 @@ fun NexoraV9HomeHub(
                 crashTick++
             }
         )
+    }
+
+    if (showHelpDialog) {
+        NexoraHelpCenterDialog(onDismiss = { showHelpDialog = false })
+    }
+
+    if (showOnboarding) {
+        NexoraOnboardingDialog(onComplete = {
+            showOnboarding = false
+            updatePrefs(appPrefs.copy(onboardingCompleted = true))
+        })
     }
 
     if (showSpaceDialog) {

@@ -182,6 +182,10 @@ object NexoraIssueFingerprint {
             if (prev.fingerprint in activeFingerprints) continue
             val checkOutcome = statusByCheck[prev.checkId]?.status
             when {
+                prev.lifecycle == IssueLifecycle.FALSE_POSITIVE -> {
+                    // Preserve explicit historical false-positive disposition for auditability
+                    nextAll[prev.fingerprint] = prev
+                }
                 prev.lifecycle == IssueLifecycle.RESOLVED -> {
                     resolvedIssues.add(prev)
                     nextAll[prev.fingerprint] = prev

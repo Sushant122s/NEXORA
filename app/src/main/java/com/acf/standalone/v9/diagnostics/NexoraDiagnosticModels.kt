@@ -27,7 +27,8 @@ enum class IssueLifecycle {
     KNOWN,
     RESOLVED,
     REGRESSED,
-    UNVERIFIED
+    UNVERIFIED,
+    FALSE_POSITIVE
 }
 
 enum class ScanMode(val label: String) {

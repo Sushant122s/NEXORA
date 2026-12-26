@@ -49,29 +49,28 @@ fun NexoraGeminiEditorChatDialog(
     var modelDraft by remember { mutableStateOf(savedModel) }
     var prompt by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
+    var pendingPlan by remember { mutableStateOf<GeminiActionPlan?>(null) }
 
     val messages = remember {
         mutableStateListOf(
             GeminiChatMsg(
                 false,
-                "Hi! Main Nexora Gemini AI hoon ($savedModel). Bolo: enhance, reverse, reduce noise, enhance voice, slow-mo, fast, freeze, ya caption add karo — seedha timeline par kar dunga!"
+                "Hi! Main ${NexoraBrand.PRODUCT_NAME} Gemini AI hoon ($savedModel). Koi bhi edit suggestion mango — pehle Action Plan dikhaunga, aapke Approve karne par hi timeline par apply hoga (undoable)!"
             )
         )
     }
 
-    fun executeCommandTag(reply: String): String {
-        val regex = Regex("""\[CMD:([A-Z0-9_]+)(?::([^\]\n]+))?\]""")
-        val matches = regex.findAll(reply).toList()
-        if (matches.isEmpty()) return reply
-        val results = matches.map { m ->
-            val cmd = m.groupValues[1]
-            val arg = m.groupValues[2].trim()
-            val full = if (arg.isNotEmpty()) "$cmd:$arg" else cmd
-            onRunAction(full)
-        }
-        val cleanText = reply.replace(regex, "").trim()
-        val statusLine = results.joinToString(" • ")
-        return if (cleanText.isNotEmpty()) "$cleanText\n✓ $statusLine" else "✓ $statusLine"
+    fun handleModelReply(reply: String) {
+        val plan = NexoraGeminiActionValidator.parseActionPlan(reply)
+        val note = buildString {
+            if (plan.explanationText.isNotEmpty()) append(plan.explanationText)
+            if (plan.rejectedTags.isNotEmpty()) {
+                if (isNotEmpty()) append("\n")
+                append("⚠ Blocked unsafe/unsupported tag(s): ${plan.rejectedTags.joinToString(", ")}")
+            }
+        }.ifBlank { "Suggestion ready." }
+        messages.add(GeminiChatMsg(false, note))
+        pendingPlan = if (plan.hasPendingActions) plan else null
     }
 
     AlertDialog(
@@ -226,6 +225,46 @@ fun NexoraGeminiEditorChatDialog(
                     }
                 }
 
+                Text(
+                    "Privacy: Sirf aapka prompt Gemini API ko bheja jata hai. Media files kabhi upload nahi hoti.",
+                    fontSize = 10.sp,
+                    color = Color(0xFF94A3B8)
+                )
+
+                pendingPlan?.let { plan ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF132A2E))
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text("Action Plan Approval Required", color = cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        plan.approvedActions.forEach { act ->
+                            Text(
+                                "• ${act.type.label}${if (act.argument.isNotBlank()) " (${act.argument})" else ""}",
+                                color = Color.White,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    val results = plan.approvedActions.map { onRunAction(it.toCommandString()) }
+                                    messages.add(GeminiChatMsg(false, "✓ Applied: ${results.joinToString(" • ")}"))
+                                    pendingPlan = null
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = cyan, contentColor = Color.Black)
+                            ) { Text("Approve & Apply", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            TextButton(onClick = {
+                                messages.add(GeminiChatMsg(false, "Action plan cancelled."))
+                                pendingPlan = null
+                            }) { Text("Reject", color = Color(0xFFFCA5A5), fontSize = 11.sp) }
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -254,7 +293,7 @@ fun NexoraGeminiEditorChatDialog(
                             isLoading = true
                             scope.launch {
                                 val rawReply = callGeminiApi(activeKey, activeModel, q)
-                                messages.add(GeminiChatMsg(false, executeCommandTag(rawReply)))
+                                handleModelReply(rawReply)
                                 isLoading = false
                             }
                         },

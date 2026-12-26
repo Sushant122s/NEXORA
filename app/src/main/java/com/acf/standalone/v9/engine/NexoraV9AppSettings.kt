@@ -5,7 +5,7 @@ import java.io.File
 
 enum class NexoraThemeMode(val label: String) {
     DARK("Dark"),
-    MIDNIGHT("Midnight"),
+    MIDNIGHT("AMOLED"),
     LIGHT("Light")
 }
 
@@ -16,7 +16,11 @@ data class NexoraAppPrefs(
     val defaultExportHevc: Boolean = false,
     val autosaveEnabled: Boolean = true,
     val autoUpdateCheck: Boolean = true,
-    val lastUpdateCheckMs: Long = 0L
+    val lastUpdateCheckMs: Long = 0L,
+    val reducedMotion: Boolean = false,
+    val hapticsEnabled: Boolean = true,
+    val showTips: Boolean = true,
+    val onboardingCompleted: Boolean = false
 )
 
 object NexoraV9AppSettings {
@@ -34,7 +38,11 @@ object NexoraV9AppSettings {
             defaultExportHevc = sp.getBoolean("defaultExportHevc", false),
             autosaveEnabled = sp.getBoolean("autosaveEnabled", true),
             autoUpdateCheck = sp.getBoolean("autoUpdateCheck", true),
-            lastUpdateCheckMs = sp.getLong("lastUpdateCheckMs", 0L)
+            lastUpdateCheckMs = sp.getLong("lastUpdateCheckMs", 0L),
+            reducedMotion = sp.getBoolean("reducedMotion", false),
+            hapticsEnabled = sp.getBoolean("hapticsEnabled", true),
+            showTips = sp.getBoolean("showTips", true),
+            onboardingCompleted = sp.getBoolean("onboardingCompleted", false)
         )
     }
 
@@ -48,6 +56,10 @@ object NexoraV9AppSettings {
             .putBoolean("autosaveEnabled", prefs.autosaveEnabled)
             .putBoolean("autoUpdateCheck", prefs.autoUpdateCheck)
             .putLong("lastUpdateCheckMs", prefs.lastUpdateCheckMs)
+            .putBoolean("reducedMotion", prefs.reducedMotion)
+            .putBoolean("hapticsEnabled", prefs.hapticsEnabled)
+            .putBoolean("showTips", prefs.showTips)
+            .putBoolean("onboardingCompleted", prefs.onboardingCompleted)
             .apply()
     }
 

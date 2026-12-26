@@ -13,7 +13,11 @@ class NexoraV9StudioActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         com.acf.standalone.v9.engine.NexoraCrashReporter.install(this)
         setContent {
-            NexoraMaterialTheme {
+            var appPrefs by remember { mutableStateOf(com.acf.standalone.v9.engine.NexoraV9AppSettings.load(this)) }
+            NexoraMaterialTheme(
+                themeMode = appPrefs.themeMode,
+                reducedMotion = appPrefs.reducedMotion
+            ) {
                 var workspace by remember { mutableStateOf<ActiveWorkspace?>(null) }
 
                 val current = workspace
@@ -26,7 +30,8 @@ class NexoraV9StudioActivity : ComponentActivity() {
                                 "STUDIO:open tool=$toolId ${NexoraMediaSourceRouter.safeUriBreadcrumb(uri, mime)}"
                             )
                             workspace = ActiveWorkspace(uri, toolId, label)
-                        }
+                        },
+                        onPrefsChanged = { updated -> appPrefs = updated }
                     )
                 } else {
                     NexoraEditorScreen(
