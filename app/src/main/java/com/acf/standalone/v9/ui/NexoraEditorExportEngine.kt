@@ -50,7 +50,7 @@ object NexoraEditorExportEngine {
         clipCombos: Map<String, Pair<ComboAnimPreset, Long>> = emptyMap(),
         onProgress: (percent: Int, status: String) -> Unit
     ): ExportResult {
-        val validClips = clips.filter { !it.isFreezeFrame && !it.disabled }
+        val validClips = clips.filter { !it.disabled }
         if (validClips.isEmpty()) {
             return ExportResult(false, message = "Export ke liye kam se kam 1 active video clip chahiye.")
         }
@@ -156,20 +156,41 @@ object NexoraEditorExportEngine {
             captionCount = textItems.size
         )
 
+        val freezeDir = java.io.File(context.cacheDir, "nexora_freeze").apply { mkdirs() }
         var cursorMs = 0L
         val v9Clips = validClips.map { c ->
-            val dur = c.timelineDurationMs
+            val dur = if (c.isFreezeFrame) c.freezeDurationMs.coerceAtLeast(300L) else c.timelineDurationMs
+            val freezeFileUri = if (c.isFreezeFrame) {
+                runCatching {
+                    val outPng = java.io.File(freezeDir, "freeze_${c.id}.png")
+                    val mmr = android.media.MediaMetadataRetriever()
+                    mmr.setDataSource(context, c.uri)
+                    val frame = mmr.getFrameAtTime(
+                        c.freezeAtMs.coerceAtLeast(0L) * 1000L,
+                        android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                    )
+                    mmr.release()
+                    if (frame != null) {
+                        java.io.FileOutputStream(outPng).use { fos ->
+                            frame.compress(android.graphics.Bitmap.CompressFormat.PNG, 95, fos)
+                        }
+                        frame.recycle()
+                        Uri.fromFile(outPng).toString()
+                    } else null
+                }.getOrNull()
+            } else null
+
             val mapped = V9TimelineClip(
                 id = c.id,
                 label = c.label,
                 startMs = cursorMs,
                 endMs = cursorMs + dur,
-                trimInMs = c.trimStartMs,
-                trimOutMs = c.trimEndMs,
-                sourceUri = c.uri.toString(),
-                isMuted = mainTrackMuted || c.muted,
-                speed = c.speed.coerceIn(0.25f, 4f),
-                volume = c.volume.coerceIn(0f, 1f)
+                trimInMs = if (freezeFileUri != null) 0L else c.trimStartMs,
+                trimOutMs = if (freezeFileUri != null) dur else c.trimEndMs,
+                sourceUri = freezeFileUri ?: c.uri.toString(),
+                isMuted = c.isFreezeFrame || mainTrackMuted || c.muted,
+                speed = if (freezeFileUri != null) 1f else c.speed.coerceIn(0.25f, 4f),
+                volume = if (freezeFileUri != null) 0f else c.volume.coerceIn(0f, 1f)
             )
             cursorMs += dur
             mapped

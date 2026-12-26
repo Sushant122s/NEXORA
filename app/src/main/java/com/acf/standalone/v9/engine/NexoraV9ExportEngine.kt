@@ -662,20 +662,34 @@ object NexoraV9ExportEngine {
                                 }
                             })
                         }
-                        val clipEffects = Effects(buildMainAudioProcessors(clipDurMs, cFadeIn, cFadeOut, c.speed, c.volume), clipVideoEffects)
-                        val mi = MediaItem.Builder()
-                            .setUri(clipUri)
-                            .setClippingConfiguration(
-                                MediaItem.ClippingConfiguration.Builder()
-                                    .setStartPositionMs(c.trimInMs.coerceAtLeast(0L))
-                                    .setEndPositionMs(c.trimOutMs.coerceAtLeast(c.trimInMs + 200L))
-                                    .build()
-                            )
-                            .build()
-                        EditedMediaItem.Builder(mi)
-                            .setEffects(clipEffects)
-                            .setRemoveAudio(mainClipMuted || c.isMuted || c.volume <= 0.01f)
-                            .build()
+                        val isFreezeImage = clipUri.scheme == "file" &&
+                            (clipUri.path?.endsWith(".png", ignoreCase = true) == true ||
+                             clipUri.path?.endsWith(".jpg", ignoreCase = true) == true)
+                        if (isFreezeImage) {
+                            val imgMi = MediaItem.Builder()
+                                .setUri(clipUri)
+                                .setImageDurationMs(clipDurMs)
+                                .build()
+                            EditedMediaItem.Builder(imgMi)
+                                .setEffects(Effects(emptyList(), clipVideoEffects))
+                                .setRemoveAudio(true)
+                                .build()
+                        } else {
+                            val clipEffects = Effects(buildMainAudioProcessors(clipDurMs, cFadeIn, cFadeOut, c.speed, c.volume), clipVideoEffects)
+                            val mi = MediaItem.Builder()
+                                .setUri(clipUri)
+                                .setClippingConfiguration(
+                                    MediaItem.ClippingConfiguration.Builder()
+                                        .setStartPositionMs(c.trimInMs.coerceAtLeast(0L))
+                                        .setEndPositionMs(c.trimOutMs.coerceAtLeast(c.trimInMs + 200L))
+                                        .build()
+                                )
+                                .build()
+                            EditedMediaItem.Builder(mi)
+                                .setEffects(clipEffects)
+                                .setRemoveAudio(mainClipMuted || c.isMuted || c.volume <= 0.01f)
+                                .build()
+                        }
                     }
                 } else {
                     val singleEffects = Effects(buildMainAudioProcessors(totalDurationMs, audioFadeMs, audioFadeMs), videoEffects)
