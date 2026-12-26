@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.acf.standalone.v9.engine.NexoraCrashReporter
 import com.acf.standalone.v9.engine.NexoraV9AiConfig
+import com.acf.standalone.v9.engine.NexoraV9RealMediaTools
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -128,12 +129,25 @@ fun NexoraV9HomeHub(
                 if (bmp != null) coverBitmap = bmp
                 else Toast.makeText(context, "Frame extract nahi hua", Toast.LENGTH_SHORT).show()
             }
-            "compress", "extract_audio" -> {
-                inspectInfo = if (toolId == "compress") {
-                    "Video Compress Info" to getMediaMetadataSummary(context, uri, name)
-                } else {
-                    "Audio Extract Info" to getMediaMetadataSummary(context, uri, name)
-                }
+            "extract_audio" -> {
+                showSingleHomeToast(context, "Extracting audio (.m4a)...")
+                Thread {
+                    val result = NexoraV9RealMediaTools(context.applicationContext).extractAudioToDownloads(uri)
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        result.onSuccess { outFile ->
+                            val sizeKb = (outFile.length() / 1024L).coerceAtLeast(1L)
+                            inspectInfo = "Audio Extracted" to "Saved real M4A file:\n${outFile.name}\nSize: ${sizeKb} KB\nPath: ${outFile.parent}"
+                            showSingleHomeToast(context, "Saved: ${outFile.name}")
+                        }.onFailure { err ->
+                            inspectInfo = "Audio Extract Failed" to (err.localizedMessage ?: "Unknown error while extracting audio")
+                            showSingleHomeToast(context, "Audio extract failed")
+                        }
+                    }
+                }.start()
+            }
+            "compress" -> {
+                showSingleHomeToast(context, "Opening exporter (set 480P/720P, HEVC or lower bitrate)")
+                onOpenWorkspace(uri, toolId, name)
             }
             else -> onOpenWorkspace(uri, toolId, name)
         }
