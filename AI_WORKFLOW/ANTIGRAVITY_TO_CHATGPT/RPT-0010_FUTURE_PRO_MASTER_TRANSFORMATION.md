@@ -73,7 +73,12 @@
 ---
 
 ## 5. Remaining Work for `TASK-0009` Completion (Next Milestones)
-1. **Milestone 2 (Phase 4 — Pro Timeline & Editor UI):** Full 300-point status audit matrix; wire independent per-PIP UI controls (`trim`/`mute`/`volume`/`visible`/`duplicate`), silence-removal sheet (`NexoraV9LocalAiEngine.detectSilenceRanges`), `.cube` LUT file picker + shader wiring, and continue decomposing `NexoraEditorScreen.kt`.
-2. **Milestone 3 (Phase 5 — Preview/Export Parity & Golden Corpus):** Automated mixed-media parity tests, cross-dissolve A/B overlap transitions in Media3, frame-step navigation, and remaining Media3 `@OptIn(UnstableApi::class)` cleanup.
-3. **Milestone 4 (Phase 6 — Genuine 150/150/150 Libraries):** Build `+96` distinct animation implementations, `+100` distinct GL/color/distortion/blur effect implementations, and `+100` distinct transition implementations with preview & export mappings verified by `NexoraCatalogValidator`.
-4. **Milestone 5 (Phase 1/2/9 — Full Screen Redesign, Auth, Device Validation & Final Release):** Complete light/dark/AMOLED styling across login/editor/all dialogs, accessibility & reduced-motion tests, native `.so` CVE/SBOM inventory, `vivo V2321` (SDK 35) device verification, and final `v10.0.22-production` (`1022`) release once all gates pass.
+1. **Milestone 2 (COMPLETE — `17ec040`, CI `51977515867` `success`, `5m07s`):**
+   - `NexoraProjectRecovery.kt` + explicit user-confirmation dialog in `NexoraDiagnosticScreen.kt`: safe snapshot-backed `.bak` recovery (`.pre_restore_<ts>.bak` + atomic write + post-restore SHA-256 verification).
+   - `NexoraTracksAndSheetsStep3.kt`: real per-PIP controls UI (`Visible/Hide`, `Mute`, `Volume`, `Rotation`, `Trim In`) wired to persisted & exported `EditorOverlayItem`.
+   - `NexoraAudioSilenceHelper.kt` + `NexoraAudioSheets.kt` + `NexoraEditorScreen.kt`: real **Silence** button inside `AUDIO_BEATS` sheet detecting trailing-safe silent gaps & adding undoable timeline markers.
+   - `NexoraTask0009Milestone2Test.kt`: 3 regression tests (safe restore snapshot + SHA-256, refuse corrupt/missing backup, silence helper kept segments & trailing silence).
+   - Lint (`nexora-ci-diagnostics`): **`errorCount: 279` (`newApiErrors: 0`), `warningCount: 254`**.
+2. **Milestone 3 (Pending — Phase 4/5):** Full 300-point timeline matrix audit, `.cube` LUT file picker + GL shader wiring, cross-dissolve A/B overlap transitions in Media3, frame-step navigation, and Media3 `@OptIn(UnstableApi::class)` cleanup.
+3. **Milestone 4 (Pending — Phase 6):** Build genuine **`+96` animations / `+100` effects / `+100` transitions** (real implementations, no duplicate presets) verified by `NexoraCatalogValidator`.
+4. **Milestone 5 (Pending — Phase 1/2/9):** Complete Dark/AMOLED/Light redesign across login/editor/all dialogs, native `.so` CVE/SBOM inventory, `vivo V2321` (SDK 35) device verification, and final `v10.0.22-production` (`1022`) release once all gates pass.

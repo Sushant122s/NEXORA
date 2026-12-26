@@ -8,14 +8,14 @@
 |---|---|
 | Repository | `https://github.com/Sushant122s/NEXORA` |
 | Primary Branch | `main` |
-| Latest Code Commit | `b62b448` (`TASK-0009` Milestone 1 — design/motion/theme, help/onboarding, `FALSE_POSITIVE`, capability/catalog validators, approval-gated Gemini) |
+| Latest Code Commit | `17ec040` (`TASK-0009` Milestone 2 — safe `.bak` recovery UI, per-PIP controls UI, silence-marker detection) |
 | Latest Release Tag | `v10.0.21-production` (`versionCode 1021` — held until `TASK-0009` gates pass) |
 | `app/build.gradle` Version | `versionName '10.0.21-production'` / `versionCode 1021` |
 | SDK Config | `minSdk 24`, `compileSdk 34`, `targetSdk 34`, `abiFilters 'arm64-v8a'` |
 | Latest Published Release | `https://github.com/Sushant122s/NEXORA-Releases/releases/tag/v10.0.21-production` (`NEXORA.apk`: 85,365,214 bytes, SHA-256: `0b2893df6f9a5092b634a54917ecae8ab853ed53d7411287bbe4c6fb4c17eae2`) |
-| Latest `main` CI Run | `51976413632` (`success`, `b62b448`, `4m11s`) — `https://github.com/Sushant122s/NEXORA/actions/runs/51976413632` |
+| Latest `main` CI Run | `51977515867` (`success`, `17ec040`, `5m07s`) — `https://github.com/Sushant122s/NEXORA/actions/runs/51977515867` |
 | Latest Release CI Run | `51961661478` (`success`, all 3 jobs, `v10.0.21-production`) — `https://github.com/Sushant122s/NEXORA/actions/runs/51961661478` |
-| Latest Android Lint Report | `279 errors (0 NewApi!), 253 warnings` (CI run `51976413632`) |
+| Latest Android Lint Report | `279 errors (0 NewApi!), 254 warnings` (CI run `51977515867`) |
 | Application ID | `com.nexora.standalone.v6` |
 | Namespace | `com.acf.standalone` |
 | Build & Test Policy | GitHub Actions only (no local Gradle builds or local APK signing) |
@@ -56,11 +56,11 @@
 | `RPT-0007` | `RPT-0007_PRO_EDITOR_COMPLETION.md` | `TASK-0006` | `COMPLETED` | Transition preview/export parity, per-PIP fields, trailing-silence fix, LUT guard, `NexoraEditorDialogs.kt`, CI Lint report (`v10.0.18`, `51946879416`) + **§13 image/freeze ExoPlayer routing fix, MIME-aware ImageAssetLoader export, recoverable error banner, safe breadcrumbs/diagnostics & 5 tests (`v10.0.19`, `51953550426` green)** | `2026-12-26` |
 | `RPT-0008` | `RPT-0008_SMART_BUG_DETECTOR.md` | `TASK-0007` | `COMPLETED` | A–Z Smart Bug Detector (21 real read-only checks A–R, stable SHA-256 fingerprints, NEW/KNOWN/RESOLVED/REGRESSED/UNVERIFIED, atomic history, redacted MD/JSON share, Compose UI), fixed ALL 6 real `NewApi` errors (`newApiErrors: 0`), CI `nexora-ci-diagnostics` JSON + 6 tests; OTA `v10.0.20-production` (`51957334455` green) | `2026-12-26` |
 | `RPT-0009` | `RPT-0009_DEEP_DIAGNOSTICS.md` | `TASK-0008` | `COMPLETED` | Confirmed `extras_*.json` misclassification root cause (`SCN-29FC13CF`), added `NexoraProjectForensics` (per-file SHA-256, line/col/offset, `.bak` recovery, non-mutating V1→V2 sim), atomic versioned `NexoraExtrasPersistence`, draft filter, upgraded UI/MD/JSON + 6 tests; OTA `v10.0.21-production` (`51961661478` green) | `2026-12-26` |
-| `RPT-0010` | `RPT-0010_FUTURE_PRO_MASTER_TRANSFORMATION.md` | `TASK-0009` | `IN_PROGRESS` | Milestone 1 (`b62b448`, CI `51976413632` green): Phase 0 ADR + `FALSE_POSITIVE` lifecycle, Dark/AMOLED/Light design & motion tokens, skippable onboarding + searchable offline Help, Projects search, `NexoraCapabilityRegistry`, `NexoraCatalogValidator` (honest baseline: 54/50/50), approval-gated `NexoraGeminiActionValidator` + 5 tests; OTA `v10.0.22` held | `2026-12-26` |
+| `RPT-0010` | `RPT-0010_FUTURE_PRO_MASTER_TRANSFORMATION.md` | `TASK-0009` | `IN_PROGRESS` | Milestone 1 (`b62b448`, `51976413632`) + Milestone 2 (`17ec040`, `51977515867` green): safe snapshot-backed `.bak` recovery UI, per-PIP controls UI, silence-marker button, +3 tests; OTA `v10.0.22` held | `2026-12-26` |
 
 ## Pending / Next IDs
 
-- **Active Task:** `TASK-0009` (`IN_PROGRESS` — Milestone 1 complete; Milestones 2–5 pending)
+- **Active Task:** `TASK-0009` (`IN_PROGRESS` — Milestones 1 & 2 complete; Milestones 3–5 pending)
 - **Next Task ID (after `TASK-0009`):** `TASK-0010`
 - **Next Report ID:** `RPT-0011`
 - **Open Notes for ChatGPT:**
