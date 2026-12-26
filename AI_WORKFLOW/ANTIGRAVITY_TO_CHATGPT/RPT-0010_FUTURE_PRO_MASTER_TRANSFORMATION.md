@@ -1,0 +1,79 @@
+# RPT-0010: NEXORA Future Pro Master Transformation — Milestone 1 Report
+
+- **Report ID:** `RPT-0010`
+- **Linked Task ID:** `TASK-0009` (PR #10 — **MERGED** at `a8fc47d`)
+- **Executed By:** Antigravity
+- **Date:** `2026-12-26`
+- **Overall Status:** `IN_PROGRESS` *(Milestone 1 complete & CI-verified; **NO premature production release tagged** per `TASK-0009 §1.12` & `§11.4` until remaining acceptance gates pass)*
+- **Branch:** `main`
+- **Base SHA:** `a8fc47d` (backup branch: `backup/v10.0.21-pre-task0009`)
+- **Milestone 1 Commit:** `b62b448` (`feat(task-0009): Milestone 1 — design/motion/theme system, offline help & onboarding, FALSE_POSITIVE lifecycle, capability/catalog validators, and approval-gated Gemini action allowlist`)
+- **Milestone 1 CI Run:** https://github.com/Sushant122s/NEXORA/actions/runs/51976413632 (`success`, `4m11s`)
+- **Production Release Baseline (Unchanged):** `v10.0.21-production` (`versionCode 1021`)
+
+---
+
+## 1. Phase 0 — Verified Baseline Audit & Architecture Decision Record (ADR)
+
+### 1.1 Codebase Metrics (`a8fc47d`)
+- **Source files:** `53` Java files, `85` Kotlin files (+5 added in Milestone 1 → `90` Kotlin), `15` test files (+1 → `16` test files)
+- **Native libraries:** `80` `.so` files (`132 MB` under `app/src/main/jniLibs/arm64-v8a/`)
+- **Registered Activities (`AndroidManifest.xml`):** `.MainActivity` (legacy Java/FFmpeg stack) and `com.acf.standalone.v9.ui.NexoraV9StudioActivity` (active Compose/Media3 V9/V10 studio)
+- **Lint Baseline:** `279 errors` (all pre-existing Media3 `UnsafeOptInUsageError`), **`0 NewApi` errors**, `253 warnings`
+
+### 1.2 Architecture Decision Record (Canonical Path)
+- **Canonical Active Studio:** `NexoraV9StudioActivity` → `NexoraV9HomeHub` (`EDIT`, `TEMPLATES`, `AI_LAB`, `PROJECTS`, `ME`) → `NexoraEditorScreen` (Kotlin/Compose/Media3 `1.4.1` + targeted `libacf_ffmpeg.so` reverse pass).
+- **Canonical Persistence:** `NexoraProjectPersistence` (`proj_<sha256>.json`, schema `v2`, atomic `.bak`) + `NexoraExtrasPersistence` (`extras_<sha256>.json`, schema `v1`, atomic `.bak`).
+- **Canonical Diagnostics:** `NexoraDiagnosticCoordinator` + `NexoraProjectForensics` + `NexoraBugDetector` + `NexoraCrashReporter`.
+- **Historical False Positive (`NX-93EA2EFF`):** Added explicit `IssueLifecycle.FALSE_POSITIVE` disposition so proven historical misclassifications (such as `extras_*.json` previously flagged as corrupt before `TASK-0008`) stay preserved for auditability without inflating active issue counts.
+
+---
+
+## 2. Milestone 1 Delivered Work (`b62b448`)
+
+| Phase | Action | Path | Summary |
+|---|---|---|---|
+| **Phase 0** | `MODIFIED` | `app/src/main/java/com/acf/standalone/v9/diagnostics/NexoraDiagnosticModels.kt` | Added `IssueLifecycle.FALSE_POSITIVE` |
+| **Phase 0** | `MODIFIED` | `app/src/main/java/com/acf/standalone/v9/diagnostics/NexoraIssueFingerprint.kt` | Preserves `FALSE_POSITIVE` disposition across scans |
+| **Phase 1** | `MODIFIED` | `app/src/main/java/com/acf/standalone/v9/ui/NexoraDesignTokens.kt` | Added `NexoraBrand` (`NEXORA`, `Created by Sushant Pandey`), Dark / AMOLED / Light Material 3 schemes, `NexoraTypography`, spacing/touch tokens, `NexoraMotionTokens`, `LocalNexoraReducedMotion` |
+| **Phase 1** | `MODIFIED` | `app/src/main/java/com/acf/standalone/v9/engine/NexoraV9AppSettings.kt` | Added `reducedMotion`, `hapticsEnabled`, `showTips`, `onboardingCompleted` preferences |
+| **Phase 1** | `MODIFIED` | `app/src/main/java/com/acf/standalone/v9/ui/NexoraV9StudioActivity.kt` | Applies live `themeMode` & `reducedMotion` across the studio |
+| **Phase 2 & 8** | `ADDED` | `app/src/main/java/com/acf/standalone/v9/ui/NexoraHelpAndOnboarding.kt` | Skippable 3-step original NEXORA onboarding + searchable Offline Help & Tutorials (8 articles matching real shipped tools) |
+| **Phase 2 & 8** | `MODIFIED` | `app/src/main/java/com/acf/standalone/v9/ui/NexoraV9HomeHub.kt` | Projects search filter, working Theme (`Dark`/`AMOLED`/`Light`), Reduced Motion toggle, First-Use Tips toggle, Help & Tutorials, Replay Onboarding, `Created by Sushant Pandey` footer |
+| **Phase 3** | `ADDED` | `app/src/main/java/com/acf/standalone/v9/engine/NexoraCapabilityRegistry.kt` | Honest preview/export/network capability registry (explicitly marks `optical_flow`, `ai_video_gen`, `ai_object_tracking` as `NOT_IMPLEMENTED`) |
+| **Phase 6** | `ADDED` | `app/src/main/java/com/acf/standalone/v9/engine/NexoraCatalogValidator.kt` | Pure-JVM catalog integrity auditor checking unique IDs, labels, categories, and remaining-to-150 gap |
+| **Phase 7** | `ADDED` | `app/src/main/java/com/acf/standalone/v9/ui/NexoraGeminiActionValidator.kt` | Strict typed allowlist (`ENHANCE`, `REVERSE`, `NOISE`, `VOICE`, `FREEZE`, `SPEED_*`, `DUPLICATE`, `ADD_TEXT`), prompt-injection/URL/shell/SQL blocker, max 5 actions/reply |
+| **Phase 7** | `MODIFIED` | `app/src/main/java/com/acf/standalone/v9/ui/NexoraGeminiEditorChat.kt` | Replaced blind auto-execution of `[CMD:...]` with explicit **Action Plan Approval Required (`Approve & Apply` / `Reject`)** + privacy disclosure |
+| **Tests** | `ADDED` | `app/src/test/java/com/acf/standalone/v9/ui/NexoraTask0009MasterTest.kt` | 5 unit tests covering `reducedMotion`, `FALSE_POSITIVE`, Gemini allowlist & injection blocking, exact catalog baseline counts, and honest capability registry |
+
+---
+
+## 3. Exact Catalog Counts (Honest — `NexoraCatalogValidator`)
+
+| Catalog | Total Entries | Unique IDs | Duplicate IDs | Blank Categories | Target | Remaining Gap | Status |
+|---|---|---|---|---|---|---|---|
+| **Animations** (`ANIMATIONS_54`) | `54` | `54` | `0` | `0` | `150` | **`96`** | `IN_PROGRESS` |
+| **Effects** (`PRO_FX_50`) | `50` | `50` | `0` | `0` | `150` | **`100`** | `IN_PROGRESS` |
+| **Transitions** (`presets`) | `50` | `50` | `0` | `0` | `150` | **`100`** | `IN_PROGRESS` |
+
+*(No parameter-only renames or duplicate entries added to artificially inflate counts.)*
+
+---
+
+## 4. CI & Verification Evidence
+
+| Check | Run / Tool | Result | Evidence |
+|---|---|---|---|
+| Static bracket/paren check (12 files) | Local Python | `PASS` | All 12 files `OK` |
+| Milestone 1 CI (`b62b448` on `main`) | `51976413632` (`4m11s`) | `success` | https://github.com/Sushant122s/NEXORA/actions/runs/51976413632 |
+| Android Lint (`nexora-ci-diagnostics`) | `51976413632` | `PASS` (no regression) | `errorCount: 279` (`newApiErrors: 0`), `warningCount: 253` |
+| Production OTA Release (`v10.0.22-production`) | Release Gate | **`HELD`** | Intentionally not tagged per `TASK-0009 §1.12` until full transformation gates pass |
+| Real Android device testing | Device | **`NOT RUN`** | Latest published phone release remains `v10.0.21-production` (`1021`) |
+
+---
+
+## 5. Remaining Work for `TASK-0009` Completion (Next Milestones)
+1. **Milestone 2 (Phase 4 — Pro Timeline & Editor UI):** Full 300-point status audit matrix; wire independent per-PIP UI controls (`trim`/`mute`/`volume`/`visible`/`duplicate`), silence-removal sheet (`NexoraV9LocalAiEngine.detectSilenceRanges`), `.cube` LUT file picker + shader wiring, and continue decomposing `NexoraEditorScreen.kt`.
+2. **Milestone 3 (Phase 5 — Preview/Export Parity & Golden Corpus):** Automated mixed-media parity tests, cross-dissolve A/B overlap transitions in Media3, frame-step navigation, and remaining Media3 `@OptIn(UnstableApi::class)` cleanup.
+3. **Milestone 4 (Phase 6 — Genuine 150/150/150 Libraries):** Build `+96` distinct animation implementations, `+100` distinct GL/color/distortion/blur effect implementations, and `+100` distinct transition implementations with preview & export mappings verified by `NexoraCatalogValidator`.
+4. **Milestone 5 (Phase 1/2/9 — Full Screen Redesign, Auth, Device Validation & Final Release):** Complete light/dark/AMOLED styling across login/editor/all dialogs, accessibility & reduced-motion tests, native `.so` CVE/SBOM inventory, `vivo V2321` (SDK 35) device verification, and final `v10.0.22-production` (`1022`) release once all gates pass.
