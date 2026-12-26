@@ -5,6 +5,9 @@ import com.acf.standalone.data.SupabaseClient;
 
 import org.json.JSONArray;
 
+import java.net.URLEncoder;
+import java.util.Locale;
+
 public final class BillingManager {
     private final SupabaseClient client;
     private final SessionManager session;
@@ -16,8 +19,8 @@ public final class BillingManager {
 
     public String getPlanSummaryText() {
         String exp = session.getExpiresAt().isEmpty() ? "Lifetime / No Expiry" : session.getExpiresAt();
-        return "Current Plan: " + session.getPlan().toUpperCase()
-                + "\nStatus: " + (session.isAccountAllowed() ? "ACTIVE" : session.getAccountReason().toUpperCase())
+        return "Current Plan: " + session.getPlan().toUpperCase(Locale.US)
+                + "\nStatus: " + (session.isAccountAllowed() ? "ACTIVE" : session.getAccountReason().toUpperCase(Locale.US))
                 + "\nValidity: " + exp
                 + "\nMax Devices: " + session.getMaxDevices()
                 + "\nAI & Cloud Credits: " + session.getCreditBalance()
@@ -44,8 +47,9 @@ public final class BillingManager {
 
     public JSONArray fetchPaymentHistory() throws Exception {
         String tok = session.ensureValidToken();
+        String safeUid = URLEncoder.encode(session.getUid() != null ? session.getUid() : "", "UTF-8");
         return client.getSupabaseArray(
-                "/rest/v1/payments?user_id=eq." + session.getUid() + "&select=*&order=created_at.desc&limit=20",
+                "/rest/v1/payments?user_id=eq." + safeUid + "&select=*&order=created_at.desc&limit=20",
                 tok
         );
     }

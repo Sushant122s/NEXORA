@@ -43,12 +43,13 @@ public final class UiKit {
                 TypedValue.COMPLEX_UNIT_DIP, v, ctx.getResources().getDisplayMetrics()));
     }
 
-    public int cBg() { return darkTheme ? 0xff05040F : 0xffF3F1FF; }
-    public int cCard() { return darkTheme ? 0xff100E28 : 0xffFFFFFF; }
-    public int cStroke() { return darkTheme ? 0xff2D2566 : 0xffDDD6FE; }
-    public int cInput() { return darkTheme ? 0xff19163B : 0xffEDE9FE; }
-    public int cMain() { return darkTheme ? 0xffF8F7FF : 0xff120F29; }
-    public int cSub() { return darkTheme ? 0xffA39DCE : 0xff635D8A; }
+    public int cBg() { return darkTheme ? 0xff090B10 : 0xffF8FAFC; }
+    public int cCard() { return darkTheme ? 0xff151924 : 0xffFFFFFF; }
+    public int cStroke() { return darkTheme ? 0xff273043 : 0xffCBD5E1; }
+    public int cInput() { return darkTheme ? 0xff1C2230 : 0xffE2E8F0; }
+    public int cMain() { return darkTheme ? 0xffF8FAFC : 0xff0F172A; }
+    public int cSub() { return darkTheme ? 0xff94A3B8 : 0xff475569; }
+    public int cAccent() { return darkTheme ? 0xff22D3EE : 0xff0891B2; }
 
     public void animateEntry(View target) {
         target.setAlpha(0f);
@@ -103,17 +104,17 @@ public final class UiKit {
     public GradientDrawable cosmicHeroGrad(int radiusDp) {
         GradientDrawable gd = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{0xff1E1159, 0xff5B3DF5, 0xff0284C7}
+                new int[]{0xff0D1321, 0xff1E1B4B, 0xff0E7490}
         );
         gd.setCornerRadius(dp(radiusDp));
-        gd.setStroke(dp(1), 0x7738BDF8);
+        gd.setStroke(dp(1), 0x6622D3EE);
         return gd;
     }
 
     public Drawable pillGrad(int radiusDp) {
         GradientDrawable gd = new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xff6C47FF, 0xff0EA5E9}
+                new int[]{0xff7C3AED, 0xff06B6D4}
         );
         gd.setCornerRadius(dp(radiusDp));
         return waterRipple(gd, radiusDp, true);
@@ -142,9 +143,9 @@ public final class UiKit {
         final ArgbEvaluator eval = new ArgbEvaluator();
         waveAnimator.addUpdateListener(anim -> {
             float f = (float) anim.getAnimatedValue();
-            int c1 = (int) eval.evaluate(f, 0xff1E1159, 0xff0F172A);
-            int c2 = (int) eval.evaluate(f, 0xff5B3DF5, 0xff7C3AED);
-            int c3 = (int) eval.evaluate(f, 0xff0284C7, 0xff06B6D4);
+            int c1 = (int) eval.evaluate(f, 0xff090B10, 0xff0D1321);
+            int c2 = (int) eval.evaluate(f, 0xff1E1B4B, 0xff4C1D95);
+            int c3 = (int) eval.evaluate(f, 0xff0E7490, 0xff0891B2);
             target.setColors(new int[]{c1, c2, c3});
         });
         waveAnimator.start();
@@ -170,8 +171,9 @@ public final class UiKit {
         if (kicker != null && !kicker.isEmpty()) {
             TextView kv = new TextView(ctx);
             kv.setText(kicker.toUpperCase(Locale.US));
-            kv.setTextColor(0xff38BDF8);
+            kv.setTextColor(cAccent());
             kv.setTextSize(10);
+            kv.setLetterSpacing(0.08f);
             kv.setTypeface(Typeface.DEFAULT_BOLD);
             card.addView(kv);
         }
@@ -229,6 +231,8 @@ public final class UiKit {
         Button b = new Button(ctx);
         b.setText(label);
         b.setAllCaps(false);
+        b.setMinHeight(dp(48));
+        b.setContentDescription(label);
         b.setTextColor(primary ? Color.WHITE : cMain());
         b.setTextSize(13);
         b.setTypeface(Typeface.DEFAULT_BOLD);
@@ -263,8 +267,8 @@ public final class UiKit {
             @Override
             public View getDropDownView(int p, View v, ViewGroup g) {
                 TextView t = (TextView) super.getDropDownView(p, v, g);
-                t.setTextColor(Color.WHITE);
-                t.setBackgroundColor(0xff1A173B);
+                t.setTextColor(cMain());
+                t.setBackgroundColor(cCard());
                 t.setPadding(dp(14), dp(14), dp(14), dp(14));
                 return t;
             }

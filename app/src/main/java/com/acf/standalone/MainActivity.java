@@ -78,9 +78,16 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
 
-    public static final int VERSION_CODE = 810;
-    public static final String VERSION_NAME = "8.1.0-production";
+    // Authoritative version comes from app/build.gradle via PackageManager (no hardcoded drift)
     public static final String CREATOR_CREDIT = "Created & Architected by Sushant Pandey";
+
+    private String getInstalledVersionName() {
+        return com.acf.standalone.v9.engine.NexoraUpdateManager.INSTANCE.getInstalledVersionName(this);
+    }
+
+    private long getInstalledVersionCode() {
+        return com.acf.standalone.v9.engine.NexoraUpdateManager.INSTANCE.getInstalledVersionCode(this);
+    }
 
     private static final int REQ_PERMS = 3001;
     private static final int REQ_PICK_VIDEO = 3002;
@@ -316,8 +323,9 @@ public class MainActivity extends Activity {
                             AppExecutors.main(() -> {
                                 if (isFinishing() || isDestroyed()) return;
                                 if (!timelineCtrl.getClips().isEmpty()) activePreviewVideo = timelineCtrl.getClips().get(0).sourceFile;
-                                launchNexoraV9Studio();
-                                Toast.makeText(this, "Restored " + n + " clips", Toast.LENGTH_SHORT).show();
+                                screen = 10;
+                                renderScreen();
+                                Toast.makeText(this, "Restored " + n + " clips to legacy timeline", Toast.LENGTH_SHORT).show();
                             });
                         }))
                         .setNegativeButton("Discard", (d, w) -> rec.delete())
@@ -375,6 +383,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        if (ui != null) ui.stopLiquidWave();
         if (videoPreviewPlayer != null && videoPreviewPlayer.isPlaying()) {
             try { videoPreviewPlayer.pause(); } catch (Exception ignored) {}
         }
@@ -426,8 +435,8 @@ public class MainActivity extends Activity {
     }
 
     private void applyBars() {
-        getWindow().setStatusBarColor(ui.darkTheme ? 0xff05040F : 0xff4F35F3);
-        getWindow().setNavigationBarColor(ui.darkTheme ? 0xff0C0A22 : 0xffFFFFFF);
+        getWindow().setStatusBarColor(ui.darkTheme ? 0xff090B10 : 0xff0891B2);
+        getWindow().setNavigationBarColor(ui.darkTheme ? 0xff10131C : 0xffFFFFFF);
         boolean isDebug = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0; boolean sensitiveScreen = !isDebug && ((!session.isLoggedIn()) || screen == 4 || screen == 15);
         if (sensitiveScreen) {
             getWindow().setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE,
@@ -468,6 +477,7 @@ public class MainActivity extends Activity {
     }
 
     private void buildShell(boolean showNav, boolean showBack, String status) {
+        if (ui != null) ui.stopLiquidWave();
         releaseVideoPreview();
         photoImageView = null;
         interactiveViews.clear();
@@ -534,7 +544,7 @@ public class MainActivity extends Activity {
         nav.setOrientation(LinearLayout.HORIZONTAL);
         nav.setGravity(Gravity.CENTER_VERTICAL);
         nav.setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(10));
-        nav.setBackgroundColor(ui.darkTheme ? 0xff0C0A22 : 0xffFFFFFF);
+        nav.setBackgroundColor(ui.darkTheme ? 0xff10131C : 0xffFFFFFF);
         nav.setElevation(ui.dp(10));
 
         String[][] tabs = {
@@ -624,54 +634,114 @@ public class MainActivity extends Activity {
     }
 
     // ================= AUTHENTICATION (SIGN IN / REGISTER / OTP RESET) =================
+    private void addShowPasswordToggle(LinearLayout card, EditText... targets) {
+        CheckBox showCb = new CheckBox(this);
+        showCb.setText("Show password");
+        showCb.setTextSize(12);
+        showCb.setTextColor(ui.cSub());
+        showCb.setButtonTintList(android.content.res.ColorStateList.valueOf(ui.cAccent()));
+        showCb.setMinHeight(ui.dp(40));
+        showCb.setOnCheckedChangeListener((b, c) -> {
+            for (EditText et : targets) {
+                if (et == null) continue;
+                int sel = et.getSelectionEnd();
+                et.setInputType(c ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+                        : (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD));
+                et.setSelection(Math.max(0, Math.min(sel, et.getText().length())));
+            }
+        });
+        card.addView(showCb);
+    }
+
     private void renderAuthScreen(String initialStatus) {
         buildShell(false, authTab != 0, initialStatus);
+        if (ui != null) ui.stopLiquidWave();
 
         GradientDrawable heroBg = ui.cosmicHeroGrad(24);
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.VERTICAL);
         hero.setGravity(Gravity.CENTER);
-        hero.setPadding(ui.dp(20), ui.dp(22), ui.dp(20), ui.dp(22));
+        hero.setPadding(ui.dp(20), ui.dp(24), ui.dp(20), ui.dp(22));
         hero.setBackground(heroBg);
         ui.startLiquidWave(heroBg);
         LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(-1, -2);
-        hLp.bottomMargin = ui.dp(18);
+        hLp.bottomMargin = ui.dp(14);
         root.addView(hero, hLp);
 
+        TextView badge = new TextView(this);
+        badge.setText("✦ NEXORA STUDIO • v" + getInstalledVersionName());
+        badge.setTextColor(0xff22D3EE);
+        badge.setTextSize(10);
+        badge.setLetterSpacing(0.08f);
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        badge.setPadding(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(4));
+        badge.setBackground(ui.roundBadge(0x33000000, 99));
+        hero.addView(badge);
+
         TextView title = new TextView(this);
-        title.setText(authTab == 1 ? "CREATE NEW ACCOUNT" : (authTab == 2 ? "RESET PASSWORD" : "NEXORA STUDIO"));
+        title.setText(authTab == 1 ? "Create Account" : (authTab == 2 ? "Reset Password" : "Precision Creator Studio"));
         title.setTextColor(Color.WHITE);
-        title.setTextSize(21);
+        title.setTextSize(22);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        hero.addView(title);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(-2, -2);
+        tLp.topMargin = ui.dp(10);
+        hero.addView(title, tLp);
 
         TextView sub = new TextView(this);
         sub.setText(CREATOR_CREDIT);
-        sub.setTextColor(0xffBAE6FD);
+        sub.setTextColor(0xffCBD5E1);
         sub.setTextSize(11);
-        sub.setTypeface(Typeface.DEFAULT_BOLD);
         hero.addView(sub);
+
+        // Segmented Auth Mode Switcher
+        LinearLayout tabRow = new LinearLayout(this);
+        tabRow.setOrientation(LinearLayout.HORIZONTAL);
+        tabRow.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
+        tabRow.setBackground(ui.roundBadge(ui.cInput(), 14));
+        LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(-1, -2);
+        trLp.bottomMargin = ui.dp(14);
+        root.addView(tabRow, trLp);
+        String[] tabLabels = {"Sign In", "Sign Up", "Reset"};
+        for (int i = 0; i < 3; i++) {
+            final int ti = i;
+            TextView tv = new TextView(this);
+            tv.setText(tabLabels[i]);
+            tv.setTextSize(12);
+            tv.setTypeface(Typeface.DEFAULT_BOLD);
+            tv.setGravity(Gravity.CENTER);
+            tv.setPadding(ui.dp(8), ui.dp(10), ui.dp(8), ui.dp(10));
+            tv.setMinHeight(ui.dp(40));
+            boolean sel = (authTab == i);
+            tv.setTextColor(sel ? Color.WHITE : ui.cSub());
+            if (sel) tv.setBackground(ui.pillGrad(10));
+            tv.setOnClickListener(v -> {
+                if (authTab == ti) return;
+                authTab = ti;
+                String msg = ti == 0 ? "Sign in with Email or Username"
+                        : (ti == 1 ? "Create your NEXORA account" : "Enter registered email to get code");
+                renderAuthScreen(msg);
+            });
+            tabRow.addView(tv, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
 
         if (authTab == 0) {
             LinearLayout card = ui.card(root, "SECURE LOGIN", "Sign In with Email or Username");
             EditText idInput = ui.input(card, "Email or Unique Username", false, interactiveViews);
+            idInput.setContentDescription("Email or Unique Username");
             String last = session.getLastLoginIdentifier();
             if (!last.isEmpty()) idInput.setText(last);
 
             EditText passInput = ui.input(card, "Password", true, interactiveViews);
-            CheckBox showCb = new CheckBox(this);
-            showCb.setText("Show password");
-            showCb.setTextColor(ui.cSub());
-            showCb.setOnCheckedChangeListener((b, c) -> {
-                passInput.setInputType(c ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
-                        : (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD));
-                passInput.setSelection(passInput.getText().length());
-            });
-            card.addView(showCb);
+            passInput.setContentDescription("Password");
+            addShowPasswordToggle(card, passInput);
 
             ui.button(card, "Sign In →", true, interactiveViews, () -> {
                 String id = idInput.getText().toString();
                 String pw = passInput.getText().toString();
+                if (id.trim().isEmpty() || pw.isEmpty()) {
+                    setStatus("Enter both email/username and password");
+                    return;
+                }
                 passInput.setText("");
                 runTask(() -> {
                     authRepo.signIn(id, pw);
@@ -683,7 +753,7 @@ public class MainActivity extends Activity {
                 });
             });
 
-            ui.button(card, "Continue Offline (Free Photo & Video Studio)", false, interactiveViews, () -> {
+            ui.button(card, "Continue Offline (Free Video & Photo Studio)", false, interactiveViews, () -> {
                 String typed = idInput.getText() != null ? idInput.getText().toString().trim() : "";
                 session.activateOfflineCreatorSession(typed.isEmpty() ? "sushant@nexora.local" : typed);
                 chatEngine.loadForCurrentUser();
@@ -691,25 +761,26 @@ public class MainActivity extends Activity {
                 renderScreen();
             });
 
-            ui.button(card, "Forgot Password? Reset with Email Code", false, interactiveViews, () -> {
+            ui.button(card, "Forgot Password? Reset via Email Code", false, interactiveViews, () -> {
                 authTab = 2;
                 renderAuthScreen("Enter registered email to get verification code");
             });
 
-            LinearLayout regCard = ui.card(root, "NEW CUSTOMER?", "Create a Fresh Account");
+            LinearLayout regCard = ui.card(root, "NEW TO NEXORA?", "Create a Fresh Studio Account");
             ui.button(regCard, "Create New Account →", false, interactiveViews, () -> {
                 authTab = 1;
-                renderAuthScreen("Enter your fresh details below");
+                renderAuthScreen("Enter your details below");
             });
 
         } else if (authTab == 1) {
-            LinearLayout card = ui.card(root, "NEW REGISTRATION", "Enter Full Name, Unique Username & Email");
+            LinearLayout card = ui.card(root, "NEW REGISTRATION", "Full Name, Unique Username & Email");
             EditText nameIn = ui.input(card, "1. Full Name (e.g. Rahul Kumar)", false, interactiveViews);
-            EditText userIn = ui.input(card, "2. Unique Username (e.g. rahul_01)", false, interactiveViews);
+            EditText userIn = ui.input(card, "2. Unique Username (3–20 chars, a-z 0-9 _)", false, interactiveViews);
             EditText mailIn = ui.input(card, "3. Email Address", false, interactiveViews);
             mailIn.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-            EditText p1In = ui.input(card, "4. New Password (6+ chars, letter + number + symbol)", true, interactiveViews);
+            EditText p1In = ui.input(card, "4. Password (8+ chars, letter + number + symbol)", true, interactiveViews);
             EditText p2In = ui.input(card, "5. Confirm New Password", true, interactiveViews);
+            addShowPasswordToggle(card, p1In, p2In);
 
             ui.button(card, "✓ Create Account", true, interactiveViews, () -> {
                 String nm = nameIn.getText().toString();
@@ -743,6 +814,7 @@ public class MainActivity extends Activity {
         } else {
             LinearLayout card = ui.card(root, "ACCOUNT RECOVERY", "Reset Password via Email OTP");
             EditText mailIn = ui.input(card, "1. Registered Email Address", false, interactiveViews);
+            mailIn.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
             ui.button(card, "Send Verification Code to Email", false, interactiveViews, () -> {
                 String em = mailIn.getText().toString();
                 runTask(() -> {
@@ -752,8 +824,10 @@ public class MainActivity extends Activity {
             });
 
             EditText codeIn = ui.input(card, "2. 6-Digit Email Verification Code", false, interactiveViews);
-            EditText p1In = ui.input(card, "3. New Strong Password", true, interactiveViews);
+            codeIn.setInputType(InputType.TYPE_CLASS_NUMBER);
+            EditText p1In = ui.input(card, "3. New Strong Password (8+ chars)", true, interactiveViews);
             EditText p2In = ui.input(card, "4. Confirm New Password", true, interactiveViews);
+            addShowPasswordToggle(card, p1In, p2In);
 
             ui.button(card, "Verify & Update Password", true, interactiveViews, () -> {
                 String em = mailIn.getText().toString();
@@ -955,7 +1029,7 @@ public class MainActivity extends Activity {
         ui.bentoTile(row3, "⚡", "Creator Toolkit", "Hooks, SEO titles, tags & calendar", 0xffF59E0B, true, () -> { screen = 14; renderScreen(); });
         ui.bentoTile(row3, "☁", "Cloud GPU Gen", "fal.ai Text-to-Video & Flux Image", 0xff10B981, false, () -> { screen = 13; renderScreen(); });
 
-        ui.text(root, CREATOR_CREDIT + " • " + VERSION_NAME, 11, false).setGravity(Gravity.CENTER);
+        ui.text(root, CREATOR_CREDIT + " • v" + getInstalledVersionName() + " (" + getInstalledVersionCode() + ")", 11, false).setGravity(Gravity.CENTER);
     }
 
     // ================= TAB 1: STUDIOS HUB =================
@@ -3184,7 +3258,7 @@ public class MainActivity extends Activity {
                 });
 
         ui.settingRow(secCard, ui.darkTheme ? "☀" : "🌙", "Appearance Theme",
-                ui.darkTheme ? "Cosmic Dark (Tap for Light)" : "Clean Light (Tap for Dark)",
+                ui.darkTheme ? "Obsidian Dark (Tap for Light)" : "Studio Light (Tap for Dark)",
                 0xff0EA5E9, () -> {
                     ui.darkTheme = !ui.darkTheme;
                     globalPrefs.edit().putBoolean("dark_theme", ui.darkTheme).apply();
