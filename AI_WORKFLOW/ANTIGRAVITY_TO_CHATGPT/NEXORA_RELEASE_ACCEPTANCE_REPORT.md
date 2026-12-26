@@ -1,11 +1,11 @@
 # NEXORA Release Acceptance Report (`TASK-0010`)
 
-- **Current Live OTA Release:** `v10.0.22-production` (`versionCode 1022`)
-  - URL: https://github.com/Sushant122s/NEXORA-Releases/releases/tag/v10.0.22-production
-  - CI: https://github.com/Sushant122s/NEXORA/actions/runs/51984120248 (`success`, 3/3 jobs, `9m15s`)
-  - `NEXORA.apk`: `85,440,298` bytes
-  - SHA-256: `f1f15b0c1da1a1c8977cd6c6289c8b1e6c3fd01e21c24bdb6774775c74bbf606` (`latest.json` + `.sha256` exact match)
-- **Next Release Candidate (`v10.0.23-production` / `1023`):** **`PENDING`** *(Phase B+D `67dd58e` + Phase E 3D LUT shader CI verification in progress; do not tag until green!)*
+- **Current Live OTA Release:** `v10.0.23-production` (`versionCode 1023`)
+  - URL: https://github.com/Sushant122s/NEXORA-Releases/releases/tag/v10.0.23-production
+  - CI: https://github.com/Sushant122s/NEXORA/actions/runs/51989667098 (`success`, **3/3 jobs**, `9m03s`, **`errorCount: 0`**, **`newApiErrors: 0`**, `warningCount: 255`)
+  - `NEXORA.apk`: `85,443,598` bytes
+  - SHA-256: `4f31d0bf0890133b4755e8945bf043016745e28a67f2d7d7b09ec4b1c302fad6` (`latest.json` + `.sha256` exact match)
+- **Prior Baseline:** `v10.0.22-production` (`versionCode 1022`, `85,440,298` bytes, SHA-256 `f1f15b0c1da1a1c8977cd6c6289c8b1e6c3fd01e21c24bdb6774775c74bbf606`)
 - **Protected Infrastructure:**
   - `release` (direct APK OTA) & `playRelease` (Play Store) variants: **INTACT**
   - `applicationId` (`com.nexora.standalone.v6`) & `namespace` (`com.acf.standalone`): **UNCHANGED**
