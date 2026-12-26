@@ -3,6 +3,7 @@ package com.acf.standalone.v9.engine
 import android.content.Context
 import android.media.MediaExtractor
 import android.net.Uri
+import android.os.Build
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
@@ -85,6 +86,35 @@ object NexoraReverseClipProcessor {
         return cmd
     }
 
+    private fun killProcessCompat(proc: Process) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            proc.destroyForcibly()
+        } else {
+            proc.destroy()
+        }
+    }
+
+    private fun waitForProcessCompat(proc: Process, timeoutSeconds: Long): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            return proc.waitFor(timeoutSeconds, TimeUnit.SECONDS)
+        }
+        val deadlineNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds)
+        while (System.nanoTime() < deadlineNs) {
+            try {
+                proc.exitValue()
+                return true
+            } catch (_: IllegalThreadStateException) {
+                try {
+                    Thread.sleep(100L)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return false
+                }
+            }
+        }
+        return false
+    }
+
     private fun hasAudioTrack(path: String): Boolean {
         val extractor = MediaExtractor()
         return try {
@@ -159,7 +189,7 @@ object NexoraReverseClipProcessor {
                         var line: String?
                         while (br.readLine().also { line = it } != null) {
                             if (isCancelled()) {
-                                proc.destroyForcibly()
+                                killProcessCompat(proc)
                                 break
                             }
                             if (tailLog.length > 1600) tailLog.delete(0, 800)
@@ -172,9 +202,9 @@ object NexoraReverseClipProcessor {
                 start()
             }
 
-            val finished = proc.waitFor(REVERSE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            val finished = waitForProcessCompat(proc, REVERSE_TIMEOUT_SECONDS)
             if (!finished) {
-                proc.destroyForcibly()
+                killProcessCompat(proc)
                 outFile.delete()
                 error("Reverse rendering timed out (>${REVERSE_TIMEOUT_SECONDS}s). Try trimming the clip shorter.")
             }
