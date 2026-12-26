@@ -132,6 +132,7 @@ object NexoraProjectForensics {
     const val SUPPORTED_EXTRAS_SCHEMA = 1
 
     private val charOffsetRegex = Regex("""at character (\d+)""", RegexOption.IGNORE_CASE)
+    private val orgJsonBracketRegex = Regex("""at\s+(\d+)\s*\[character\s+(\d+)\s+line\s+(\d+)\]""", RegexOption.IGNORE_CASE)
     private val lineColRegex = Regex("""line\s+(\d+)\s*,\s*col(?:umn)?\s+(\d+)""", RegexOption.IGNORE_CASE)
 
     fun sha256Hex(bytes: ByteArray): String {
@@ -191,19 +192,27 @@ object NexoraProjectForensics {
 
     fun buildParseErrorDetail(raw: String, error: Throwable): JsonParseErrorDetail {
         val msg = NexoraIssueFingerprint.redactSensitive(error.message.orEmpty().ifBlank { error.javaClass.simpleName })
-        var offset: Int? = charOffsetRegex.find(msg)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        var offset: Int? = null
         var line: Int? = null
         var col: Int? = null
+        val bracketMatch = orgJsonBracketRegex.find(msg)
         val lc = lineColRegex.find(msg)
-        if (lc != null) {
+        if (bracketMatch != null) {
+            offset = bracketMatch.groupValues[1].toIntOrNull()
+            col = bracketMatch.groupValues[2].toIntOrNull()
+            line = bracketMatch.groupValues[3].toIntOrNull()
+        } else if (lc != null) {
             line = lc.groupValues[1].toIntOrNull()
             col = lc.groupValues[2].toIntOrNull()
-        } else if (offset != null) {
-            val pos = computeLineAndColumn(raw, min(offset, raw.length))
-            line = pos.first
-            col = pos.second
-        } else if (raw.isEmpty()) {
-            offset = 0; line = 1; col = 1
+        } else {
+            offset = charOffsetRegex.find(msg)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            if (offset != null) {
+                val pos = computeLineAndColumn(raw, min(offset, raw.length))
+                line = pos.first
+                col = pos.second
+            } else if (raw.isEmpty()) {
+                offset = 0; line = 1; col = 1
+            }
         }
         return JsonParseErrorDetail(
             exceptionClass = error.javaClass.simpleName,
