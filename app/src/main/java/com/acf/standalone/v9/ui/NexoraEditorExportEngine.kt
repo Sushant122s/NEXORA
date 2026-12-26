@@ -196,6 +196,7 @@ object NexoraEditorExportEngine {
         val primaryPip = videoOverlay ?: imageOverlay
 
         val targetHeight = when (exportRes.uppercase()) {
+            "480P" -> 480
             "720P" -> 720
             "2K", "1440P" -> 1440
             "4K", "2160P" -> 2160

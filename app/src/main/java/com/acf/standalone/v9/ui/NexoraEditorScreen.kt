@@ -130,6 +130,7 @@ fun NexoraEditorScreen(
     var adjustInitialTab by remember { mutableStateOf("Adjust") }
     var exportBitrateMbps by remember { mutableIntStateOf(19) }
     var opticalFlowOn by remember { mutableStateOf(false) }
+    var useHevcExport by remember { mutableStateOf(false) }
     var magneticLinked by remember { mutableStateOf(true) }
     var beatsAutoGen by remember { mutableStateOf(false) }
     var beatsIntensity by remember { mutableFloatStateOf(0.55f) }
@@ -893,6 +894,7 @@ fun NexoraEditorScreen(
                             exportFps = exportFps,
                             bitrateMbps = exportBitrateMbps,
                             opticalFlow = opticalFlowOn,
+                            useHevc = useHevcExport,
                             clipExtras = clipProExtrasMap.toMap(),
                             stickers = stickerItems,
                             drawStrokes = drawStrokes,
@@ -1105,6 +1107,7 @@ fun NexoraEditorScreen(
                 exportFps = exportFps,
                 exportBitrateMbps = exportBitrateMbps,
                 opticalFlowOn = opticalFlowOn,
+                useHevcExport = useHevcExport,
                 beatsAutoGen = beatsAutoGen,
                 beatsIntensity = beatsIntensity,
                 customBeatsMs = customBeatsMs,
@@ -1164,6 +1167,7 @@ fun NexoraEditorScreen(
                 onExportFps = { exportFps = it },
                 onExportBitrateMbps = { exportBitrateMbps = it },
                 onOpticalFlowOn = { opticalFlowOn = it },
+                onUseHevcExport = { useHevcExport = it },
                 onBeatsAutoGen = { beatsAutoGen = it },
                 onBeatsIntensity = { beatsIntensity = it },
                 onCustomBeatsMs = { customBeatsMs = it },
@@ -1740,6 +1744,7 @@ private fun NexoraEditorInlineSheets(
     exportFps: Int,
     exportBitrateMbps: Int,
     opticalFlowOn: Boolean,
+    useHevcExport: Boolean,
     beatsAutoGen: Boolean,
     beatsIntensity: Float,
     customBeatsMs: List<Long>,
@@ -1771,6 +1776,7 @@ private fun NexoraEditorInlineSheets(
     onExportFps: (Int) -> Unit,
     onExportBitrateMbps: (Int) -> Unit,
     onOpticalFlowOn: (Boolean) -> Unit,
+    onUseHevcExport: (Boolean) -> Unit,
     onBeatsAutoGen: (Boolean) -> Unit,
     onBeatsIntensity: (Float) -> Unit,
     onCustomBeatsMs: (List<Long>) -> Unit,
@@ -1830,18 +1836,32 @@ private fun NexoraEditorInlineSheets(
                         Text("Export Quality", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable { onActiveSheet(EditorSubSheet.NONE) })
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("720P", "1080P", "2K", "4K").forEach { res ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("480P", "720P", "1080P", "2K", "4K").forEach { res ->
                             Box(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (res == exportRes) purple else Color(0xFF1E2433))
-                                .clickable { onExportRes(res) }.padding(horizontal = 12.dp, vertical = 6.dp)
+                                .clickable { onExportRes(res) }.padding(horizontal = 10.dp, vertical = 6.dp)
                             ) { Text(res, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(24, 30, 60).forEach { fps ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(24, 25, 30, 50, 60).forEach { fps ->
                             Box(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (fps == exportFps) cyan else Color(0xFF1E2433))
-                                .clickable { onExportFps(fps) }.padding(horizontal = 12.dp, vertical = 6.dp)
-                            ) { Text("$fps fps", color = if (fps == exportFps) Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                                .clickable { onExportFps(fps) }.padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) { Text("${fps}fps", color = if (fps == exportFps) Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(false to "H.264 (Compatible)", true to "HEVC (H.265)").forEach { (isHevc, label) ->
+                            Box(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (useHevcExport == isHevc) cyan else Color(0xFF1E2433))
+                                .clickable { onUseHevcExport(isHevc) }.padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) { Text(label, color = if (useHevcExport == isHevc) Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(8, 12, 19, 30, 40).forEach { mbps ->
+                            Box(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (mbps == exportBitrateMbps) purple else Color(0xFF1E2433))
+                                .clickable { onExportBitrateMbps(mbps) }.padding(horizontal = 9.dp, vertical = 5.dp)
+                            ) { Text("${mbps}M", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold) }
                         }
                     }
                 }
