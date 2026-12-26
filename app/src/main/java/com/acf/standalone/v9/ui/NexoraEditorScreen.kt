@@ -80,7 +80,22 @@ fun NexoraEditorScreen(
     val context = LocalContext.current
     val density = LocalDensity.current
 
-    val initialDuration = remember(initialUri) { NexoraAudioTrackEngine.probeDurationMs(context, initialUri) }
+    val initialMime = remember(initialUri, initialLabel) {
+        NexoraMediaSourceRouter.resolveMimeType(context, initialUri, initialLabel)
+    }
+    val initialIsImage = remember(initialUri, initialLabel, initialMime) {
+        NexoraMediaSourceRouter.isImageMedia(initialLabel, initialUri.toString(), initialMime.ifBlank { null })
+    }
+    val initialDuration = remember(initialUri, initialIsImage) {
+        if (initialIsImage) {
+            NexoraMediaSourceRouter.DEFAULT_IMAGE_CLIP_DURATION_MS
+        } else {
+            NexoraMediaSourceRouter.defaultDurationForMediaMs(
+                isImage = false,
+                probedDurationMs = NexoraAudioTrackEngine.probeDurationMs(context, initialUri)
+            )
+        }
+    }
     var clips by remember {
         mutableStateOf(
             listOf(
@@ -89,7 +104,9 @@ fun NexoraEditorScreen(
                     label = initialLabel,
                     sourceDurationMs = initialDuration,
                     trimStartMs = 0L,
-                    trimEndMs = initialDuration
+                    trimEndMs = initialDuration,
+                    isImage = initialIsImage,
+                    mimeType = initialMime
                 )
             )
         )
@@ -326,21 +343,47 @@ fun NexoraEditorScreen(
     val audioPlayer = remember { ExoPlayer.Builder(context).build() }
     var loadedVideoKey by remember { mutableStateOf("") }
     var loadedAudioKey by remember { mutableStateOf("") }
+    var playerErrorBanner by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
-                if (!playing && activeClip?.isFreezeFrame != true) isPlaying = false
+                if (!playing && activeClip?.let { !NexoraMediaSourceRouter.shouldRouteToExoPlayer(it.isImage, it.isFreezeFrame) } != true) {
+                    isPlaying = false
+                }
             }
             override fun onPlayerError(error: PlaybackException) {
+                val c = activeClip
+                val isImg = c?.isImage == true
+                val isFrz = c?.isFreezeFrame == true
+                val renderer = NexoraMediaSourceRouter.resolveMainClipRenderer(isImg, isFrz)
+                val mime = c?.mimeType?.ifBlank { null }
+                    ?: c?.let { runCatching { context.contentResolver.getType(it.uri) }.getOrNull() }
+                val readable = c?.let { NexoraMediaSourceRouter.canReadStream(context, it.uri) }
+                val causeSummary = error.cause?.let { "${it.javaClass.simpleName}: ${it.message}" }
+                val diag = NexoraMediaSourceRouter.formatPlayerDiagnosticContext(
+                    rendererType = renderer,
+                    uriScheme = c?.uri?.scheme,
+                    mimeType = mime,
+                    isImage = isImg,
+                    isFreezeFrame = isFrz,
+                    playheadMs = playheadMs,
+                    totalDurationMs = totalDurationMs,
+                    clipCount = clips.size,
+                    streamReadable = readable,
+                    causeSummary = causeSummary
+                )
+                NexoraBugDetector.crumb("PLAYER_ERR:${error.errorCodeName} renderer=${renderer.name}")
                 NexoraBugDetector.report(
                     context = context,
                     category = "PLAYER",
                     action = "exoPlayer.onPlayerError",
                     reason = "${error.errorCodeName}: ${error.message}",
                     throwable = error,
-                    extraState = "clip=${activeClip?.label}, playhead=$playheadMs, total=$totalDurationMs"
+                    extraState = diag
                 )
+                isPlaying = false
+                playerErrorBanner = "Clip play nahi hua (${error.errorCodeName}) — Replace ya Remove karo"
             }
         }
         exoPlayer.addListener(listener)
@@ -352,11 +395,27 @@ fun NexoraEditorScreen(
         }
     }
 
-    LaunchedEffect(activeClip?.id, activeClip?.uri, activeClip?.trimStartMs, activeClip?.trimEndMs, activeClip?.isFreezeFrame) {
+    LaunchedEffect(activeClip?.id, activeClip?.uri, activeClip?.trimStartMs, activeClip?.trimEndMs, activeClip?.isFreezeFrame, activeClip?.isImage) {
         val c = activeClip ?: return@LaunchedEffect
-        val key = "${c.uri}_${c.isFreezeFrame}"
+        val renderer = NexoraMediaSourceRouter.resolveMainClipRenderer(c.isImage, c.isFreezeFrame)
+        val useExo = NexoraMediaSourceRouter.shouldRouteToExoPlayer(c.isImage, c.isFreezeFrame)
+        if (!useExo) {
+            if (loadedVideoKey.isNotEmpty()) {
+                exoPlayer.playWhenReady = false
+                exoPlayer.pause()
+                exoPlayer.stop()
+                exoPlayer.clearMediaItems()
+                loadedVideoKey = ""
+            }
+            playerErrorBanner = null
+            NexoraBugDetector.crumb("CLIP:route=${renderer.name} ${NexoraMediaSourceRouter.safeUriBreadcrumb(c.uri, c.mimeType)}")
+            return@LaunchedEffect
+        }
+        val key = "${c.uri}_${c.isFreezeFrame}_${c.isImage}"
         if (loadedVideoKey != key) {
             loadedVideoKey = key
+            playerErrorBanner = null
+            NexoraBugDetector.crumb("CLIP:route=EXO_PLAYER_VIDEO ${NexoraMediaSourceRouter.safeUriBreadcrumb(c.uri, c.mimeType)}")
             exoPlayer.setMediaItem(MediaItem.fromUri(c.uri))
             exoPlayer.prepare()
             val (_, srcPos) = clipAtTimelineMs(playheadMs)
@@ -378,7 +437,7 @@ fun NexoraEditorScreen(
 
     LaunchedEffect(activeClip?.volume, activeClip?.muted, activeClip?.speed, mainTrackMuted, audioTrackSolo, hideVideoTrack, activeExtras.audioPitch, activeExtras.speedCurve, (activeLocalClipMs / 120L)) {
         val c = activeClip ?: return@LaunchedEffect
-        exoPlayer.volume = if (mainTrackMuted || c.muted || audioTrackSolo || hideVideoTrack || c.isFreezeFrame) 0f else c.volume.coerceIn(0f, 1f)
+        exoPlayer.volume = if (mainTrackMuted || c.muted || audioTrackSolo || hideVideoTrack || c.isFreezeFrame || c.isImage) 0f else c.volume.coerceIn(0f, 1f)
         val normT = (activeLocalClipMs.toFloat() / c.timelineDurationMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
         val liveSpeed = if (activeExtras.speedCurve != SpeedCurvePreset.NORMAL) {
             evaluateSpeedCurveAt(activeExtras.speedCurve, normT)
@@ -423,15 +482,22 @@ fun NexoraEditorScreen(
         val (idx, srcPos) = clipAtTimelineMs(clamped)
         val c = clips.getOrNull(idx)
         if (c != null) {
-            val key = "${c.uri}_${c.isFreezeFrame}"
-            if (loadedVideoKey != key) {
-                loadedVideoKey = key
-                exoPlayer.setMediaItem(MediaItem.fromUri(c.uri))
-                exoPlayer.prepare()
+            val useExo = NexoraMediaSourceRouter.shouldRouteToExoPlayer(c.isImage, c.isFreezeFrame)
+            if (!useExo) {
+                exoPlayer.playWhenReady = false
+                if (exoPlayer.isPlaying) exoPlayer.pause()
+            } else {
+                val key = "${c.uri}_${c.isFreezeFrame}_${c.isImage}"
+                if (loadedVideoKey != key) {
+                    loadedVideoKey = key
+                    playerErrorBanner = null
+                    exoPlayer.setMediaItem(MediaItem.fromUri(c.uri))
+                    exoPlayer.prepare()
+                }
+                exoPlayer.playWhenReady = isPlaying
+                if (!isPlaying) exoPlayer.pause()
+                exoPlayer.seekTo(srcPos)
             }
-            exoPlayer.playWhenReady = isPlaying && !c.isFreezeFrame
-            if (!isPlaying || c.isFreezeFrame) exoPlayer.pause()
-            exoPlayer.seekTo(srcPos)
         }
         val a = audioClips.firstOrNull { clamped in it.startTimelineMs..it.endTimelineMs }
         if (a != null) {
@@ -458,7 +524,7 @@ fun NexoraEditorScreen(
             exoPlayer.pause()
             audioPlayer.pause()
             val c = activeClip
-            if (c != null && !c.isFreezeFrame) {
+            if (c != null && NexoraMediaSourceRouter.shouldRouteToExoPlayer(c.isImage, c.isFreezeFrame)) {
                 val curSrc = exoPlayer.currentPosition.coerceIn(c.trimStartMs, c.trimEndMs)
                 val exactLocal = ((curSrc - c.trimStartMs) / c.speed.coerceAtLeast(0.1f)).toLong()
                 playheadMs = (activeClipStartMs + exactLocal).coerceIn(0L, totalDurationMs)
@@ -468,7 +534,7 @@ fun NexoraEditorScreen(
         } else {
             if (playheadMs >= totalDurationMs - 50L) seekTimelineTo(0L)
             isPlaying = true
-            if (activeClip?.isFreezeFrame != true) exoPlayer.play()
+            if (activeClip?.let { NexoraMediaSourceRouter.shouldRouteToExoPlayer(it.isImage, it.isFreezeFrame) } == true) exoPlayer.play()
             if (activeAudioClip != null && !audioTrackMuted) audioPlayer.play()
         }
     }
@@ -500,7 +566,7 @@ fun NexoraEditorScreen(
             }
 
             if (c != null) {
-                if (c.isFreezeFrame) {
+                if (!NexoraMediaSourceRouter.shouldRouteToExoPlayer(c.isImage, c.isFreezeFrame)) {
                     if (exoPlayer.isPlaying) exoPlayer.pause()
                     val nextMs = playheadMs + 33L
                     val clipEnd = clips.take(activeClipIndex + 1).sumOf { it.timelineDurationMs }
@@ -508,9 +574,10 @@ fun NexoraEditorScreen(
                         val nextIdx = activeClipIndex + 1
                         if (nextIdx < clips.size) {
                             seekTimelineTo(clipEnd)
-                            if (!clips[nextIdx].isFreezeFrame) exoPlayer.play()
+                            if (NexoraMediaSourceRouter.shouldRouteToExoPlayer(clips[nextIdx].isImage, clips[nextIdx].isFreezeFrame)) exoPlayer.play()
                         } else if (loopPlayback) {
-                            seekTimelineTo(0L); exoPlayer.play()
+                            seekTimelineTo(0L)
+                            if (NexoraMediaSourceRouter.shouldRouteToExoPlayer(clips.first().isImage, clips.first().isFreezeFrame)) exoPlayer.play()
                         } else {
                             isPlaying = false; audioPlayer.pause(); seekTimelineTo(0L)
                         }
@@ -523,9 +590,10 @@ fun NexoraEditorScreen(
                         if (nextIdx < clips.size) {
                             val nextStart = clips.take(nextIdx).sumOf { it.timelineDurationMs }
                             seekTimelineTo(nextStart)
-                            if (!clips[nextIdx].isFreezeFrame) exoPlayer.play()
+                            if (NexoraMediaSourceRouter.shouldRouteToExoPlayer(clips[nextIdx].isImage, clips[nextIdx].isFreezeFrame)) exoPlayer.play()
                         } else if (loopPlayback) {
-                            seekTimelineTo(0L); exoPlayer.play()
+                            seekTimelineTo(0L)
+                            if (NexoraMediaSourceRouter.shouldRouteToExoPlayer(clips.first().isImage, clips.first().isFreezeFrame)) exoPlayer.play()
                         } else {
                             exoPlayer.pause(); audioPlayer.pause(); isPlaying = false; seekTimelineTo(0L)
                         }
@@ -593,11 +661,23 @@ fun NexoraEditorScreen(
 
     // Caches
     val thumbCache = remember { mutableStateMapOf<String, List<Bitmap>>() }
-    LaunchedEffect(clips.map { it.uri.toString() }.distinct()) {
-        clips.map { it.uri }.distinct().forEach { uri ->
-            val key = uri.toString()
+    LaunchedEffect(clips.map { "${it.uri}_${it.isImage}" }.distinct()) {
+        clips.distinctBy { it.uri.toString() }.forEach { clip ->
+            val key = clip.uri.toString()
             if (!thumbCache.containsKey(key)) {
-                thumbCache[key] = withContext(Dispatchers.IO) { extractFilmstripThumbs(context, uri, 6) }
+                thumbCache[key] = withContext(Dispatchers.IO) { extractFilmstripThumbs(context, clip.uri, 6, clip.isImage) }
+            }
+        }
+    }
+
+    val mainImageBitmapCache = remember { mutableStateMapOf<String, Bitmap?>() }
+    LaunchedEffect(clips.filter { it.isImage }.map { it.uri.toString() }.distinct()) {
+        clips.filter { it.isImage }.distinctBy { it.uri.toString() }.forEach { clip ->
+            val key = clip.uri.toString()
+            if (!mainImageBitmapCache.containsKey(key)) {
+                mainImageBitmapCache[key] = withContext(Dispatchers.IO) {
+                    loadOverlayBitmap(context, clip.uri, isImage = true, maxSide = 1280)
+                }
             }
         }
     }
@@ -627,15 +707,23 @@ fun NexoraEditorScreen(
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
-            val dur = NexoraAudioTrackEngine.probeDurationMs(context, uri)
             val name = queryFileName(context, uri)
+            val mime = NexoraMediaSourceRouter.resolveMimeType(context, uri, name)
+            val isImg = NexoraMediaSourceRouter.isImageMedia(name, uri.toString(), mime.ifBlank { null })
+            val dur = if (isImg) {
+                NexoraMediaSourceRouter.DEFAULT_IMAGE_CLIP_DURATION_MS
+            } else {
+                NexoraMediaSourceRouter.defaultDurationForMediaMs(false, NexoraAudioTrackEngine.probeDurationMs(context, uri))
+            }
+            NexoraBugDetector.crumb("EDITOR:pickMain replace=$replaceMode isImage=$isImg ${NexoraMediaSourceRouter.safeUriBreadcrumb(uri, mime)}")
             pushUndo()
             if (replaceMode && selectedClipId != null) {
-                clips = clips.map { if (it.id == selectedClipId) EditorClip(uri = uri, label = name, sourceDurationMs = dur) else it }
+                clips = clips.map { if (it.id == selectedClipId) EditorClip(uri = uri, label = name, sourceDurationMs = dur, isImage = isImg, mimeType = mime) else it }
             } else {
-                val added = EditorClip(uri = uri, label = name, sourceDurationMs = dur)
+                val added = EditorClip(uri = uri, label = name, sourceDurationMs = dur, isImage = isImg, mimeType = mime)
                 clips = clips + added; clearAllSelection(); selectedClipId = added.id
             }
+            playerErrorBanner = null
             replaceMode = false
         }
     }
@@ -700,7 +788,13 @@ fun NexoraEditorScreen(
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
             pushUndo()
             when (entry.kind) {
-                "Video" -> clips = clips.map { if (it.id == entry.id) it.copy(uri = uri) else it }
+                "Video" -> {
+                    val relinkName = queryFileName(context, uri)
+                    val relinkMime = NexoraMediaSourceRouter.resolveMimeType(context, uri, relinkName)
+                    val relinkIsImg = NexoraMediaSourceRouter.isImageMedia(relinkName, uri.toString(), relinkMime.ifBlank { null })
+                    clips = clips.map { if (it.id == entry.id) it.copy(uri = uri, label = relinkName, isImage = relinkIsImg, mimeType = relinkMime) else it }
+                    playerErrorBanner = null
+                }
                 "Audio" -> audioClips = audioClips.map { if (it.id == entry.id) it.copy(uri = uri) else it }
                 "Overlay" -> overlayItems = overlayItems.map { if (it.id == entry.id) it.copy(uri = uri) else it }
             }
@@ -756,7 +850,9 @@ fun NexoraEditorScreen(
         }
         pushUndo()
         val clipStart = clips.take(idx).sumOf { it.timelineDurationMs }
-        val exactSrc = if (!isPlaying && exoPlayer.currentPosition in (target.trimStartMs + 250L)..(target.trimEndMs - 250L)) {
+        val exactSrc = if (!isPlaying && NexoraMediaSourceRouter.shouldRouteToExoPlayer(target.isImage, target.isFreezeFrame) &&
+            exoPlayer.currentPosition in (target.trimStartMs + 250L)..(target.trimEndMs - 250L)
+        ) {
             exoPlayer.currentPosition
         } else {
             srcPos
@@ -767,8 +863,10 @@ fun NexoraEditorScreen(
         clips = m; selectedClipId = right.id
         val newPlayhead = (clipStart + ((exactSrc - target.trimStartMs) / target.speed.coerceAtLeast(0.1f)).toLong()).coerceIn(0L, m.sumOf { it.timelineDurationMs })
         playheadMs = newPlayhead
-        exoPlayer.setSeekParameters(SeekParameters.EXACT)
-        exoPlayer.seekTo(exactSrc)
+        if (NexoraMediaSourceRouter.shouldRouteToExoPlayer(target.isImage, target.isFreezeFrame)) {
+            exoPlayer.setSeekParameters(SeekParameters.EXACT)
+            exoPlayer.seekTo(exactSrc)
+        }
     }
 
     fun freezeCurrentFrame() {
@@ -786,6 +884,10 @@ fun NexoraEditorScreen(
     fun extractAudioFromSelectedVideo(unlink: Boolean) {
         val idx = clips.indexOfFirst { it.id == selectedClipId }.takeIf { it >= 0 } ?: activeClipIndex
         val c = clips.getOrNull(idx) ?: return
+        if (c.isImage || c.isFreezeFrame) {
+            Toast.makeText(context, "Image/freeze clip me audio track nahi hota", Toast.LENGTH_SHORT).show()
+            return
+        }
         val startMs = clips.take(idx).sumOf { it.timelineDurationMs }
         pushUndo()
         clips = clips.map { if (it.id == c.id) it.copy(muted = true) else it }
@@ -795,8 +897,8 @@ fun NexoraEditorScreen(
 
     fun runOfflineAutoCut() {
         val target = selectedClip ?: activeClip ?: return
-        if (target.isFreezeFrame) {
-            Toast.makeText(context, "Freeze frame pe AutoCut nahi chalega", Toast.LENGTH_SHORT).show()
+        if (target.isFreezeFrame || target.isImage) {
+            Toast.makeText(context, "Image/freeze frame pe AutoCut nahi chalega", Toast.LENGTH_SHORT).show()
             return
         }
         scope.launch {
@@ -940,6 +1042,10 @@ fun NexoraEditorScreen(
             thumbCache = thumbCache,
             canvasBg = canvasBg,
             exoPlayer = exoPlayer,
+            activeMainImageBitmap = activeClip?.takeIf { it.isImage }?.let { mainImageBitmapCache[it.uri.toString()] },
+            mainImageLoaded = activeClip?.let { !it.isImage || mainImageBitmapCache.containsKey(it.uri.toString()) } ?: true,
+            playerErrorBanner = playerErrorBanner,
+            onDismissPlayerError = { playerErrorBanner = null },
             clipProExtrasMap = clipProExtrasMap,
             clipComboAnimMap = clipComboAnimMap,
             hideVideoTrack = hideVideoTrack,
@@ -1052,7 +1158,7 @@ fun NexoraEditorScreen(
                 onCaptureCover = {
                     val c = activeClip ?: return@NexoraTimelineSection
                     val (_, srcPos) = clipAtTimelineMs(playheadMs)
-                    coverPreview = extractSingleFrame(context, c.uri, srcPos)
+                    coverPreview = extractSingleFrame(context, c.uri, srcPos, c.isImage)
                 },
                 onClips = { if (!lockVideoTrack) clips = it else Toast.makeText(context, "Video track locked 🔒", Toast.LENGTH_SHORT).show() },
                 onSelectedClipId = { selectedClipId = it },
@@ -1270,10 +1376,14 @@ fun NexoraEditorScreen(
                             val ov = selectedOverlay
                             if (ov != null) {
                                 pushUndo()
+                                val ovMime = if (ov.isImage) NexoraMediaSourceRouter.resolveImageMimeType(ov.label, ov.uri.toString(), null)
+                                else NexoraMediaSourceRouter.resolveMimeType(context, ov.uri, ov.label)
                                 val newClip = EditorClip(
                                     uri = ov.uri,
                                     label = ov.label,
-                                    sourceDurationMs = ov.durationMs.coerceAtLeast(1000L)
+                                    sourceDurationMs = ov.durationMs.coerceAtLeast(1000L),
+                                    isImage = ov.isImage,
+                                    mimeType = ovMime
                                 )
                                 clips = clips + newClip
                                 overlayItems = overlayItems.filterNot { it.id == ov.id }
@@ -1538,11 +1648,11 @@ fun NexoraEditorScreen(
                     }
                     "FREEZE" -> {
                         val c = selectedClip ?: activeClip
-                        if (c != null) {
+                        if (c != null && !c.isImage) {
                             pushUndo()
                             clips = clips.map { if (it.id == c.id) it.copy(isFreezeFrame = !it.isFreezeFrame) else it }
                             "Freeze toggled"
-                        } else "No clip selected"
+                        } else if (c?.isImage == true) "Image clip is already a still frame" else "No clip selected"
                     }
                     "SPEED_SLOW", "SPEED_FAST", "SPEED_NORMAL" -> {
                         val c = selectedClip ?: activeClip
@@ -1620,7 +1730,13 @@ private fun ToolbarBtn(icon: String, label: String, onClick: () -> Unit) {
     }
 }
 
-private fun extractFilmstripThumbs(context: Context, uri: Uri, count: Int): List<Bitmap> {
+private fun extractFilmstripThumbs(context: Context, uri: Uri, count: Int, isImage: Boolean = false): List<Bitmap> {
+    if (isImage) {
+        val bmp = loadOverlayBitmap(context, uri, isImage = true, maxSide = 256) ?: return emptyList()
+        val thumb = Bitmap.createScaledBitmap(bmp, 96, 96, true)
+        if (thumb !== bmp && !bmp.isRecycled) bmp.recycle()
+        return listOf(thumb)
+    }
     val retriever = MediaMetadataRetriever()
     val out = mutableListOf<Bitmap>()
     try {
@@ -1641,7 +1757,10 @@ private fun extractFilmstripThumbs(context: Context, uri: Uri, count: Int): List
     return out
 }
 
-private fun extractSingleFrame(context: Context, uri: Uri, timeMs: Long): Bitmap? {
+private fun extractSingleFrame(context: Context, uri: Uri, timeMs: Long, isImage: Boolean = false): Bitmap? {
+    if (isImage) {
+        return loadOverlayBitmap(context, uri, isImage = true, maxSide = 1280)
+    }
     val retriever = MediaMetadataRetriever()
     return try {
         retriever.setDataSource(context, uri)
@@ -2100,6 +2219,10 @@ private fun ColumnScope.NexoraPreviewSection(
     thumbCache: Map<String, List<Bitmap>>,
     canvasBg: CanvasBackgroundState,
     exoPlayer: ExoPlayer,
+    activeMainImageBitmap: Bitmap? = null,
+    mainImageLoaded: Boolean = true,
+    playerErrorBanner: String? = null,
+    onDismissPlayerError: () -> Unit = {},
     clipProExtrasMap: Map<String, ClipProExtras>,
     clipComboAnimMap: Map<String, Pair<ComboAnimPreset, Long>>,
     clipStabilizeMap: Map<String, StabilizeLevel> = emptyMap(),
@@ -2226,8 +2349,48 @@ private fun ColumnScope.NexoraPreviewSection(
             ) {
                 AndroidView(
                     factory = { ctx -> TextureView(ctx).also { tv -> exoPlayer.setVideoTextureView(tv) } },
-                    modifier = Modifier.fillMaxSize()
+                    onRelease = { tv -> exoPlayer.clearVideoTextureView(tv) },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = if (activeClip?.isImage == true) 0f else 1f }
                 )
+                if (activeClip?.isImage == true) {
+                    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+                        if (activeMainImageBitmap != null && !activeMainImageBitmap.isRecycled) {
+                            Image(
+                                bitmap = activeMainImageBitmap.asImageBitmap(),
+                                contentDescription = activeClip.label,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else if (mainImageLoaded) {
+                            Box(
+                                modifier = Modifier.fillMaxSize().background(Color(0xFF111827)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "Image load nahi ho saka — Replace ya Remove karo",
+                                    color = Color(0xFFFCA5A5),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+                if (playerErrorBanner != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(8.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xCC7F1D1D))
+                            .clickable(onClick = onDismissPlayerError)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text("$playerErrorBanner  ✕", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
                 NexoraColorAndFilterOverlay(clip = activeClip)
                 activeClip?.let { ac ->
                     clipProExtrasMap[ac.id]?.let { ex ->
@@ -2547,6 +2710,7 @@ private fun NexoraTimelineSection(
                             Text(
                                 text = when {
                                     clip.isFreezeFrame -> "❄ Freeze 3s"
+                                    clip.isImage -> "🖼 ${formatTimecode(clip.timelineDurationMs)}"
                                     clip.speed != 1f -> "${formatTimecode(clip.timelineDurationMs)} · ${clip.speed}x"
                                     else -> formatTimecode(clip.timelineDurationMs)
                                 },

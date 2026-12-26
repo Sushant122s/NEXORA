@@ -93,6 +93,8 @@ data class EditorClip(
     val isFreezeFrame: Boolean = false,
     val freezeAtMs: Long = 0L,
     val freezeDurationMs: Long = 3000L,
+    val isImage: Boolean = false,
+    val mimeType: String = "",
     val keyframes: List<ClipKeyframe> = emptyList(),
     val filter: FilterPreset = FilterPreset.NONE,
     val filterIntensity: Float = 0.7f,

@@ -93,6 +93,8 @@ object NexoraProjectPersistence {
                     put("isFreezeFrame", c.isFreezeFrame)
                     put("freezeAtMs", c.freezeAtMs)
                     put("freezeDurationMs", c.freezeDurationMs)
+                    put("isImage", c.isImage)
+                    put("mimeType", c.mimeType)
                     put("filter", c.filter.name)
                     put("filterIntensity", c.filterIntensity.toDouble())
                     put("outTrType", c.outTransition.type.name)
@@ -254,11 +256,19 @@ object NexoraProjectPersistence {
                         )
                     )
                 }
+                val clipUriStr = o.optString("uri")
+                val clipLabel = o.optString("label", "clip")
+                val clipMime = o.optString("mimeType", "")
+                val clipIsImage = if (o.has("isImage")) {
+                    o.optBoolean("isImage", false)
+                } else {
+                    NexoraMediaSourceRouter.isImageMedia(clipLabel, clipUriStr, clipMime.ifBlank { null })
+                }
                 clips.add(
                     EditorClip(
                         id = o.optString("id"),
-                        uri = Uri.parse(o.optString("uri")),
-                        label = o.optString("label", "clip"),
+                        uri = Uri.parse(clipUriStr),
+                        label = clipLabel,
                         sourceDurationMs = o.optLong("sourceDurationMs", 5000L),
                         trimStartMs = o.optLong("trimStartMs", 0L),
                         trimEndMs = o.optLong("trimEndMs", 5000L),
@@ -274,6 +284,8 @@ object NexoraProjectPersistence {
                         isFreezeFrame = o.optBoolean("isFreezeFrame", false),
                         freezeAtMs = o.optLong("freezeAtMs", 0L),
                         freezeDurationMs = o.optLong("freezeDurationMs", 3000L),
+                        isImage = clipIsImage,
+                        mimeType = clipMime,
                         keyframes = kfs,
                         filter = runCatching { FilterPreset.valueOf(o.optString("filter")) }.getOrDefault(FilterPreset.NONE),
                         filterIntensity = o.optDouble("filterIntensity", 0.7).toFloat(),

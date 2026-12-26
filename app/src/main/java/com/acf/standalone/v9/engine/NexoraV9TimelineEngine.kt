@@ -39,7 +39,9 @@ data class V9TimelineClip(
     val colorTag: Int = 0,
     val groupId: String? = null,
     val linkedClipId: String? = null,
-    val isFreezeFrame: Boolean = false
+    val isFreezeFrame: Boolean = false,
+    val isImage: Boolean = false,
+    val mimeType: String = ""
 ) {
     val durationMs: Long get() = (endMs - startMs).coerceAtLeast(100L)
 }

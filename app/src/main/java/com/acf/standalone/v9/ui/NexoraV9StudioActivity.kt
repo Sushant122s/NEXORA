@@ -21,6 +21,10 @@ class NexoraV9StudioActivity : ComponentActivity() {
                     NexoraV9HomeHub(
                         onBack = { finish() },
                         onOpenWorkspace = { uri, toolId, label ->
+                            val mime = runCatching { contentResolver.getType(uri) }.getOrNull()
+                            com.acf.standalone.v9.engine.NexoraBugDetector.crumb(
+                                "STUDIO:open tool=$toolId ${NexoraMediaSourceRouter.safeUriBreadcrumb(uri, mime)}"
+                            )
                             workspace = ActiveWorkspace(uri, toolId, label)
                         }
                     )
@@ -29,7 +33,10 @@ class NexoraV9StudioActivity : ComponentActivity() {
                         initialUri = current.uri,
                         initialLabel = current.label,
                         initialToolId = current.toolId,
-                        onClose = { workspace = null }
+                        onClose = {
+                            com.acf.standalone.v9.engine.NexoraBugDetector.crumb("STUDIO:close tool=${current.toolId}")
+                            workspace = null
+                        }
                     )
                 }
             }

@@ -120,6 +120,10 @@ fun NexoraV9HomeHub(
             )
         } catch (_: Exception) {}
         val name = queryDisplayName(context, uri)
+        val pickedMime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+        com.acf.standalone.v9.engine.NexoraBugDetector.crumb(
+            "HOME:picked tool=$toolId ${NexoraMediaSourceRouter.safeUriBreadcrumb(uri, pickedMime)}"
+        )
         NexoraV9AiConfig.saveRecentDraft(context, uri.toString(), name)
         draftsTick++
 
@@ -170,6 +174,7 @@ fun NexoraV9HomeHub(
 
     fun launchTool(toolId: String) {
         pendingToolId = toolId
+        com.acf.standalone.v9.engine.NexoraBugDetector.crumb("HOME:launchTool=$toolId")
         when (toolId) {
             "shoot" -> {
                 try {

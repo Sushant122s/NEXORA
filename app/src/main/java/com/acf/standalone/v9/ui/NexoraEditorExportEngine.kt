@@ -177,7 +177,7 @@ object NexoraEditorExportEngine {
         val v9Clips = mutableListOf<V9TimelineClip>()
         for (c in validClips) {
             val dur = if (c.isFreezeFrame) c.freezeDurationMs.coerceAtLeast(300L) else c.timelineDurationMs
-            val freezeFileUri = if (c.isFreezeFrame) {
+            val freezeFileUri = if (c.isFreezeFrame && !c.isImage) {
                 runCatching {
                     val outPng = java.io.File(freezeDir, "freeze_${c.id}.png")
                     val mmr = android.media.MediaMetadataRetriever()
@@ -200,7 +200,7 @@ object NexoraEditorExportEngine {
                 }.getOrNull()
             } else null
 
-            val wantsReverse = !c.isFreezeFrame && (clipExtras[c.id]?.reversed == true)
+            val wantsReverse = !c.isFreezeFrame && !c.isImage && (clipExtras[c.id]?.reversed == true)
             var reversedFileUri: String? = null
             if (wantsReverse) {
                 val activeJob = coroutineContext[Job]
@@ -221,26 +221,33 @@ object NexoraEditorExportEngine {
             }
 
             val rawSpan = (c.trimEndMs - c.trimStartMs).coerceAtLeast(200L)
+            val isStillImage = freezeFileUri != null || c.isImage
+            val resolvedMime = if (c.isImage) {
+                NexoraMediaSourceRouter.resolveImageMimeType(c.label, c.uri.toString(), c.mimeType.ifBlank { null })
+            } else c.mimeType
             val mapped = V9TimelineClip(
                 id = c.id,
                 label = c.label,
                 startMs = cursorMs,
                 endMs = cursorMs + dur,
                 trimInMs = when {
-                    freezeFileUri != null -> 0L
+                    isStillImage -> 0L
                     reversedFileUri != null -> 0L
                     else -> c.trimStartMs
                 },
                 trimOutMs = when {
-                    freezeFileUri != null -> dur
+                    isStillImage -> dur
                     reversedFileUri != null -> rawSpan
                     else -> c.trimEndMs
                 },
                 sourceUri = freezeFileUri ?: reversedFileUri ?: c.uri.toString(),
                 isReversed = reversedFileUri != null,
-                isMuted = c.isFreezeFrame || mainTrackMuted || c.muted,
-                speed = if (freezeFileUri != null) 1f else c.speed.coerceIn(0.25f, 4f),
-                volume = if (freezeFileUri != null) 0f else c.volume.coerceIn(0f, 1f)
+                isMuted = c.isFreezeFrame || c.isImage || mainTrackMuted || c.muted,
+                speed = if (isStillImage) 1f else c.speed.coerceIn(0.25f, 4f),
+                volume = if (isStillImage) 0f else c.volume.coerceIn(0f, 1f),
+                isFreezeFrame = c.isFreezeFrame,
+                isImage = isStillImage,
+                mimeType = resolvedMime
             )
             v9Clips.add(mapped)
             cursorMs += dur

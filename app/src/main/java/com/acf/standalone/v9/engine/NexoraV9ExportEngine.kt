@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.toArgb
 import com.acf.standalone.v9.ai.CaptionSegment
 import com.acf.standalone.v9.ai.NexoraV9KaraokeEngine
 import com.acf.standalone.v9.ui.V9RenderSnapshot
+import com.acf.standalone.v9.ui.NexoraMediaSourceRouter
 import java.io.File
 import kotlin.math.abs
 
@@ -830,12 +831,22 @@ object NexoraV9ExportEngine {
                                 )
                             )
                         }
-                        val isFreezeImage = clipUri.scheme == "file" &&
-                            (clipUri.path?.endsWith(".png", ignoreCase = true) == true ||
-                             clipUri.path?.endsWith(".jpg", ignoreCase = true) == true)
-                        if (isFreezeImage) {
+                        val resolvedMime = NexoraMediaSourceRouter.resolveMimeType(context, clipUri, c.label)
+                            .ifBlank { c.mimeType }
+                        val isImageClip = NexoraMediaSourceRouter.isImageClipForExport(
+                            explicitIsImage = c.isImage,
+                            sourceUriString = clipUri.toString(),
+                            resolvedMimeType = resolvedMime
+                        )
+                        if (isImageClip) {
+                            val imgMime = NexoraMediaSourceRouter.resolveImageMimeType(
+                                c.label,
+                                clipUri.toString(),
+                                resolvedMime
+                            )
                             val imgMi = MediaItem.Builder()
                                 .setUri(clipUri)
+                                .setMimeType(imgMime)
                                 .setImageDurationMs(rawClipDurMs)
                                 .build()
                             EditedMediaItem.Builder(imgMi)
@@ -886,13 +897,34 @@ object NexoraV9ExportEngine {
                         effChromaColor = chromaColorMode,
                         sharedOverlays = overlays
                     )
-                    val singleEffects = Effects(buildMainAudioProcessors(totalDurationMs, audioFadeMs, audioFadeMs), singleVideoEffects)
-                    listOf(
-                        EditedMediaItem.Builder(MediaItem.fromUri(videoUri))
-                            .setEffects(singleEffects)
-                            .setRemoveAudio(mainClipMuted || snap.volume <= 0.01f)
-                            .build()
+                    val singleMime = NexoraMediaSourceRouter.resolveMimeType(context, videoUri, "")
+                    val singleIsImage = NexoraMediaSourceRouter.isImageClipForExport(
+                        explicitIsImage = false,
+                        sourceUriString = videoUri.toString(),
+                        resolvedMimeType = singleMime
                     )
+                    if (singleIsImage) {
+                        val imgMime = NexoraMediaSourceRouter.resolveImageMimeType("", videoUri.toString(), singleMime)
+                        val imgMi = MediaItem.Builder()
+                            .setUri(videoUri)
+                            .setMimeType(imgMime)
+                            .setImageDurationMs(totalDurationMs.coerceAtLeast(1000L))
+                            .build()
+                        listOf(
+                            EditedMediaItem.Builder(imgMi)
+                                .setEffects(Effects(emptyList(), singleVideoEffects))
+                                .setRemoveAudio(true)
+                                .build()
+                        )
+                    } else {
+                        val singleEffects = Effects(buildMainAudioProcessors(totalDurationMs, audioFadeMs, audioFadeMs), singleVideoEffects)
+                        listOf(
+                            EditedMediaItem.Builder(MediaItem.fromUri(videoUri))
+                                .setEffects(singleEffects)
+                                .setRemoveAudio(mainClipMuted || snap.volume <= 0.01f)
+                                .build()
+                        )
+                    }
                 }
 
                 val sequences = mutableListOf(EditedMediaItemSequence(editedItems))
