@@ -222,7 +222,7 @@ public class SeparatedEditorHubController {
         Map<String, List<AllInOneEditorCatalog.FeatureSpec>> grouped = AllInOneEditorCatalog.groupByCategory(features);
         for (Map.Entry<String, List<AllInOneEditorCatalog.FeatureSpec>> entry : grouped.entrySet()) {
             TextView groupTitle = new TextView(ctx);
-            groupTitle.setText(entry.getKey().toUpperCase());
+            groupTitle.setText(entry.getKey().toUpperCase(java.util.Locale.US));
             groupTitle.setTextColor(Color.parseColor("#8B949E"));
             groupTitle.setTextSize(10.5f);
             groupTitle.setTypeface(Typeface.DEFAULT_BOLD);

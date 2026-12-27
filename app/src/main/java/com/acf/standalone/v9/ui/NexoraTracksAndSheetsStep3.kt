@@ -793,7 +793,7 @@ fun NexoraStep3SubSheets(
             val tr = clip.outTransition
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Transition · ${String.format("%.1f", tr.durationMs / 1000f)}s", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Transition · ${String.format(java.util.Locale.US, "%.1f", tr.durationMs / 1000f)}s", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             "Apply to all",

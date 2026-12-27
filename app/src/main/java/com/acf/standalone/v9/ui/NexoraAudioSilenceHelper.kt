@@ -10,7 +10,7 @@ data class SilenceAnalysisSummary(
 ) {
     fun formatSummary(): String =
         if (silentRanges.isEmpty()) "No long silence found"
-        else "${silentRanges.size} silent gap(s) • ${String.format("%.1f", totalSilentMs / 1000f)}s silence"
+        else "${silentRanges.size} silent gap(s) • ${String.format(java.util.Locale.US, "%.1f", totalSilentMs / 1000f)}s silence"
 }
 
 /**

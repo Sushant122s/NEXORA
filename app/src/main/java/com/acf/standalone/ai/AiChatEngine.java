@@ -332,7 +332,7 @@ public final class AiChatEngine {
             }
             byte[] dig = md.digest(norm.toString().getBytes(StandardCharsets.UTF_8));
             StringBuilder hex = new StringBuilder("chat_cache_");
-            for (byte b : dig) hex.append(String.format("%02x", b));
+            for (byte b : dig) hex.append(String.format(java.util.Locale.US, "%02x", b));
             return hex.toString();
         } catch (Exception e) {
             SafeLog.error("AiChatEngine", "Cache key computation error", e);

@@ -86,6 +86,7 @@ private class NexoraTransitionShaderProgram(
 ) : BaseGlShaderProgram(useHdr, /* texturePoolCapacity= */ 1) {
 
     private var glProgram: GlProgram? = null
+    private var shaderInitFailed: Boolean = false
 
     init {
         val vertexShader = """
@@ -152,9 +153,35 @@ private class NexoraTransitionShaderProgram(
                 )
             }
         } catch (e: IOException) {
-            throw VideoFrameProcessingException(e)
+            android.util.Log.w("NexoraTrShader", "Shader IO init failed; using safe passthrough fallback", e)
+            shaderInitFailed = true
+            glProgram = runCatching {
+                GlProgram(
+                    vertexShader,
+                    "precision mediump float; uniform sampler2D uTexSampler; varying vec2 vTexSamplingCoord; void main() { gl_FragColor = texture2D(uTexSampler, vTexSamplingCoord); }"
+                ).apply {
+                    setBufferAttribute(
+                        "aFramePosition",
+                        GlUtil.getNormalizedCoordinateBounds(),
+                        GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE
+                    )
+                }
+            }.getOrNull() ?: throw VideoFrameProcessingException(e)
         } catch (e: GlUtil.GlException) {
-            throw VideoFrameProcessingException(e)
+            android.util.Log.w("NexoraTrShader", "GLES shader compile failed; using safe passthrough fallback", e)
+            shaderInitFailed = true
+            glProgram = runCatching {
+                GlProgram(
+                    vertexShader,
+                    "precision mediump float; uniform sampler2D uTexSampler; varying vec2 vTexSamplingCoord; void main() { gl_FragColor = texture2D(uTexSampler, vTexSamplingCoord); }"
+                ).apply {
+                    setBufferAttribute(
+                        "aFramePosition",
+                        GlUtil.getNormalizedCoordinateBounds(),
+                        GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE
+                    )
+                }
+            }.getOrNull() ?: throw VideoFrameProcessingException(e)
         }
     }
 
@@ -163,23 +190,25 @@ private class NexoraTransitionShaderProgram(
     override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
         val prog = glProgram ?: return
         val localMs = (presentationTimeUs / 1000L).coerceAtLeast(0L)
-        val u = NexoraTransitionShaderMath.evaluateUniformsAt(
-            localMs = localMs,
-            clipDurMs = clipDurMs,
-            outTransitionId = outTransitionId,
-            outTransitionDurMs = outTransitionDurMs,
-            inTransitionId = inTransitionId,
-            inTransitionDurMs = inTransitionDurMs
-        )
         try {
             prog.use()
             prog.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
-            prog.setFloatUniform("uExposureBoost", u.exposureBoost)
-            prog.setFloatUniform("uRgbSplitBoost", u.rgbSplitBoost)
-            prog.setFloatUniform("uVhsBoost", u.vhsBoost)
-            prog.setFloatUniform("uVignetteBoost", u.vignetteBoost)
-            prog.setFloatUniform("uAlpha", u.alpha)
-            prog.setFloatUniform("uTimeSec", localMs / 1000f)
+            if (!shaderInitFailed) {
+                val u = NexoraTransitionShaderMath.evaluateUniformsAt(
+                    localMs = localMs,
+                    clipDurMs = clipDurMs,
+                    outTransitionId = outTransitionId,
+                    outTransitionDurMs = outTransitionDurMs,
+                    inTransitionId = inTransitionId,
+                    inTransitionDurMs = inTransitionDurMs
+                )
+                prog.setFloatUniform("uExposureBoost", u.exposureBoost)
+                prog.setFloatUniform("uRgbSplitBoost", u.rgbSplitBoost)
+                prog.setFloatUniform("uVhsBoost", u.vhsBoost)
+                prog.setFloatUniform("uVignetteBoost", u.vignetteBoost)
+                prog.setFloatUniform("uAlpha", u.alpha)
+                prog.setFloatUniform("uTimeSec", localMs / 1000f)
+            }
             prog.bindAttributesAndUniforms()
             GLES20.glClearColor(0f, 0f, 0f, 0f)
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)

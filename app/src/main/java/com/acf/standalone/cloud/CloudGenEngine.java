@@ -44,7 +44,7 @@ public final class CloudGenEngine {
     }
 
     public String getDetectedExtension() {
-        String url = getSavedResultUrl().toLowerCase();
+        String url = getSavedResultUrl().toLowerCase(java.util.Locale.US);
         if (url.contains(".png")) return "png";
         if (url.contains(".jpg") || url.contains(".jpeg")) return "jpg";
         if (url.contains(".webp")) return "webp";

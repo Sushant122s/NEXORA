@@ -1997,7 +1997,7 @@ private fun NexoraEditorInlineSheets(
                 EditorSubSheet.SPEED -> selectedClip?.let { c ->
                     Column {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Speed: ${String.format("%.2f", c.speed)}x", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Speed: ${String.format(java.util.Locale.US, "%.2f", c.speed)}x", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable { onActiveSheet(EditorSubSheet.NONE) })
                         }
                         Slider(value = c.speed, onValueChange = { sp -> onClips(clips.map { if (it.id == c.id) it.copy(speed = sp) else it }) }, valueRange = 0.25f..4f)
@@ -2755,7 +2755,7 @@ private fun NexoraTimelineSection(
                     val showEndLabel = s == totalSecs && (s % labelStep == 0 || (s % labelStep) * pxPerSec >= 34f)
                     if (s % labelStep == 0 || showEndLabel) {
                         Text(
-                            String.format("%02d:%02d", s / 60, s % 60),
+                            String.format(java.util.Locale.US, "%02d:%02d", s / 60, s % 60),
                             color = Color(0xFF94A3B8),
                             fontSize = 9.sp,
                             maxLines = 1,

@@ -71,7 +71,7 @@ public final class LocalMediaProvider extends ContentProvider {
     }
 
     @Override public String getType(Uri uri) {
-        String p = uri.getPath() != null ? uri.getPath().toLowerCase() : "";
+        String p = uri.getPath() != null ? uri.getPath().toLowerCase(java.util.Locale.US) : "";
         if (p.endsWith(".mp4")) return "video/mp4";
         if (p.endsWith(".png")) return "image/png";
         if (p.endsWith(".jpg") || p.endsWith(".jpeg")) return "image/jpeg";

@@ -323,5 +323,5 @@ fun formatTimecode(ms: Long): String {
     val totalSec = (ms.coerceAtLeast(0L) / 1000L).toInt()
     val mins = totalSec / 60
     val secs = totalSec % 60
-    return String.format("%02d:%02d", mins, secs)
+    return String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
 }

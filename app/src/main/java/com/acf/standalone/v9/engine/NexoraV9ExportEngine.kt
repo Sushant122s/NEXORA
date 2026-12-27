@@ -1052,6 +1052,69 @@ object NexoraV9ExportEngine {
                 } else {
                     emptyList()
                 }
+                // TASK-0013 Phase A: Real dual-sequence A/B pixel-level cross-dissolve (Porter-Duff SRC_OVER)
+                // Activated safely only when no video PIP occupies decoder #2 (<=2 concurrent video decoders).
+                val abGapFile = File(context.cacheDir, "nexora_ab_gap_$jobId.png")
+                val abTopLanePlacements = mutableListOf<ABLaneClipPlacement>()
+                var abTopLaneInputId = -1
+                if (clips.size >= 2 && editedItems.size == clips.size && activeVideoPips.isEmpty()) {
+                    val abIdsAndDurs = clips.map { c ->
+                        val rawDur = (c.trimOutMs - c.trimInMs).coerceAtLeast(200L)
+                        val spd = c.speed.coerceIn(0.25f, 4f)
+                        c.id to (rawDur / spd).toLong().coerceAtLeast(200L)
+                    }
+                    val abOutTrIds = clips.associate { c ->
+                        c.id to clipOverrides[c.id]?.proOutTransitionId.orEmpty()
+                    }
+                    val abOutTrDurs = clips.associate { c ->
+                        c.id to (clipOverrides[c.id]?.outTransitionDurationMs ?: 500L)
+                    }
+                    val abSched = NexoraABCrossDissolvePlanner.buildSchedule(abIdsAndDurs, abOutTrIds, abOutTrDurs)
+                    if (abSched.overlaps.isNotEmpty()) {
+                        val gapReady = runCatching {
+                            val bmp = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+                            bmp.eraseColor(Color.TRANSPARENT)
+                            java.io.FileOutputStream(abGapFile).use { fos ->
+                                bmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
+                            }
+                            bmp.recycle()
+                            abGapFile.exists()
+                        }.getOrDefault(false)
+                        if (gapReady) {
+                            fun makeGapItem(durMs: Long): EditedMediaItem {
+                                val gm = MediaItem.Builder()
+                                    .setUri(Uri.fromFile(abGapFile))
+                                    .setMimeType(MimeTypes.IMAGE_PNG)
+                                    .setImageDurationMs(durMs.coerceAtLeast(50L))
+                                    .build()
+                                return EditedMediaItem.Builder(gm)
+                                    .setRemoveAudio(true)
+                                    .build()
+                            }
+                            val laneAItems = mutableListOf<EditedMediaItem>()
+                            val laneBItems = mutableListOf<EditedMediaItem>()
+                            var curA = 0L
+                            var curB = 0L
+                            abSched.placements.forEachIndexed { idx, p ->
+                                if (p.lane == 0) {
+                                    if (p.startMs > curA) laneAItems.add(makeGapItem(p.startMs - curA))
+                                    laneAItems.add(editedItems[idx])
+                                    curA = p.endMs
+                                } else {
+                                    if (p.startMs > curB) laneBItems.add(makeGapItem(p.startMs - curB))
+                                    laneBItems.add(editedItems[idx])
+                                    curB = p.endMs
+                                    abTopLanePlacements.add(p)
+                                }
+                            }
+                            if (laneAItems.isNotEmpty() && laneBItems.isNotEmpty()) {
+                                sequences[0] = EditedMediaItemSequence(laneAItems)
+                                abTopLaneInputId = sequences.size
+                                sequences.add(EditedMediaItemSequence(laneBItems, false))
+                            }
+                        }
+                    }
+                }
                 val pipInputMap = mutableMapOf<Int, V9VideoOverlaySpec>()
                 activeVideoPips.forEach { pipSpec ->
                     val safeStart = pipSpec.startMs.coerceAtLeast(0L)
@@ -1163,15 +1226,22 @@ object NexoraV9ExportEngine {
                     sequences.add(EditedMediaItemSequence(listOf(sfxItem)))
                 }
                 val compBuilder = Composition.Builder(sequences)
-                if (pipInputMap.isNotEmpty()) {
+                if (pipInputMap.isNotEmpty() || abTopLaneInputId >= 0) {
                     compBuilder.setVideoCompositorSettings(object : VideoCompositorSettings {
                         override fun getOutputSize(inputSizes: List<Size>): Size {
                             return inputSizes.firstOrNull() ?: Size(1080, 1920)
                         }
 
                         override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
-                            val spec = pipInputMap[inputId] ?: return OverlaySettings.Builder().build()
                             val playMs = (presentationTimeUs / 1000L).coerceAtLeast(0L)
+                            if (inputId == abTopLaneInputId) {
+                                val activePlacement = abTopLanePlacements.firstOrNull { playMs in it.startMs..it.endMs }
+                                val alpha = activePlacement?.videoAlphaAt(playMs) ?: 0f
+                                return OverlaySettings.Builder()
+                                    .setAlphaScale(alpha.coerceIn(0f, 1f))
+                                    .build()
+                            }
+                            val spec = pipInputMap[inputId] ?: return OverlaySettings.Builder().build()
                             val visible = isOverlayVisibleAt(playMs, spec.startMs, spec.endMs)
                             val normX = (spec.xNorm * 1.8f).coerceIn(-0.88f, 0.88f)
                             val normY = (-spec.yNorm * 1.8f).coerceIn(-0.88f, 0.88f)
@@ -1212,10 +1282,11 @@ object NexoraV9ExportEngine {
                             exportIoExecutor.execute {
                                 val valid = validateMp4(outMp4)
                                 if (valid) {
-                                    val mb = String.format("%.1f", outMp4.length() / (1024f * 1024f))
+                                    val mb = String.format(java.util.Locale.US, "%.1f", outMp4.length() / (1024f * 1024f))
                                     val savedRes = runCatching { publishToDownloads(context, outMp4, displayName) }
                                     runCatching { outMp4.delete() }
                                     runCatching { sfxMixWav?.delete() }
+                                    runCatching { abGapFile.delete() }
                                     mainHandler.post {
                                         onProgress(100)
                                         savedRes.onSuccess { rel ->
@@ -1248,6 +1319,7 @@ object NexoraV9ExportEngine {
                             activeTransformer = null
                             runCatching { outMp4.delete() }
                             runCatching { sfxMixWav?.delete() }
+                            runCatching { abGapFile.delete() }
                             onProgress(0)
                             onResult("Export error: ${exportException.errorCodeName} - ${exportException.message}")
                         }

@@ -60,7 +60,7 @@ object V9SubtitleFormatHelper {
 
     private fun fmtSrtTime(ms: Long): String {
         val s = ms.coerceAtLeast(0L)
-        return String.format("%02d:%02d:%02d,%03d", s / 3600000, (s / 60000) % 60, (s / 1000) % 60, s % 1000)
+        return String.format(java.util.Locale.US, "%02d:%02d:%02d,%03d", s / 3600000, (s / 60000) % 60, (s / 1000) % 60, s % 1000)
     }
 
     private fun fmtVttTime(ms: Long): String = fmtSrtTime(ms).replace(',', '.')

@@ -120,7 +120,7 @@ public final class SessionManager {
         if (email != null && email.contains("@")) {
             String raw = email.substring(0, email.indexOf('@'));
             if (!raw.isEmpty()) {
-                return raw.substring(0, 1).toUpperCase() + raw.substring(1);
+                return raw.substring(0, 1).toUpperCase(java.util.Locale.US) + raw.substring(1);
             }
         }
         return "Creator";
@@ -144,7 +144,7 @@ public final class SessionManager {
 
     public synchronized void activateOfflineCreatorSession(String identifier) {
         String clean = (identifier != null && !identifier.trim().isEmpty()) ? identifier.trim() : "creator@nexora.local";
-        String safeEmail = clean.contains("@") ? clean.toLowerCase() : (clean.toLowerCase() + "@nexora.local");
+        String safeEmail = clean.contains("@") ? clean.toLowerCase(java.util.Locale.US) : (clean.toLowerCase(java.util.Locale.US) + "@nexora.local");
         String safeUser = clean.contains("@") ? clean.substring(0, clean.indexOf('@')) : clean;
         String storedOfflineUid = prefs.getString("offline_uuid_for_" + safeEmail, "");
         if (storedOfflineUid.isEmpty()) {

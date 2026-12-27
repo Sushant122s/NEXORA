@@ -241,7 +241,7 @@ public final class MediaLibraryManager {
             }
             byte[] d = md.digest();
             StringBuilder sb = new StringBuilder();
-            for (byte b : d) sb.append(String.format("%02x", b));
+            for (byte b : d) sb.append(String.format(java.util.Locale.US, "%02x", b));
             return sb.toString();
         }
     }
@@ -339,7 +339,7 @@ public final class MediaLibraryManager {
             if (r > 0) md.update(buf, 0, r);
             byte[] d = md.digest();
             StringBuilder sb = new StringBuilder();
-            for (byte b : d) sb.append(String.format("%02x", b));
+            for (byte b : d) sb.append(String.format(java.util.Locale.US, "%02x", b));
             return sb.toString();
         } catch (Exception e) {
             return "";

@@ -315,7 +315,7 @@ fun NexoraCapCutAnimSheet(
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Duration ${String.format("%.1f", comboDurationMs / 1000f)}s", color = yellow, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(86.dp))
+                Text("Duration ${String.format(java.util.Locale.US, "%.1f", comboDurationMs / 1000f)}s", color = yellow, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(86.dp))
                 Slider(
                     value = comboDurationMs.toFloat().coerceIn(300f, maxDur.toFloat()),
                     onValueChange = { onComboChange(comboPreset, it.toLong()) },

@@ -122,7 +122,7 @@ fun NexoraCapCutAdjustSheet(
                 // Active Slider
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "$activeAdjustKey: ${String.format("%.2f", value)}",
+                        text = "$activeAdjustKey: ${String.format(java.util.Locale.US, "%.2f", value)}",
                         color = Color(0xFFCBD5E1),
                         fontSize = 11.sp,
                         modifier = Modifier.width(108.dp)

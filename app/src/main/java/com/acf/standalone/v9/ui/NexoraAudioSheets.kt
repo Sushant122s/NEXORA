@@ -289,7 +289,7 @@ fun NexoraAudioAndMarkerSubSheets(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
-                        "Fade In: ${String.format("%.1f", a.fadeInMs / 1000f)}s · Fade Out: ${String.format("%.1f", a.fadeOutMs / 1000f)}s",
+                        "Fade In: ${String.format(java.util.Locale.US, "%.1f", a.fadeInMs / 1000f)}s · Fade Out: ${String.format(java.util.Locale.US, "%.1f", a.fadeOutMs / 1000f)}s",
                         color = Color.White,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
@@ -313,7 +313,7 @@ fun NexoraAudioAndMarkerSubSheets(
             val a = selectedAudio ?: return
             Column {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Audio Speed: ${String.format("%.2f", a.speed)}x", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Audio Speed: ${String.format(java.util.Locale.US, "%.2f", a.speed)}x", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onCloseSheet))
                 }
                 Slider(

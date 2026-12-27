@@ -65,6 +65,6 @@ object NexoraSrtHelper {
         val mins = (safe % 3_600_000L) / 60_000L
         val secs = (safe % 60_000L) / 1_000L
         val ms = safe % 1_000L
-        return String.format("%02d:%02d:%02d,%03d", hours, mins, secs, ms)
+        return String.format(java.util.Locale.US, "%02d:%02d:%02d,%03d", hours, mins, secs, ms)
     }
 }

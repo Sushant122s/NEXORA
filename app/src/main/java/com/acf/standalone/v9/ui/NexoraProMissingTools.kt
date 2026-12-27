@@ -327,7 +327,7 @@ fun NexoraProToolsPanel(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Pitch ${String.format("%.1f", extras.audioPitch)}x", color = Color(0xFFCBD5E1), fontSize = 10.sp, modifier = Modifier.width(66.dp))
+                    Text("Pitch ${String.format(java.util.Locale.US, "%.1f", extras.audioPitch)}x", color = Color(0xFFCBD5E1), fontSize = 10.sp, modifier = Modifier.width(66.dp))
                     Slider(value = extras.audioPitch, onValueChange = { onUpdate(extras.copy(audioPitch = it)) }, valueRange = 0.5f..2.0f, modifier = Modifier.weight(1f))
                 }
             }

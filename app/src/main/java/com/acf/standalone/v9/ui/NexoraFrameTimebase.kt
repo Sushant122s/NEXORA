@@ -27,6 +27,6 @@ object NexoraFrameTimebase {
         val frameInSec = totalFrames % safeFps
         val mins = secs / 60
         val remSecs = secs % 60
-        return String.format("%02d:%02d:%02df", mins, remSecs, frameInSec)
+        return String.format(java.util.Locale.US, "%02d:%02d:%02df", mins, remSecs, frameInSec)
     }
 }
