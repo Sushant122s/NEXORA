@@ -895,6 +895,18 @@ object NexoraV9ExportEngine {
                                 }
                             })
                         }
+                        if (hasProTr) {
+                            // TASK-0012 Phase 3: Real per-frame GLES 2.0 transition shader (exposure, RGB split, VHS, vignette, alpha)
+                            clipVideoEffects.add(
+                                NexoraTransitionShaderEffect(
+                                    clipDurMs = scaledClipDurMs,
+                                    outTransitionId = proOutTrId,
+                                    outTransitionDurMs = trDurMs,
+                                    inTransitionId = proInTrId,
+                                    inTransitionDurMs = proInTrDur
+                                )
+                            )
+                        }
                         if (trType == "BLACK_FADE" || trType == "WHITE_FLASH" || trType == "GLITCH") {
                             val flashColor = if (trType == "BLACK_FADE") Color.BLACK else Color.WHITE
                             val flashBmp = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).apply {

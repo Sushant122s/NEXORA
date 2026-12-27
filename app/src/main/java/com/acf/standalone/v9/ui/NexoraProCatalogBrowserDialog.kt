@@ -308,6 +308,7 @@ fun NexoraProCatalogBrowserDialog(
                                 badge = fx.category,
                                 subtitle = "${NexoraProCatalogMapper.summarizeFx(fx)} · id: ${fx.id}",
                                 actionLabel = if (browseOnly) "Open" else "Apply",
+                                leading = { NexoraFxThumbnail(fx) },
                                 onClick = {
                                     if (browseOnly) {
                                         Toast.makeText(context, "Pick a video to apply '${fx.label}'", Toast.LENGTH_SHORT).show()
@@ -325,6 +326,7 @@ fun NexoraProCatalogBrowserDialog(
                                 badge = anim.mode,
                                 subtitle = "Exact ${anim.mode} curve · id: ${anim.id}",
                                 actionLabel = if (browseOnly) "Open" else "Apply",
+                                leading = { NexoraAnimThumbnail(anim) },
                                 onClick = {
                                     if (browseOnly) {
                                         Toast.makeText(context, "Pick a video to apply '${anim.label}'", Toast.LENGTH_SHORT).show()
@@ -344,6 +346,7 @@ fun NexoraProCatalogBrowserDialog(
                                 badge = tr.category,
                                 subtitle = "Exact A/B curve (500 ms) · id: ${tr.id}$note",
                                 actionLabel = if (browseOnly) "Open" else "Apply",
+                                leading = { NexoraTransitionThumbnail(tr) },
                                 onClick = {
                                     if (browseOnly) {
                                         Toast.makeText(context, "Pick a video to apply '${tr.name}'", Toast.LENGTH_SHORT).show()
@@ -376,6 +379,7 @@ private fun CatalogPresetRow(
     badge: String,
     subtitle: String,
     actionLabel: String,
+    leading: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -386,10 +390,14 @@ private fun CatalogPresetRow(
             .background(scheme.surfaceVariant.copy(alpha = 0.55f))
             .border(1.dp, scheme.outlineVariant, RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.width(10.dp))
+        }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(

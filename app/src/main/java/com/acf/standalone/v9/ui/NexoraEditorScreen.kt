@@ -2492,8 +2492,25 @@ private fun ColumnScope.NexoraPreviewSection(
                     alpha = if (hideVideoTrack || activeClip == null) 0f else if (activeClip?.disabled == true) 0.15f else (evaluatedTransform.opacity * liveAnim.alphaMul * pAlpha * tAlpha).coerceIn(0.05f, 1f)
                 }
             ) {
+                val activeFxId = activeClip?.let { clipProExtrasMap[it.id]?.proFxId }.orEmpty()
+                val activeFxMatrix = remember(activeFxId) {
+                    if (activeFxId.isNotBlank() && activeFxId != "fx_reset") {
+                        com.acf.standalone.v9.engine.NexoraLiveFxColorMatrix.buildMatrixForPresetId(activeFxId)
+                    } else null
+                }
                 AndroidView(
                     factory = { ctx -> TextureView(ctx).also { tv -> exoPlayer.setVideoTextureView(tv) } },
+                    update = { tv ->
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                            tv.setRenderEffect(
+                                activeFxMatrix?.let { m ->
+                                    android.graphics.RenderEffect.createColorFilterEffect(
+                                        android.graphics.ColorMatrixColorFilter(m)
+                                    )
+                                }
+                            )
+                        }
+                    },
                     onRelease = { tv -> exoPlayer.clearVideoTextureView(tv) },
                     modifier = Modifier
                         .fillMaxSize()
@@ -2506,6 +2523,11 @@ private fun ColumnScope.NexoraPreviewSection(
                                 bitmap = activeMainImageBitmap.asImageBitmap(),
                                 contentDescription = activeClip.label,
                                 contentScale = ContentScale.Fit,
+                                colorFilter = activeFxMatrix?.let { m ->
+                                    androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+                                        androidx.compose.ui.graphics.ColorMatrix(m)
+                                    )
+                                },
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else if (mainImageLoaded) {
@@ -2539,6 +2561,9 @@ private fun ColumnScope.NexoraPreviewSection(
                 NexoraColorAndFilterOverlay(clip = activeClip)
                 activeClip?.let { ac ->
                     clipProExtrasMap[ac.id]?.let { ex ->
+                        if (ex.proFxId.isNotBlank()) {
+                            NexoraLiveFxPreviewOverlay(fxId = ex.proFxId)
+                        }
                         NexoraMaskPreviewOverlay(mask = ex.mask)
                         NexoraChromaPreviewOverlay(
                             enabled = ex.chromaEnabled,
