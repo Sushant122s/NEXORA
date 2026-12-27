@@ -306,7 +306,7 @@ fun NexoraProCatalogBrowserDialog(
                             CatalogPresetRow(
                                 title = fx.label,
                                 badge = fx.category,
-                                subtitle = NexoraProCatalogMapper.summarizeFx(fx),
+                                subtitle = "${NexoraProCatalogMapper.summarizeFx(fx)} · id: ${fx.id}",
                                 actionLabel = if (browseOnly) "Open" else "Apply",
                                 onClick = {
                                     if (browseOnly) {
@@ -320,11 +320,10 @@ fun NexoraProCatalogBrowserDialog(
                             )
                         }
                         CatalogTab.ANIM -> items(filteredAnims, key = { it.id }) { anim ->
-                            val mapped = NexoraProCatalogMapper.mapAnimPresetToClipAnimMode(anim)
                             CatalogPresetRow(
                                 title = anim.label,
                                 badge = anim.mode,
-                                subtitle = "Maps to ${mapped.label} (${anim.mode} clip motion)",
+                                subtitle = "Exact ${anim.mode} curve · id: ${anim.id}",
                                 actionLabel = if (browseOnly) "Open" else "Apply",
                                 onClick = {
                                     if (browseOnly) {
@@ -338,11 +337,12 @@ fun NexoraProCatalogBrowserDialog(
                             )
                         }
                         CatalogTab.TRANS -> items(filteredTrans, key = { it.id }) { tr ->
-                            val mapped = NexoraProCatalogMapper.mapTransitionPresetToType(tr)
+                            val shared = com.acf.standalone.v9.engine.NexoraProCatalogEngineBridge.isLegacySharedFormulaTransition(tr.id)
+                            val note = if (shared) " · shared legacy fade formula" else ""
                             CatalogPresetRow(
                                 title = tr.name,
                                 badge = tr.category,
-                                subtitle = "Maps to ${mapped.label} transition (500 ms)",
+                                subtitle = "Exact A/B curve (500 ms) · id: ${tr.id}$note",
                                 actionLabel = if (browseOnly) "Open" else "Apply",
                                 onClick = {
                                     if (browseOnly) {
@@ -360,7 +360,7 @@ fun NexoraProCatalogBrowserDialog(
 
                 // Honest fidelity footer
                 Text(
-                    text = "3D .cube LUTs export through a real GLES 2.0 strip-atlas trilinear shader. Catalog FX apply normalized ColorAdjust + matching overlay preset; A/B overlap cross-dissolve remains planned.",
+                    text = "All 450 preset IDs persist & evaluate directly in Preview + Export (3D .cube LUTs use real GLES 2.0 strip-atlas shader). Dual-decoder simultaneous H.264 frame blend remains planned.",
                     color = scheme.onSurfaceVariant,
                     fontSize = 10.sp,
                     lineHeight = 13.sp

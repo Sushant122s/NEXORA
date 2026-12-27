@@ -324,30 +324,43 @@ object NexoraEditorExportEngine {
 
         onProgress(5, "Rendering GL effects & exporting...")
 
-        val clipOverrides = validClips.associate { c ->
+        val clipOverrides = validClips.mapIndexed { idx, c ->
             val ex = clipExtras[c.id] ?: ClipProExtras()
+            val prevClip = validClips.getOrNull(idx - 1)
+            val prevEx = prevClip?.let { clipExtras[it.id] }
             val cAdj = c.adjust
+            val proFx = com.acf.standalone.v9.engine.NexoraProCatalogEngineBridge.resolveFxShaderParams(
+                fxId = ex.proFxId,
+                baseBrightness = (cAdj.brightness + if (cAdj.autoEnhance) 0.08f else 0f).coerceIn(-1f, 1f),
+                baseContrast = (1f + cAdj.contrast + if (cAdj.autoEnhance) 0.22f else 0f).coerceIn(0.2f, 2.5f),
+                baseSaturation = (1f + cAdj.saturation + if (cAdj.autoEnhance) 0.15f else 0f).coerceIn(0f, 2.5f),
+                baseWarmth = cAdj.warmth.coerceIn(-1f, 1f),
+                baseVignette = maxOf(cAdj.vignette, hasVignetteFx?.intensity ?: 0f).coerceIn(0f, 1f),
+                baseSharpness = (cAdj.clarity + if (cAdj.autoEnhance) 0.2f else 0f).coerceIn(0f, 1f)
+            )
             val clipSnap = V9RenderSnapshot(
-                brightness = (cAdj.brightness + if (cAdj.autoEnhance) 0.08f else 0f).coerceIn(-1f, 1f),
-                contrast = (1f + cAdj.contrast + if (cAdj.autoEnhance) 0.22f else 0f).coerceIn(0.2f, 2.5f),
-                saturation = (1f + cAdj.saturation + if (cAdj.autoEnhance) 0.15f else 0f).coerceIn(0f, 2.5f),
-                warmth = cAdj.warmth.coerceIn(-1f, 1f),
-                rgbSplit = if (hasGlitch) 0.7f else 0f,
-                vhsAmount = if (hasVhs) 0.75f else 0f,
-                vignette = maxOf(cAdj.vignette, hasVignetteFx?.intensity ?: 0f).coerceIn(0f, 1f),
+                brightness = proFx?.brightness ?: (cAdj.brightness + if (cAdj.autoEnhance) 0.08f else 0f).coerceIn(-1f, 1f),
+                contrast = proFx?.contrast ?: (1f + cAdj.contrast + if (cAdj.autoEnhance) 0.22f else 0f).coerceIn(0.2f, 2.5f),
+                saturation = proFx?.saturation ?: (1f + cAdj.saturation + if (cAdj.autoEnhance) 0.15f else 0f).coerceIn(0f, 2.5f),
+                warmth = proFx?.warmth ?: cAdj.warmth.coerceIn(-1f, 1f),
+                rgbSplit = maxOf(if (hasGlitch) 0.7f else 0f, proFx?.rgbSplit ?: 0f),
+                vhsAmount = maxOf(if (hasVhs) 0.75f else 0f, proFx?.vhsAmount ?: 0f),
+                vignette = proFx?.vignette ?: maxOf(cAdj.vignette, hasVignetteFx?.intensity ?: 0f).coerceIn(0f, 1f),
                 chromaKey = if (ex.chromaEnabled) ex.chromaStrength.coerceIn(0f, 1f) else 0f,
-                sharpness = (cAdj.clarity + if (cAdj.autoEnhance) 0.2f else 0f).coerceIn(0f, 1f),
+                sharpness = proFx?.sharpness ?: (cAdj.clarity + if (cAdj.autoEnhance) 0.2f else 0f).coerceIn(0f, 1f),
                 speed = c.speed.coerceIn(0.25f, 4f),
                 volume = if (mainTrackMuted || c.muted) 0f else c.volume.coerceIn(0f, 1f),
                 customText = primaryText?.text.orEmpty(),
-                captionCount = textItems.size
+                captionCount = textItems.size,
+                exposure = proFx?.exposure ?: 0f,
+                tint = proFx?.tint ?: 0f
             )
             c.id to V9ClipExportOverrides(
                 snap = clipSnap,
                 rotationDeg = c.rotationDeg,
                 flipX = c.flipH,
                 clipOpacity = c.opacity.coerceIn(0.05f, 1f),
-                proGradeId = mapProGradeId(c.filter),
+                proGradeId = if ((proFx?.proGradeId ?: 0) > 0) proFx!!.proGradeId else mapProGradeId(c.filter),
                 maskType = mapMaskType(ex),
                 maskFeather = ex.mask.feather,
                 maskSize = ex.mask.size,
@@ -357,11 +370,19 @@ object NexoraEditorExportEngine {
                 audioPitch = ex.audioPitch.coerceIn(0.5f, 2f),
                 clipAnimationsJson = buildExportAnimJson(ex, clipCombos[c.id]),
                 outTransitionType = c.outTransition.type.name,
-                outTransitionDurationMs = c.outTransition.durationMs.coerceAtLeast(0L),
+                outTransitionDurationMs = if (ex.proOutTransitionId.isNotBlank()) ex.proTransitionDurationMs.coerceIn(100L, 3000L) else c.outTransition.durationMs.coerceAtLeast(0L),
                 lutPath = cAdj.lutPath,
-                lutIntensity = cAdj.lutIntensity.coerceIn(0f, 1f)
+                lutIntensity = cAdj.lutIntensity.coerceIn(0f, 1f),
+                proFxId = ex.proFxId,
+                proInAnimId = ex.proInAnimId,
+                proOutAnimId = ex.proOutAnimId,
+                proComboAnimId = ex.proComboAnimId,
+                proAnimDurationMs = ex.anim.durationMs.coerceIn(200L, 3000L),
+                proOutTransitionId = ex.proOutTransitionId,
+                proInTransitionId = prevEx?.proOutTransitionId.orEmpty(),
+                proInTransitionDurationMs = if (prevEx?.proOutTransitionId.orEmpty().isNotBlank()) prevEx!!.proTransitionDurationMs.coerceIn(100L, 3000L) else 0L
             )
-        }
+        }.toMap()
 
         return suspendCancellableCoroutine { cont ->
             cont.invokeOnCancellation {

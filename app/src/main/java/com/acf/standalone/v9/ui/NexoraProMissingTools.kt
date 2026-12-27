@@ -90,7 +90,14 @@ data class ClipProExtras(
     val reduceNoise: Boolean = false,
     val enhanceVoice: Boolean = false,
     val audioPan: Float = 0f,     // -1f (L) .. +1f (R)
-    val audioPitch: Float = 1f    // 0.5f .. 2.0f
+    val audioPitch: Float = 1f,   // 0.5f .. 2.0f
+    // TASK-0011: Exact original 450-catalog preset IDs (zero lossy enum collapsing)
+    val proFxId: String = "",
+    val proInAnimId: String = "",
+    val proOutAnimId: String = "",
+    val proComboAnimId: String = "",
+    val proOutTransitionId: String = "",
+    val proTransitionDurationMs: Long = 500L
 )
 
 /**

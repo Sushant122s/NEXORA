@@ -1690,22 +1690,16 @@ fun NexoraEditorScreen(
                 val target = clips.getOrNull(idx)
                 if (target != null) {
                     pushUndo()
-                    val nextAdj = NexoraProCatalogMapper.applyFxToColorAdjust(fx, target.adjust)
-                    clips = clips.map { if (it.id == target.id) it.copy(adjust = nextAdj) else it }
-                    val overlayPreset = NexoraProCatalogMapper.mapFxToOverlayEffectPreset(fx)
-                    if (overlayPreset != null) {
-                        val startMs = clips.take(idx).sumOf { it.timelineDurationMs }
-                        val added = EditorEffectItem(
-                            preset = overlayPreset,
-                            startTimelineMs = startMs,
-                            durationMs = target.timelineDurationMs.coerceAtLeast(1000L),
-                            intensity = 0.65f,
-                            targetObject = "Main video"
-                        )
-                        effectItems = effectItems + added
-                        selectedEffectId = added.id
+                    val cur = clipProExtrasMap[target.id] ?: ClipProExtras()
+                    if (fx.id == "fx_reset") {
+                        clipProExtrasMap[target.id] = cur.copy(proFxId = "")
+                        clips = clips.map { if (it.id == target.id) it.copy(adjust = ColorAdjustState(lutPath = it.adjust.lutPath, lutIntensity = it.adjust.lutIntensity)) else it }
+                        Toast.makeText(context, "FX reset", Toast.LENGTH_SHORT).show()
+                    } else {
+                        // Store exact preset ID (zero lossy collapsing, zero double-grading with ColorAdjust)
+                        clipProExtrasMap[target.id] = cur.copy(proFxId = fx.id)
+                        Toast.makeText(context, "Applied FX: ${fx.label} (${fx.id})", Toast.LENGTH_SHORT).show()
                     }
-                    Toast.makeText(context, "Applied FX: ${fx.label}", Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(context, "Select a clip first", Toast.LENGTH_SHORT).show()
                 }
@@ -1714,15 +1708,14 @@ fun NexoraEditorScreen(
                 val target = selectedClip ?: activeClip
                 if (target != null) {
                     pushUndo()
-                    val mode = NexoraProCatalogMapper.mapAnimPresetToClipAnimMode(anim)
                     val cur = clipProExtrasMap[target.id] ?: ClipProExtras()
-                    val nextAnim = when {
-                        anim.mode.equals("In", true) -> cur.anim.copy(inAnim = mode)
-                        anim.mode.equals("Out", true) -> cur.anim.copy(outAnim = mode)
-                        else -> cur.anim.copy(inAnim = mode, outAnim = mode)
+                    val nextExtras = when {
+                        anim.mode.equals("In", true) -> cur.copy(proInAnimId = anim.id)
+                        anim.mode.equals("Out", true) -> cur.copy(proOutAnimId = anim.id)
+                        else -> cur.copy(proComboAnimId = anim.id)
                     }
-                    clipProExtrasMap[target.id] = cur.copy(anim = nextAnim)
-                    Toast.makeText(context, "Applied ${anim.mode} anim: ${anim.label}", Toast.LENGTH_SHORT).show()
+                    clipProExtrasMap[target.id] = nextExtras
+                    Toast.makeText(context, "Applied ${anim.mode} anim: ${anim.label} (${anim.id})", Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(context, "Select a clip first", Toast.LENGTH_SHORT).show()
                 }
@@ -1732,11 +1725,18 @@ fun NexoraEditorScreen(
                 val target = clips.getOrNull(idx)
                 if (target != null) {
                     pushUndo()
-                    val mapped = NexoraProCatalogMapper.mapTransitionPresetToType(tr)
+                    val cur = clipProExtrasMap[target.id] ?: ClipProExtras()
+                    val cleanId = if (tr.id == "none") "" else tr.id
+                    clipProExtrasMap[target.id] = cur.copy(
+                        proOutTransitionId = cleanId,
+                        proTransitionDurationMs = 500L
+                    )
+                    // Clear legacy enum override when exact 150-preset ID is active (no double-transition)
                     clips = clips.mapIndexed { i, c ->
-                        if (i == idx) c.copy(outTransition = ClipTransition(type = mapped, durationMs = 500L)) else c
+                        if (i == idx) c.copy(outTransition = ClipTransition(type = TransitionType.NONE, durationMs = 500L)) else c
                     }
-                    Toast.makeText(context, "Applied transition: ${tr.name} → ${mapped.label}", Toast.LENGTH_SHORT).show()
+                    val msg = if (cleanId.isEmpty()) "Transition cleared" else "Applied transition: ${tr.name} (${tr.id})"
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(context, "Select a clip first", Toast.LENGTH_SHORT).show()
                 }
@@ -2433,6 +2433,37 @@ private fun ColumnScope.NexoraPreviewSection(
                 evaluateClipAnimCombined(ex.anim, comboPr, comboDur, activeLocalClipMs, ac.timelineDurationMs)
             } ?: LiveAnimDelta()
 
+            val proAnimFrame = activeClip?.let { ac ->
+                val ex = clipProExtrasMap[ac.id] ?: ClipProExtras()
+                if (ex.proInAnimId.isNotBlank() || ex.proOutAnimId.isNotBlank() || ex.proComboAnimId.isNotBlank()) {
+                    com.acf.standalone.v9.engine.NexoraProCatalogEngineBridge.evaluateCombinedAnimations(
+                        inAnimId = ex.proInAnimId,
+                        outAnimId = ex.proOutAnimId,
+                        comboAnimId = ex.proComboAnimId,
+                        localMs = activeLocalClipMs,
+                        clipDurMs = ac.timelineDurationMs,
+                        animDurMs = ex.anim.durationMs
+                    )
+                } else null
+            }
+
+            val proTransitionFrame = activeClip?.let { ac ->
+                val idx = clips.indexOfFirst { it.id == ac.id }
+                val ex = clipProExtrasMap[ac.id] ?: ClipProExtras()
+                val prevEx = if (idx > 0) clipProExtrasMap[clips[idx - 1].id] else null
+                val outEval = if (ex.proOutTransitionId.isNotBlank()) {
+                    com.acf.standalone.v9.engine.NexoraABTransitionPlanner.evaluateOutgoing(
+                        ex.proOutTransitionId, activeLocalClipMs, ac.timelineDurationMs, ex.proTransitionDurationMs
+                    )
+                } else null
+                val inEval = if (prevEx != null && prevEx.proOutTransitionId.isNotBlank()) {
+                    com.acf.standalone.v9.engine.NexoraABTransitionPlanner.evaluateIncoming(
+                        prevEx.proOutTransitionId, activeLocalClipMs, ac.timelineDurationMs, prevEx.proTransitionDurationMs
+                    )
+                } else null
+                outEval?.frame ?: inEval?.frame
+            }
+
             Box(
                 modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(4.dp)).graphicsLayer {
                     clip = true
@@ -2442,12 +2473,23 @@ private fun ColumnScope.NexoraPreviewSection(
                         StabilizeLevel.MOST_STABLE -> 1.14f
                         else -> 1f
                     }
-                    scaleX = evaluatedTransform.scale * liveAnim.scaleMul * stabZoom * (if (activeClip?.flipH == true) -1f else 1f)
-                    scaleY = evaluatedTransform.scale * liveAnim.scaleMul * stabZoom
-                    translationX = evaluatedTransform.offsetX + liveAnim.offsetXPx
-                    translationY = evaluatedTransform.offsetY
-                    rotationZ = evaluatedTransform.rotationDeg + liveAnim.rotationDeg
-                    alpha = if (hideVideoTrack || activeClip == null) 0f else if (activeClip?.disabled == true) 0.15f else (evaluatedTransform.opacity * liveAnim.alphaMul).coerceIn(0.05f, 1f)
+                    val pZoom = proAnimFrame?.zoom ?: 1f
+                    val pTx = proAnimFrame?.txPx ?: 0f
+                    val pTy = proAnimFrame?.tyPx ?: 0f
+                    val pRot = proAnimFrame?.rotDeg ?: 0f
+                    val pAlpha = proAnimFrame?.alpha ?: 1f
+                    val tScale = proTransitionFrame?.scale ?: 1f
+                    val tRot = proTransitionFrame?.rotationDeg ?: 0f
+                    val tShiftPx = (proTransitionFrame?.shiftX ?: 0f) * size.width
+                    val tAlpha = proTransitionFrame?.alpha ?: 1f
+                    val tFlipX = if (proTransitionFrame?.flipX == true) -1f else 1f
+                    val tFlipY = if (proTransitionFrame?.flipY == true) -1f else 1f
+                    scaleX = evaluatedTransform.scale * liveAnim.scaleMul * pZoom * tScale * stabZoom * (if (activeClip?.flipH == true) -1f else 1f) * tFlipX
+                    scaleY = evaluatedTransform.scale * liveAnim.scaleMul * pZoom * tScale * stabZoom * tFlipY
+                    translationX = evaluatedTransform.offsetX + liveAnim.offsetXPx + pTx + tShiftPx
+                    translationY = evaluatedTransform.offsetY + pTy
+                    rotationZ = evaluatedTransform.rotationDeg + liveAnim.rotationDeg + pRot + tRot
+                    alpha = if (hideVideoTrack || activeClip == null) 0f else if (activeClip?.disabled == true) 0.15f else (evaluatedTransform.opacity * liveAnim.alphaMul * pAlpha * tAlpha).coerceIn(0.05f, 1f)
                 }
             ) {
                 AndroidView(

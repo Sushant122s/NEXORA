@@ -94,7 +94,16 @@ data class V9ClipExportOverrides(
     val outTransitionType: String = "NONE",
     val outTransitionDurationMs: Long = 0L,
     val lutPath: String = "",
-    val lutIntensity: Float = 1f
+    val lutIntensity: Float = 1f,
+    // TASK-0011: Exact 450-catalog IDs & 20-channel FX overrides (per-clip, zero collapsing)
+    val proFxId: String = "",
+    val proInAnimId: String = "",
+    val proOutAnimId: String = "",
+    val proComboAnimId: String = "",
+    val proAnimDurationMs: Long = 600L,
+    val proOutTransitionId: String = "",
+    val proInTransitionId: String = "",
+    val proInTransitionDurationMs: Long = 0L
 )
 
 data class V9VideoOverlaySpec(
@@ -377,8 +386,35 @@ object NexoraV9ExportEngine {
                     effChromaColor: Int,
                     sharedOverlays: List<TextureOverlay>,
                     effLutPath: String = "",
-                    effLutIntensity: Float = 1f
+                    effLutIntensity: Float = 1f,
+                    effProFxId: String = ""
                 ): MutableList<Effect> {
+                    val proFx = com.acf.standalone.v9.engine.NexoraProCatalogEngineBridge.resolveFxShaderParams(
+                        fxId = effProFxId,
+                        baseBrightness = effSnap.brightness,
+                        baseContrast = effSnap.contrast,
+                        baseSaturation = effSnap.saturation,
+                        baseWarmth = effSnap.warmth,
+                        baseVignette = effSnap.vignette,
+                        baseSharpness = effSnap.sharpness
+                    )
+                    val eGrain = maxOf(filmGrain, proFx?.filmGrain ?: 0f)
+                    val eGlow = maxOf(dreamyGlow, proFx?.dreamyGlow ?: 0f)
+                    val eBars = cinemaBars || (proFx?.cinemaBars == true)
+                    val eFlash = beatFlash || (proFx?.beatFlash == true)
+                    val eScratches = filmScratches || (proFx?.filmScratches == true)
+                    val eInvert = invertXray || (proFx?.invertXray == true)
+                    val ePixelate = maxOf(pixelate, proFx?.pixelate ?: 0f)
+                    val eComic = comicMode || (proFx?.comicMode == true)
+                    val eKaleido = kaleidoscope || (proFx?.kaleidoscope == true)
+                    val eGrade = if ((proFx?.proGradeId ?: 0) > 0) proFx!!.proGradeId else effGradeId
+                    val eRgb = maxOf(effSnap.rgbSplit, proFx?.rgbSplit ?: 0f)
+                    val eVhs = maxOf(effSnap.vhsAmount, proFx?.vhsAmount ?: 0f)
+                    val eVig = maxOf(effSnap.vignette, proFx?.vignette ?: 0f)
+                    val eSharp = maxOf(effSnap.sharpness, proFx?.sharpness ?: 0f)
+                    val eWarmth = proFx?.warmth ?: effSnap.warmth
+                    val eTint = proFx?.tint ?: effSnap.tint
+                    val eExposure = proFx?.exposure ?: effSnap.exposure
                     val effects = mutableListOf<Effect>()
                     val effBright = effSnap.brightness.coerceIn(-0.9f, 0.9f)
                     if (abs(effBright) > 0.01f) {
@@ -405,56 +441,56 @@ object NexoraV9ExportEngine {
                         )
                     }
                     if (
-                        effSnap.vignette > 0.05f ||
-                        effSnap.rgbSplit > 0.01f ||
-                        effSnap.sharpness > 0.05f ||
+                        eVig > 0.05f ||
+                        eRgb > 0.01f ||
+                        eSharp > 0.05f ||
                         effSnap.chromaKey > 0.05f ||
                         abs(effSnap.highlights) > 0.02f ||
                         abs(effSnap.shadows) > 0.02f ||
-                        effSnap.vhsAmount > 0.02f ||
+                        eVhs > 0.02f ||
                         effMaskType > 0 ||
-                        filmGrain > 0.02f ||
-                        dreamyGlow > 0.02f ||
+                        eGrain > 0.02f ||
+                        eGlow > 0.02f ||
                         videoFadeSec > 0.05f ||
-                        cinemaBars ||
-                        beatFlash ||
-                        effGradeId > 0 ||
-                        filmScratches ||
-                        invertXray ||
-                        pixelate > 0.01f ||
-                        comicMode ||
-                        kaleidoscope ||
+                        eBars ||
+                        eFlash ||
+                        eGrade > 0 ||
+                        eScratches ||
+                        eInvert ||
+                        ePixelate > 0.01f ||
+                        eComic ||
+                        eKaleido ||
                         shakeIntensity > 0.01f ||
                         effOpacity < 0.99f ||
                         abs(whites) > 0.01f ||
                         abs(blacks) > 0.01f ||
                         fade > 0.01f ||
-                        abs(effSnap.warmth) > 0.01f ||
-                        abs(effSnap.tint) > 0.01f ||
-                        abs(effSnap.exposure) > 0.01f
+                        abs(eWarmth) > 0.01f ||
+                        abs(eTint) > 0.01f ||
+                        abs(eExposure) > 0.01f
                     ) {
                         effects.add(
                             NexoraV9CompositeGlEffect(
-                                vignette = effSnap.vignette,
-                                rgbSplit = effSnap.rgbSplit,
-                                sharpness = effSnap.sharpness,
+                                vignette = eVig,
+                                rgbSplit = eRgb,
+                                sharpness = eSharp,
                                 chromaKey = effSnap.chromaKey,
                                 highlights = effSnap.highlights,
                                 shadows = effSnap.shadows,
-                                vhsAmount = effSnap.vhsAmount,
+                                vhsAmount = eVhs,
                                 maskType = effMaskType,
-                                filmGrain = filmGrain,
-                                dreamyGlow = dreamyGlow,
+                                filmGrain = eGrain,
+                                dreamyGlow = eGlow,
                                 videoFadeSec = videoFadeSec,
                                 totalDurationSec = (totalDurationMs / 1000f).coerceAtLeast(0f),
-                                cinemaBars = cinemaBars,
-                                beatFlash = beatFlash,
-                                proGradeId = effGradeId,
-                                filmScratches = filmScratches,
-                                invertXray = invertXray,
-                                pixelate = pixelate,
-                                comicMode = comicMode,
-                                kaleidoscope = kaleidoscope,
+                                cinemaBars = eBars,
+                                beatFlash = eFlash,
+                                proGradeId = eGrade,
+                                filmScratches = eScratches,
+                                invertXray = eInvert,
+                                pixelate = ePixelate,
+                                comicMode = eComic,
+                                kaleidoscope = eKaleido,
                                 shakeIntensity = shakeIntensity,
                                 shakeStartSec = (shakeStartMs.coerceAtLeast(0L) / 1000f),
                                 shakeEndSec = (shakeEndMs.coerceAtLeast(0L) / 1000f),
@@ -471,9 +507,9 @@ object NexoraV9ExportEngine {
                                 whites = whites,
                                 blacks = blacks,
                                 fade = fade,
-                                warmth = effSnap.warmth,
-                                tint = effSnap.tint,
-                                exposure = effSnap.exposure
+                                warmth = eWarmth,
+                                tint = eTint,
+                                exposure = eExposure
                             )
                         )
                     }
@@ -792,14 +828,24 @@ object NexoraV9ExportEngine {
                             effChromaColor = ov?.chromaColorMode ?: chromaColorMode,
                             sharedOverlays = overlays,
                             effLutPath = ov?.lutPath.orEmpty(),
-                            effLutIntensity = ov?.lutIntensity ?: 1f
+                            effLutIntensity = ov?.lutIntensity ?: 1f,
+                            effProFxId = ov?.proFxId.orEmpty()
                         )
                         val exportAnimStack = NexoraAnimationEngine.fromJson(ov?.clipAnimationsJson ?: clipAnimationsJson)
                         val exportFxStack = NexoraEffectsEngine.fromJson(clipEffectsJson)
                         val trType = ov?.outTransitionType ?: "NONE"
                         val trDurMs = (ov?.outTransitionDurationMs ?: 0L).coerceAtLeast(0L)
+                        val proOutTrId = ov?.proOutTransitionId.orEmpty()
+                        val proInTrId = ov?.proInTransitionId.orEmpty()
+                        val proInTrDur = (ov?.proInTransitionDurationMs ?: 0L).coerceAtLeast(0L)
+                        val proInAnimId = ov?.proInAnimId.orEmpty()
+                        val proOutAnimId = ov?.proOutAnimId.orEmpty()
+                        val proComboAnimId = ov?.proComboAnimId.orEmpty()
+                        val proAnimDurMs = (ov?.proAnimDurationMs ?: 600L).coerceAtLeast(200L)
+                        val hasProAnim = proInAnimId.isNotBlank() || proOutAnimId.isNotBlank() || proComboAnimId.isNotBlank()
+                        val hasProTr = (proOutTrId.isNotBlank() && trDurMs > 0L) || (proInTrId.isNotBlank() && proInTrDur > 0L)
                         val hasOutTransition = trType != "NONE" && trDurMs > 0L
-                        if (exportAnimStack.isNotEmpty() || exportFxStack.isNotEmpty() || hasOutTransition) {
+                        if (exportAnimStack.isNotEmpty() || exportFxStack.isNotEmpty() || hasOutTransition || hasProAnim || hasProTr) {
                             clipVideoEffects.add(object : MatrixTransformation {
                                 override fun getMatrix(presentationTimeUs: Long): android.graphics.Matrix {
                                     val tMs = (presentationTimeUs / 1000L).coerceAtLeast(0L)
@@ -809,20 +855,41 @@ object NexoraV9ExportEngine {
                                         clipStartMs = 0L,
                                         clipEndMs = scaledClipDurMs.coerceAtLeast(100L)
                                     )
+                                    val proAf = if (hasProAnim) {
+                                        NexoraProCatalogEngineBridge.evaluateCombinedAnimations(
+                                            inAnimId = proInAnimId,
+                                            outAnimId = proOutAnimId,
+                                            comboAnimId = proComboAnimId,
+                                            localMs = tMs,
+                                            clipDurMs = scaledClipDurMs.coerceAtLeast(400L),
+                                            animDurMs = proAnimDurMs
+                                        )
+                                    } else V9ClipAnimFrame()
                                     val fxu = NexoraEffectsEngine.evaluateStack(exportFxStack, tMs)
-                                    val trProg = if (hasOutTransition) {
+                                    val proOutTr = if (proOutTrId.isNotBlank() && trDurMs > 0L) {
+                                        NexoraABTransitionPlanner.evaluateOutgoing(proOutTrId, tMs, scaledClipDurMs, trDurMs)?.frame
+                                    } else null
+                                    val proInTr = if (proInTrId.isNotBlank() && proInTrDur > 0L) {
+                                        NexoraABTransitionPlanner.evaluateIncoming(proInTrId, tMs, scaledClipDurMs, proInTrDur)?.frame
+                                    } else null
+                                    val trProg = if (proOutTr == null && hasOutTransition) {
                                         NexoraTransitionMath.calculateTransitionProgress(tMs, scaledClipDurMs, trDurMs)
                                     } else 0f
                                     val tr = NexoraTransitionMath.evaluateOutTransition(trType, trProg)
+                                    val trScale = (proOutTr?.scale ?: 1f) * (proInTr?.scale ?: 1f) * (if (proOutTr == null) tr.scale else 1f)
+                                    val trRot = (proOutTr?.rotationDeg ?: 0f) + (proInTr?.rotationDeg ?: 0f) + (if (proOutTr == null) tr.rotDeg else 0f)
+                                    val trTx = (proOutTr?.shiftX ?: 0f) + (proInTr?.shiftX ?: 0f) + (if (proOutTr == null) tr.txNorm else 0f)
+                                    val flipXMul = (if (proOutTr?.flipX == true || proInTr?.flipX == true) -1f else 1f)
+                                    val flipYMul = (if (proOutTr?.flipY == true || proInTr?.flipY == true) -1f else 1f)
                                     return android.graphics.Matrix().apply {
                                         postScale(
-                                            (af.scaleX * fxu.shakeZoom * tr.scale).coerceIn(0.1f, 4f),
-                                            (af.scaleY * fxu.shakeZoom * tr.scale).coerceIn(0.1f, 4f)
+                                            (af.scaleX * proAf.zoom * fxu.shakeZoom * trScale).coerceIn(0.1f, 4f) * flipXMul,
+                                            (af.scaleY * proAf.zoom * fxu.shakeZoom * trScale).coerceIn(0.1f, 4f) * flipYMul
                                         )
-                                        postRotate(af.rotZDeg + fxu.shakeRot + tr.rotDeg)
+                                        postRotate(af.rotZDeg + proAf.rotDeg + fxu.shakeRot + trRot)
                                         postTranslate(
-                                            (((af.txPx + fxu.shakeX) / 540f) + tr.txNorm).coerceIn(-2f, 2f),
-                                            ((-(af.tyPx + fxu.shakeY) / 960f) + tr.tyNorm).coerceIn(-2f, 2f)
+                                            (((af.txPx + proAf.txPx + fxu.shakeX) / 540f) + trTx).coerceIn(-2f, 2f),
+                                            ((-(af.tyPx + proAf.tyPx + fxu.shakeY) / 960f) + (if (proOutTr == null) tr.tyNorm else 0f)).coerceIn(-2f, 2f)
                                         )
                                     }
                                 }
@@ -919,7 +986,8 @@ object NexoraV9ExportEngine {
                         effChromaColor = chromaColorMode,
                         sharedOverlays = overlays,
                         effLutPath = (clipOverrides[clips.firstOrNull()?.id] ?: clipOverrides.values.firstOrNull())?.lutPath.orEmpty(),
-                        effLutIntensity = (clipOverrides[clips.firstOrNull()?.id] ?: clipOverrides.values.firstOrNull())?.lutIntensity ?: 1f
+                        effLutIntensity = (clipOverrides[clips.firstOrNull()?.id] ?: clipOverrides.values.firstOrNull())?.lutIntensity ?: 1f,
+                        effProFxId = (clipOverrides[clips.firstOrNull()?.id] ?: clipOverrides.values.firstOrNull())?.proFxId.orEmpty()
                     )
                     val singleMime = NexoraMediaSourceRouter.resolveMimeType(context, videoUri, "")
                     val singleIsImage = NexoraMediaSourceRouter.isImageClipForExport(

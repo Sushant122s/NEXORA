@@ -69,6 +69,12 @@ object NexoraExtrasPersistence {
                         put("enhanceVoice", ex.enhanceVoice)
                         put("audioPan", ex.audioPan.toDouble())
                         put("audioPitch", ex.audioPitch.toDouble())
+                        put("proFxId", ex.proFxId)
+                        put("proInAnimId", ex.proInAnimId)
+                        put("proOutAnimId", ex.proOutAnimId)
+                        put("proComboAnimId", ex.proComboAnimId)
+                        put("proOutTransitionId", ex.proOutTransitionId)
+                        put("proTransitionDurationMs", ex.proTransitionDurationMs)
                     }
                 )
             }
@@ -164,7 +170,13 @@ object NexoraExtrasPersistence {
                     reduceNoise = o.optBoolean("reduceNoise", false),
                     enhanceVoice = o.optBoolean("enhanceVoice", false),
                     audioPan = o.optDouble("audioPan", 0.0).toFloat(),
-                    audioPitch = o.optDouble("audioPitch", 1.0).toFloat()
+                    audioPitch = o.optDouble("audioPitch", 1.0).toFloat(),
+                    proFxId = o.optString("proFxId", ""),
+                    proInAnimId = o.optString("proInAnimId", ""),
+                    proOutAnimId = o.optString("proOutAnimId", ""),
+                    proComboAnimId = o.optString("proComboAnimId", ""),
+                    proOutTransitionId = o.optString("proOutTransitionId", ""),
+                    proTransitionDurationMs = o.optLong("proTransitionDurationMs", 500L).coerceIn(100L, 3000L)
                 )
             }
 
