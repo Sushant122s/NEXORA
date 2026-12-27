@@ -43,7 +43,7 @@ fun NexoraUpdateBannerHost(modifier: Modifier = Modifier) {
         Row(
             modifier = modifier
                 .fillMaxWidth()
-                .background(Color(0xFF1A2233), RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(NexoraTheme.RadiusMd))
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -51,18 +51,18 @@ fun NexoraUpdateBannerHost(modifier: Modifier = Modifier) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "NEXORA v${info.versionName} available",
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Tap Update to download & install",
-                    color = Color(0xFFB0BEC5),
+                    text = "SHA-256 & signature verified update ready",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp
                 )
             }
             TextButton(onClick = { dismissed = true }) {
-                Text("Later", color = Color(0xFF90A4AE), fontSize = 12.sp)
+                Text("Later", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
             Button(
                 onClick = { showDialog = true },
@@ -97,13 +97,13 @@ fun NexoraUpdateSettingsCard() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFF141821), RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(NexoraTheme.RadiusLg))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
             text = "App Updates",
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onSurface,
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold
         )
@@ -113,10 +113,10 @@ fun NexoraUpdateSettingsCard() {
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Auto check for updates", color = Color.White, fontSize = 13.sp)
+                Text("Auto check for updates", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
                 Text(
-                    "Checks once daily when NEXORA opens",
-                    color = Color(0xFF8A94A6),
+                    "Checks once daily over HTTPS (SHA-256 + cert verified)",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp
                 )
             }
@@ -136,7 +136,7 @@ fun NexoraUpdateSettingsCard() {
         ) {
             Text(
                 text = statusText,
-                color = Color(0xFFB0BEC5),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 modifier = Modifier.weight(1f)
             )
@@ -199,15 +199,29 @@ private fun NexoraUpdateDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(info.notes)
+                if (info.sha256.length == 64) {
+                    Text(
+                        "SHA-256: ${info.sha256.take(16)}…",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp
+                    )
+                }
                 if (downloading) {
                     LinearProgressIndicator(
                         progress = { progress / 100f },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Text("Downloading... $progress%", fontSize = 12.sp)
+                    Text("Downloading & verifying... $progress%", fontSize = 12.sp)
+                }
+                if (downloadedApk != null) {
+                    Text(
+                        "Verified: SHA-256 & release signing certificate match.",
+                        color = NexoraTheme.SuccessGreen,
+                        fontSize = 12.sp
+                    )
                 }
                 errorMsg?.let {
-                    Text(it, color = Color(0xFFEF5350), fontSize = 12.sp)
+                    Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                 }
             }
         },

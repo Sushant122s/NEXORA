@@ -18,9 +18,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,9 +38,24 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.acf.standalone.v9.engine.AiCapabilityBucket
+import com.acf.standalone.v9.engine.NexoraAiLabCatalog
+import com.acf.standalone.v9.engine.NexoraAppPrefs
 import com.acf.standalone.v9.engine.NexoraCrashReporter
+import com.acf.standalone.v9.engine.NexoraFormatPreset
+import com.acf.standalone.v9.engine.NexoraProjectPassport
+import com.acf.standalone.v9.engine.NexoraProjectSortFilter
+import com.acf.standalone.v9.engine.NexoraThemeMode
+import com.acf.standalone.v9.engine.NexoraUpdateManager
 import com.acf.standalone.v9.engine.NexoraV9AiConfig
+import com.acf.standalone.v9.engine.NexoraV9AppSettings
 import com.acf.standalone.v9.engine.NexoraV9RealMediaTools
+import com.acf.standalone.v9.engine.ProjectFilterMode
+import com.acf.standalone.v9.engine.ProjectSortMode
+import com.acf.standalone.v9.engine.UnifiedProjectRecord
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -56,22 +68,16 @@ data class NexoraToolItem(
     val accent: Color
 )
 
-private val allTools = listOf(
+private val studioTools = listOf(
+    NexoraToolItem("new_video", "Video Editor", "Pro", "🎬", NexoraTheme.AccentCyan),
+    NexoraToolItem("edit_photo", "Photo Editor", "Quick", "🖼️", Color(0xFF38BDF8)),
+    NexoraToolItem("shoot", "Shoot & Record", "Cam", "🎥", Color(0xFFF43F5E)),
     NexoraToolItem("autocut", "AutoCut", "Offline", "⚡", NexoraTheme.AccentCyan),
-    NexoraToolItem("retouch", "Retouch", "Live", "✨", Color(0xFFA855F7)),
-    NexoraToolItem("ai_gen", "AI Generator", "BYOK", "🤖", Color(0xFFEC4899)),
-    NexoraToolItem("photo_tools", "Photo tools", "Quick", "🖼️", Color(0xFF38BDF8)),
-    NexoraToolItem("shoot", "Shoot & record", "Cam", "🎥", Color(0xFFF43F5E)),
-    NexoraToolItem("auto_enhance", "Auto enhance", "HD", "🪄", Color(0xFF10B981)),
-    NexoraToolItem("cover_maker", "Cover maker", "Frame", "🗂️", Color(0xFFF59E0B)),
-    NexoraToolItem("auto_captions", "Auto captions", "CC", "💬", Color(0xFF818CF8)),
-    NexoraToolItem("ai_clipper", "AI clipper", "Smart", "✂️", Color(0xFF06B6D4)),
-    NexoraToolItem("remove_bg", "Remove BG", "Cut", "👤", Color(0xFF14B8A6)),
-    NexoraToolItem("ai_photo", "AI photo edit", "Edit", "🎨", Color(0xFFC084FC)),
-    NexoraToolItem("space", "Space", "Local", "💾", Color(0xFF60A5FA)),
-    NexoraToolItem("extract_audio", "Extract audio", "New", "🎵", Color(0xFFFB7185)),
-    NexoraToolItem("compress", "Compress", "New", "📦", Color(0xFF34D399)),
-    NexoraToolItem("video_gif", "Video to GIF", "New", "🎞️", Color(0xFFFBBF24))
+    NexoraToolItem("auto_enhance", "Auto Enhance", "Color", "✨", Color(0xFF10B981)),
+    NexoraToolItem("cover_maker", "Cover Maker", "PNG", "🗂️", Color(0xFFF59E0B)),
+    NexoraToolItem("extract_audio", "Extract Audio", "M4A", "🎵", Color(0xFFFB7185)),
+    NexoraToolItem("compress", "Compress", "Export", "📦", Color(0xFF34D399)),
+    NexoraToolItem("retouch", "Retouch", "Live", "🪄", Color(0xFFA855F7))
 )
 
 private var lastNexoraHomeToast: Toast? = null
@@ -81,25 +87,44 @@ private fun showSingleHomeToast(context: Context, msg: String) {
 }
 
 enum class HomeTab(val label: String, val icon: String) {
-    EDIT("Edit", "✂️"),
-    TEMPLATES("Templates", "🎬"),
-    AI_LAB("AI Lab", "🤖"),
+    HOME("Home", "🏠"),
+    CREATE("Create", "＋"),
     PROJECTS("Projects", "📁"),
-    ME("Me", "👤")
+    AI_LAB("AI Lab", "✦"),
+    ME("Me", "👤");
+
+    companion object {
+        fun fromExtra(value: String?): HomeTab = when (value?.uppercase(Locale.US)) {
+            "CREATE", "TEMPLATES" -> CREATE
+            "PROJECTS" -> PROJECTS
+            "AI_LAB", "AI" -> AI_LAB
+            "ME", "SETTINGS", "PROFILE" -> ME
+            else -> HOME
+        }
+    }
 }
 
 @Composable
 fun NexoraV9HomeHub(
+    initialTab: HomeTab = HomeTab.HOME,
+    initialAction: String? = null,
     onBack: () -> Unit,
+    onOpenAiChat: () -> Unit = onBack,
+    onOpenAccountSettings: () -> Unit = onBack,
     onOpenWorkspace: (uri: Uri, toolId: String, label: String) -> Unit,
-    onPrefsChanged: (com.acf.standalone.v9.engine.NexoraAppPrefs) -> Unit = {}
+    onPrefsChanged: (NexoraAppPrefs) -> Unit = {}
 ) {
     val context = LocalContext.current
-    var appPrefs by remember { mutableStateOf(com.acf.standalone.v9.engine.NexoraV9AppSettings.load(context)) }
-    var activeTab by remember { mutableStateOf(HomeTab.EDIT) }
+    val cs = MaterialTheme.colorScheme
+
+    var appPrefs by remember { mutableStateOf(NexoraV9AppSettings.load(context)) }
+    var activeTab by remember { mutableStateOf(initialTab) }
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var projectsQuery by remember { mutableStateOf("") }
+    var projectFilter by remember { mutableStateOf(ProjectFilterMode.ALL) }
+    var projectSort by remember { mutableStateOf(ProjectSortMode.RECENT) }
+
     var showAiDialog by remember { mutableStateOf(false) }
     var showSpaceDialog by remember { mutableStateOf(false) }
     var showCrashDialog by remember { mutableStateOf(false) }
@@ -108,22 +133,74 @@ fun NexoraV9HomeHub(
     var showCatalogBrowser by remember { mutableStateOf(false) }
     var showOnboarding by remember { mutableStateOf(!appPrefs.onboardingCompleted) }
     var crashTick by remember { mutableIntStateOf(0) }
+    var cacheBytes by remember { mutableLongStateOf(0L) }
 
-    fun updatePrefs(next: com.acf.standalone.v9.engine.NexoraAppPrefs) {
-        appPrefs = next
-        com.acf.standalone.v9.engine.NexoraV9AppSettings.save(context, next)
-        onPrefsChanged(next)
-    }
-    var showAiGenDialog by remember { mutableStateOf(false) }
     var coverBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var inspectInfo by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingToolId by remember { mutableStateOf("new_video") }
     var aiConnected by remember { mutableStateOf(NexoraV9AiConfig.isEnabled(context)) }
     var draftsTick by remember { mutableIntStateOf(0) }
-    var pendingDeleteDraft by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingDeleteProject by remember { mutableStateOf<UnifiedProjectRecord?>(null) }
+    var pendingRenameProject by remember { mutableStateOf<UnifiedProjectRecord?>(null) }
+    var passportPreview by remember { mutableStateOf<NexoraProjectPassport?>(null) }
     var showClearAllDraftsDialog by remember { mutableStateOf(false) }
 
+    fun updatePrefs(next: NexoraAppPrefs) {
+        appPrefs = next
+        NexoraV9AppSettings.save(context, next)
+        onPrefsChanged(next)
+    }
+
+    LaunchedEffect(draftsTick, activeTab) {
+        if (activeTab == HomeTab.ME || activeTab == HomeTab.HOME) {
+            cacheBytes = withContext(Dispatchers.IO) {
+                NexoraV9AppSettings.computeCacheSizeBytes(context)
+            }
+        }
+    }
+
     val recentDrafts = remember(draftsTick) { NexoraV9AiConfig.getRecentDrafts(context) }
+    val savedDraftFiles = remember(draftsTick) { NexoraProjectDraftManager.listDrafts(context) }
+    val unifiedProjects = remember(recentDrafts, savedDraftFiles) {
+        val list = mutableListOf<UnifiedProjectRecord>()
+        savedDraftFiles.forEach { d ->
+            list += UnifiedProjectRecord(
+                key = "file:${d.file.absolutePath}",
+                title = d.displayName,
+                savedAtMs = d.savedAtMs,
+                clipCount = d.clipCount,
+                sizeBytes = d.sizeBytes,
+                isSavedDraftFile = true,
+                filePath = d.file.absolutePath
+            )
+        }
+        recentDrafts.forEach { (uriStr, label, ts) ->
+            list += UnifiedProjectRecord(
+                key = "uri:$uriStr",
+                title = label,
+                savedAtMs = ts,
+                clipCount = 1,
+                sizeBytes = 0L,
+                isSavedDraftFile = false,
+                uriString = uriStr
+            )
+        }
+        list
+    }
+
+    // Account summary from shared session store (read-only; never exposes tokens/keys)
+    val accountSummary = remember {
+        val sp = context.getSharedPreferences("nexora_v8_session_store", Context.MODE_PRIVATE)
+        val uid = sp.getString("active_uid", "").orEmpty()
+        val email = sp.getString("active_email", "").orEmpty()
+        val name = sp.getString("active_name", "").orEmpty()
+        val isOffline = uid.isBlank() || uid.startsWith("offline_")
+        Triple(
+            if (isOffline) "Offline Creator" else name.ifBlank { email.substringBefore("@").ifBlank { "NEXORA User" } },
+            if (isOffline) "Local Studio Mode (No account required)" else email.ifBlank { "Signed-in account" },
+            isOffline
+        )
+    }
 
     fun handlePickedMedia(uri: Uri, toolId: String) {
         try {
@@ -144,7 +221,7 @@ fun NexoraV9HomeHub(
             "cover_maker" -> {
                 val bmp = extractVideoFrame(context, uri)
                 if (bmp != null) coverBitmap = bmp
-                else Toast.makeText(context, "Frame extract nahi hua", Toast.LENGTH_SHORT).show()
+                else showSingleHomeToast(context, "Could not extract a frame from this video.")
             }
             "extract_audio" -> {
                 showSingleHomeToast(context, "Extracting audio (.m4a)...")
@@ -153,17 +230,17 @@ fun NexoraV9HomeHub(
                     android.os.Handler(android.os.Looper.getMainLooper()).post {
                         result.onSuccess { outFile ->
                             val sizeKb = (outFile.length() / 1024L).coerceAtLeast(1L)
-                            inspectInfo = "Audio Extracted" to "Saved real M4A file:\n${outFile.name}\nSize: ${sizeKb} KB\nPath: ${outFile.parent}"
+                            inspectInfo = "Audio Extracted" to "Saved M4A file:\n${outFile.name}\nSize: ${sizeKb} KB\nFolder: ${outFile.parent}"
                             showSingleHomeToast(context, "Saved: ${outFile.name}")
                         }.onFailure { err ->
-                            inspectInfo = "Audio Extract Failed" to (err.localizedMessage ?: "Unknown error while extracting audio")
-                            showSingleHomeToast(context, "Audio extract failed")
+                            inspectInfo = "Audio Extract Failed" to (err.localizedMessage ?: "Unknown error while extracting audio.")
+                            showSingleHomeToast(context, "Audio extraction failed")
                         }
                     }
                 }.start()
             }
             "compress" -> {
-                showSingleHomeToast(context, "Opening exporter (set 480P/720P, HEVC or lower bitrate)")
+                showSingleHomeToast(context, "Opening exporter — select 480P/720P or HEVC to reduce size")
                 onOpenWorkspace(uri, toolId, name)
             }
             else -> onOpenWorkspace(uri, toolId, name)
@@ -191,14 +268,20 @@ fun NexoraV9HomeHub(
         when (toolId) {
             "shoot" -> {
                 try {
-                    val intent = Intent(MediaStore.ACTION_VIDEO_CAPTURE)
-                    cameraLauncher.launch(intent)
-                } catch (e: Exception) {
-                    Toast.makeText(context, "Camera app nahi mila", Toast.LENGTH_SHORT).show()
+                    cameraLauncher.launch(Intent(MediaStore.ACTION_VIDEO_CAPTURE))
+                } catch (_: Exception) {
+                    showSingleHomeToast(context, "No camera app found on this device.")
                 }
             }
             "space" -> showSpaceDialog = true
-            "ai_gen" -> showAiGenDialog = true
+            "ai_chat" -> onOpenAiChat()
+            "gemini_chat" -> {
+                if (!aiConnected) {
+                    showAiDialog = true
+                } else {
+                    videoPicker.launch(arrayOf("video/*"))
+                }
+            }
             "photo_tools", "remove_bg", "ai_photo", "edit_photo" -> {
                 imagePicker.launch(arrayOf("image/*"))
             }
@@ -208,303 +291,648 @@ fun NexoraV9HomeHub(
         }
     }
 
-    val obsidian = NexoraTheme.BgObsidian
-    val surface = NexoraTheme.SurfaceCard
+    fun openUnifiedProject(item: UnifiedProjectRecord) {
+        if (!item.uriString.isNullOrBlank()) {
+            onOpenWorkspace(Uri.parse(item.uriString), "resume", item.title)
+        } else if (!item.filePath.isNullOrBlank()) {
+            val f = File(item.filePath)
+            val firstUriStr = runCatching {
+                val root = org.json.JSONObject(f.readText())
+                root.optJSONArray("clips")?.optJSONObject(0)?.optString("uri").orEmpty()
+            }.getOrDefault("")
+            if (firstUriStr.isNotBlank()) {
+                onOpenWorkspace(Uri.parse(firstUriStr), "resume", item.title)
+            } else {
+                showSingleHomeToast(context, "Draft has no linked clip URI. Inspect Passport for details.")
+            }
+        }
+    }
+
+    LaunchedEffect(initialAction) {
+        if (initialAction == "catalog") showCatalogBrowser = true
+    }
+
     val heroGradient = Brush.linearGradient(
-        colors = listOf(Color(0xFF1E1B4B), Color(0xFF6D28D9), Color(0xFF0284C7))
+        colors = listOf(Color(0xFF0F172A), Color(0xFF1E1B4B), Color(0xFF0E7490))
     )
+    val installedVerName = remember { NexoraUpdateManager.getInstalledVersionName(context) }
+    val installedVerCode = remember { NexoraUpdateManager.getInstalledVersionCode(context) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(obsidian)
+            .background(cs.background)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
+        // Global OTA update banner (visible across all tabs)
         NexoraUpdateBannerHost(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-    // === MAIN CONTENT AREA ===
+
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (activeTab) {
-                HomeTab.EDIT -> {
+                HomeTab.HOME -> {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
                     ) {
-                        // Top Gradient Header (matching screenshot layout + dark NEXORA colors)
-                        Box(
+                        // Top Studio Header
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(heroGradient)
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(cs.surfaceVariant)
+                                        .clickable(onClick = onBack),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(32.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.Black.copy(alpha = 0.25f))
-                                                .clickable(onClick = onBack),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text("←", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                                        }
-                                        Text(
-                                            text = "NEXORA",
-                                            color = Color.White,
-                                            fontSize = 18.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            letterSpacing = 1.sp
-                                        )
-                                    }
-
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(16.dp))
-                                                .background(if (aiConnected) Color(0xFF0E7490) else Color.Black.copy(alpha = 0.3f))
-                                                .border(1.dp, if (aiConnected) NexoraTheme.AccentCyan else Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
-                                                .clickable { showAiDialog = true }
-                                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                                        ) {
-                                            Text(
-                                                text = if (aiConnected) "AI ON" else "AI Key",
-                                                color = Color.White,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .size(32.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.Black.copy(alpha = 0.3f))
-                                                .clickable { searchOpen = !searchOpen },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text("🔍", fontSize = 13.sp)
-                                        }
-                                    }
+                                    Text("←", color = cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                                 }
-
-                                if (searchOpen) {
-                                    OutlinedTextField(
-                                        value = searchQuery,
-                                        onValueChange = { searchQuery = it },
-                                        placeholder = { Text("Search tools or drafts...", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp) },
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedTextColor = Color.White,
-                                            unfocusedTextColor = Color.White,
-                                            focusedBorderColor = NexoraTheme.AccentCyan,
-                                            unfocusedBorderColor = Color.White.copy(alpha = 0.4f)
-                                        )
-                                    )
-                                }
-
                                 Column {
-                                    Text("Video create", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
                                     Text(
-                                        text = "Get started ›",
-                                        color = Color.White,
-                                        fontSize = 22.sp,
-                                        fontWeight = FontWeight.Bold
+                                        text = NexoraBrand.PRODUCT_NAME,
+                                        color = cs.onBackground,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 1.sp
                                     )
+                                    Text(
+                                        text = "v$installedVerName • ${if (accountSummary.third) "Offline" else "Signed In"}",
+                                        color = cs.onSurfaceVariant,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(NexoraTheme.RadiusPill))
+                                        .background(if (aiConnected) cs.primary.copy(alpha = 0.18f) else cs.surfaceVariant)
+                                        .border(NexoraTheme.Hairline, if (aiConnected) cs.primary else cs.outlineVariant, RoundedCornerShape(NexoraTheme.RadiusPill))
+                                        .clickable { showAiDialog = true }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = if (aiConnected) "AI Ready" else "Add AI Key",
+                                        color = if (aiConnected) cs.primary else cs.onSurfaceVariant,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(cs.surfaceVariant)
+                                        .clickable { searchOpen = !searchOpen },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("🔍", fontSize = 13.sp)
                                 }
                             }
                         }
 
                         Column(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            // 2 Main Action Cards: New video + Edit photo
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1.25f)
-                                        .height(92.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(
-                                            Brush.linearGradient(listOf(Color(0xFF7C3AED), Color(0xFF2563EB)))
-                                        )
-                                        .clickable { launchTool("new_video") },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(30.dp)
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(Color.White.copy(alpha = 0.22f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text("+", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                        }
-                                        Text("New video", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
+                            if (searchOpen) {
+                                OutlinedTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    placeholder = { Text("Search tools or projects...", fontSize = 13.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
 
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(92.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(surface)
-                                        .border(1.dp, Color(0xFF273043), RoundedCornerShape(16.dp))
-                                        .clickable { launchTool("edit_photo") }
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(6.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(Color(0xFF0E7490))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    ) {
-                                        Text("Tools", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                            // Primary Hero Card
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(NexoraTheme.RadiusLg))
+                                    .background(heroGradient)
+                                    .padding(18.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            NexoraBrand.TAGLINE,
+                                            color = Color.White.copy(alpha = 0.8f),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Text(
+                                            "Start a new edit",
+                                            color = Color.White,
+                                            fontSize = 22.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
                                     }
-                                    Column(
-                                        modifier = Modifier.align(Alignment.Center),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Text("🖼️", fontSize = 22.sp)
-                                        Text("Edit photo", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        Button(
+                                            onClick = { launchTool("new_video") },
+                                            modifier = Modifier.weight(1.2f).height(44.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = NexoraTheme.AccentCyan,
+                                                contentColor = Color(0xFF041016)
+                                            ),
+                                            shape = RoundedCornerShape(NexoraTheme.RadiusMd)
+                                        ) {
+                                            Text("+ New Video", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { launchTool("edit_photo") },
+                                            modifier = Modifier.weight(1f).height(44.dp),
+                                            shape = RoundedCornerShape(NexoraTheme.RadiusMd),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                                        ) {
+                                            Text("Edit Photo", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                        }
                                     }
                                 }
                             }
 
-                            // Recent Drafts Strip
-                            val filteredDrafts = recentDrafts.filter {
+                            // Continue Editing / Recent Projects with Async Thumbnails
+                            val homeRecent = recentDrafts.filter {
                                 searchQuery.isBlank() || it.second.contains(searchQuery, ignoreCase = true)
                             }
-                            if (filteredDrafts.isNotEmpty()) {
+                            if (homeRecent.isNotEmpty()) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("Recent projects", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("Continue Editing", color = cs.onBackground, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                         Text(
                                             "See all ›",
-                                            color = NexoraTheme.AccentCyan,
+                                            color = cs.primary,
                                             fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier.clickable { activeTab = HomeTab.PROJECTS }
                                         )
                                     }
                                     Row(
                                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        filteredDrafts.take(6).forEach { (uriStr, label, ts) ->
-                                            val dateStr = remember(ts) {
-                                                SimpleDateFormat("MMdd", Locale.getDefault()).format(Date(ts))
+                                        homeRecent.take(6).forEach { (uriStr, label, ts) ->
+                                            var thumb by remember(uriStr) { mutableStateOf<Bitmap?>(null) }
+                                            LaunchedEffect(uriStr) {
+                                                thumb = withContext(Dispatchers.IO) {
+                                                    extractVideoFrame(context, Uri.parse(uriStr))
+                                                }
                                             }
-                                            Box(
+                                            val dateStr = remember(ts) {
+                                                SimpleDateFormat("dd MMM", Locale.US).format(Date(ts))
+                                            }
+                                            Column(
                                                 modifier = Modifier
-                                                    .size(width = 76.dp, height = 76.dp)
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .background(NexoraTheme.SurfaceRaised)
-                                                    .border(NexoraTheme.Hairline, NexoraTheme.BorderHairline, RoundedCornerShape(12.dp))
-                                                    .clickable {
-                                                        onOpenWorkspace(Uri.parse(uriStr), "resume", label)
-                                                    }
-                                                    .padding(6.dp)
+                                                    .width(104.dp)
+                                                    .clip(RoundedCornerShape(NexoraTheme.RadiusMd))
+                                                    .background(cs.surface)
+                                                    .border(NexoraTheme.Hairline, cs.outlineVariant, RoundedCornerShape(NexoraTheme.RadiusMd))
+                                                    .clickable { onOpenWorkspace(Uri.parse(uriStr), "resume", label) }
                                             ) {
-                                                Text("🎬", fontSize = 20.sp, modifier = Modifier.align(Alignment.Center))
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(18.dp)
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(Color(0xCCEF4444))
-                                                        .align(Alignment.TopEnd)
-                                                        .clickable { pendingDeleteDraft = uriStr to label },
+                                                        .fillMaxWidth()
+                                                        .height(68.dp)
+                                                        .background(cs.surfaceVariant),
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    Text("✕", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                                    val bmp = thumb
+                                                    if (bmp != null) {
+                                                        Image(
+                                                            bitmap = bmp.asImageBitmap(),
+                                                            contentDescription = label,
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier.fillMaxSize()
+                                                        )
+                                                    } else {
+                                                        Text("🎬", fontSize = 20.sp)
+                                                    }
                                                 }
-                                                Text(
-                                                    text = "$dateStr-$label",
-                                                    color = Color.White.copy(alpha = 0.9f),
-                                                    fontSize = 8.sp,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.align(Alignment.BottomStart)
-                                                )
+                                                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                                                    Text(label, color = cs.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text(dateStr, color = cs.onSurfaceVariant, fontSize = 9.sp)
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
 
-                            // 3-Column Working Tool Grid
-                            val filteredTools = allTools.filter {
+                            // Quick Editing Tools (filtered)
+                            val filteredTools = studioTools.filter {
                                 searchQuery.isBlank() || it.title.contains(searchQuery, ignoreCase = true)
                             }
-                            Text("Tools", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Quick Tools", color = cs.onBackground, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                 filteredTools.chunked(3).forEach { rowItems ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         rowItems.forEach { tool ->
-                                            Box(
+                                            Column(
                                                 modifier = Modifier
                                                     .weight(1f)
-                                                    .clip(RoundedCornerShape(14.dp))
-                                                    .background(surface)
-                                                    .border(1.dp, Color(0xFF232B3E), RoundedCornerShape(14.dp))
+                                                    .clip(RoundedCornerShape(NexoraTheme.RadiusMd))
+                                                    .background(cs.surface)
+                                                    .border(NexoraTheme.Hairline, cs.outlineVariant, RoundedCornerShape(NexoraTheme.RadiusMd))
                                                     .clickable { launchTool(tool.id) }
                                                     .padding(vertical = 12.dp, horizontal = 6.dp),
-                                                contentAlignment = Alignment.Center
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(5.dp)
                                             ) {
-                                                Column(
-                                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(34.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(tool.accent.copy(alpha = 0.14f)),
+                                                    contentAlignment = Alignment.Center
                                                 ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(34.dp)
-                                                            .clip(RoundedCornerShape(10.dp))
-                                                            .background(tool.accent.copy(alpha = 0.16f)),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Text(tool.icon, fontSize = 16.sp)
-                                                    }
-                                                    Text(
-                                                        text = tool.title,
-                                                        color = Color(0xFFE2E8F0),
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.Medium,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        textAlign = TextAlign.Center
-                                                    )
-                                                    Text(
-                                                        text = tool.badge,
-                                                        color = tool.accent,
-                                                        fontSize = 9.sp,
-                                                        fontWeight = FontWeight.SemiBold
-                                                    )
+                                                    Text(tool.icon, fontSize = 16.sp)
                                                 }
+                                                Text(
+                                                    tool.title,
+                                                    color = cs.onSurface,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    textAlign = TextAlign.Center
+                                                )
+                                                Text(tool.badge, color = tool.accent, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
                                             }
                                         }
-                                        repeat(3 - rowItems.size) {
-                                            Spacer(modifier = Modifier.weight(1f))
+                                        repeat(3 - rowItems.size) { Spacer(modifier = Modifier.weight(1f)) }
+                                    }
+                                }
+                            }
+
+                            // Creative Resources (450 Pro Presets)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(NexoraTheme.RadiusLg))
+                                    .background(cs.surface)
+                                    .border(NexoraTheme.Hairline, cs.outlineVariant, RoundedCornerShape(NexoraTheme.RadiusLg))
+                                    .clickable { showCatalogBrowser = true }
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("Creative Library · 450 Presets", color = cs.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    Text("150 FX • 150 Animations • 150 Transitions + .cube LUT", color = cs.onSurfaceVariant, fontSize = 11.sp)
+                                }
+                                Text("Browse ›", color = cs.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
+
+                            // Storage & Project Status Card
+                            val stat = remember { StatFs(Environment.getDataDirectory().path) }
+                            val freeGb = stat.availableBytes / (1024.0 * 1024.0 * 1024.0)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(NexoraTheme.RadiusMd))
+                                    .background(cs.surface)
+                                    .border(NexoraTheme.Hairline, cs.outlineVariant, RoundedCornerShape(NexoraTheme.RadiusMd))
+                                    .clickable { activeTab = HomeTab.ME }
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("Studio Status & Storage", color = cs.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        "${String.format(Locale.US, "%.1f", freeGb)} GB free • ${unifiedProjects.size} item(s) • Cache ${NexoraV9AppSettings.formatBytes(cacheBytes)}",
+                                        color = cs.onSurfaceVariant,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                Text("Manage ›", color = cs.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                        }
+                    }
+                }
+
+                HomeTab.CREATE -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Create", color = cs.onBackground, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            Text("Choose a workflow or format to start editing offline.", color = cs.onSurfaceVariant, fontSize = 12.sp)
+                        }
+
+                        // Primary Workflows
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CreateActionCard(
+                                title = "New Video",
+                                subtitle = "Multi-track NLE",
+                                icon = "🎬",
+                                accent = NexoraTheme.AccentCyan,
+                                modifier = Modifier.weight(1f),
+                                onClick = { launchTool("new_video") }
+                            )
+                            CreateActionCard(
+                                title = "Edit Photo",
+                                subtitle = "Filters & Adjust",
+                                icon = "🖼️",
+                                accent = Color(0xFF38BDF8),
+                                modifier = Modifier.weight(1f),
+                                onClick = { launchTool("edit_photo") }
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CreateActionCard(
+                                title = "Shoot Video",
+                                subtitle = "Device Camera",
+                                icon = "🎥",
+                                accent = Color(0xFFF43F5E),
+                                modifier = Modifier.weight(1f),
+                                onClick = { launchTool("shoot") }
+                            )
+                            CreateActionCard(
+                                title = "Open Draft",
+                                subtitle = "${unifiedProjects.size} saved",
+                                icon = "📂",
+                                accent = Color(0xFF10B981),
+                                modifier = Modifier.weight(1f),
+                                onClick = { activeTab = HomeTab.PROJECTS }
+                            )
+                        }
+
+                        // Multi-Format Social Presets (Real export height saved to prefs)
+                        Text("Format Presets", color = cs.onBackground, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        NexoraFormatPreset.entries.chunked(2).forEach { rowPresets ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                rowPresets.forEach { preset ->
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(NexoraTheme.RadiusMd))
+                                            .background(cs.surface)
+                                            .border(NexoraTheme.Hairline, cs.outlineVariant, RoundedCornerShape(NexoraTheme.RadiusMd))
+                                            .clickable {
+                                                updatePrefs(appPrefs.copy(defaultExportHeight = preset.defaultHeight))
+                                                showSingleHomeToast(context, "Selected ${preset.ratioLabel} (${preset.label})")
+                                                launchTool("new_video")
+                                            }
+                                            .padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(preset.ratioLabel, color = cs.primary, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                                        Text(preset.label, color = cs.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(preset.subtitle, color = cs.onSurfaceVariant, fontSize = 10.sp)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Templates & Pro Catalog
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(NexoraTheme.RadiusMd))
+                                .background(cs.surface)
+                                .border(NexoraTheme.Hairline, cs.outlineVariant, RoundedCornerShape(NexoraTheme.RadiusMd))
+                                .clickable { showCatalogBrowser = true }
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Pro Catalog · 450 Presets", color = cs.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("Browse FX, Animations, Transitions & .cube LUT", color = cs.onSurfaceVariant, fontSize = 11.sp)
+                            }
+                            Text("Open ›", color = cs.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+
+                        // Media & Audio Utilities
+                        Text("Audio & Media Tools", color = cs.onBackground, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        listOf(
+                            Triple("Extract Audio (.m4a)", "Save video audio track to Downloads offline", "extract_audio"),
+                            Triple("Compress Video", "Opens exporter ready for 480P/720P or HEVC", "compress"),
+                            Triple("Cover Frame Maker", "Extract high-quality PNG frame from video", "cover_maker"),
+                            Triple("AutoCut Silence Tool", "Detect silent gaps locally in editor", "autocut")
+                        ).forEach { (title, sub, id) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(NexoraTheme.RadiusMd))
+                                    .background(cs.surface)
+                                    .border(NexoraTheme.Hairline, cs.outlineVariant, RoundedCornerShape(NexoraTheme.RadiusMd))
+                                    .clickable { launchTool(id) }
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(title, color = cs.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(sub, color = cs.onSurfaceVariant, fontSize = 11.sp)
+                                }
+                                Text("Run ›", color = cs.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                HomeTab.PROJECTS -> {
+                    val filteredProjects = remember(unifiedProjects, projectsQuery, projectFilter, projectSort) {
+                        NexoraProjectSortFilter.apply(unifiedProjects, projectsQuery, projectFilter, projectSort)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Projects (${unifiedProjects.size})", color = cs.onBackground, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            Button(
+                                onClick = { launchTool("new_video") },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) { Text("+ New", fontSize = 12.sp) }
+                        }
+
+                        OutlinedTextField(
+                            value = projectsQuery,
+                            onValueChange = { projectsQuery = it },
+                            placeholder = { Text("Search projects by name or path...", fontSize = 12.sp) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        // Filter Chips
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ProjectFilterMode.values().forEach { fm ->
+                                FilterChip(
+                                    selected = projectFilter == fm,
+                                    onClick = { projectFilter = fm },
+                                    label = { Text(fm.label, fontSize = 11.sp) }
+                                )
+                            }
+                        }
+
+                        // Sort Chips
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Sort:", color = cs.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            ProjectSortMode.values().forEach { sm ->
+                                AssistChip(
+                                    onClick = { projectSort = sm },
+                                    label = {
+                                        Text(
+                                            sm.label,
+                                            fontSize = 10.sp,
+                                            fontWeight = if (projectSort == sm) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (projectSort == sm) cs.primary else cs.onSurfaceVariant
+                                        )
+                                    }
+                                )
+                            }
+                        }
+
+                        if (filteredProjects.isEmpty()) {
+                            Column(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    if (unifiedProjects.isEmpty()) "No projects yet. Start editing offline anytime." else "No projects matched your search/filter.",
+                                    color = cs.onSurfaceVariant,
+                                    fontSize = 13.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Button(onClick = { launchTool("new_video") }) {
+                                    Text("Create New Project")
+                                }
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                filteredProjects.forEach { item ->
+                                    val dateStr = remember(item.savedAtMs) {
+                                        SimpleDateFormat("dd MMM, hh:mm a", Locale.US).format(Date(item.savedAtMs))
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(NexoraTheme.RadiusMd))
+                                            .background(cs.surface)
+                                            .border(NexoraTheme.Hairline, cs.outlineVariant, RoundedCornerShape(NexoraTheme.RadiusMd))
+                                            .clickable { openUnifiedProject(item) }
+                                            .padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(item.title, color = cs.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(
+                                                    buildString {
+                                                        append(if (item.isSavedDraftFile) "Saved Draft" else "Recent Media")
+                                                        append(" • ").append(dateStr)
+                                                        if (item.isSavedDraftFile) {
+                                                            append(" • ${item.clipCount} clip(s)")
+                                                            append(" • ${NexoraV9AppSettings.formatBytes(item.sizeBytes)}")
+                                                        }
+                                                    },
+                                                    color = cs.onSurfaceVariant,
+                                                    fontSize = 11.sp
+                                                )
+                                            }
+                                            Text("Open ›", color = cs.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            Text(
+                                                "Passport",
+                                                color = cs.primary,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.clickable {
+                                                    val accessible = if (!item.uriString.isNullOrBlank()) {
+                                                        NexoraProjectDraftManager.isUriAccessible(context, Uri.parse(item.uriString))
+                                                    } else true
+                                                    passportPreview = NexoraProjectPassport.build(
+                                                        projectName = item.title,
+                                                        appVersionName = installedVerName,
+                                                        appVersionCode = installedVerCode,
+                                                        savedAtMs = item.savedAtMs,
+                                                        clipCount = item.clipCount,
+                                                        sizeBytes = item.sizeBytes,
+                                                        missingMediaCount = if (accessible) 0 else 1
+                                                    )
+                                                }
+                                            )
+                                            if (item.isSavedDraftFile && !item.filePath.isNullOrBlank()) {
+                                                Text(
+                                                    "Rename",
+                                                    color = cs.onSurfaceVariant,
+                                                    fontSize = 11.sp,
+                                                    modifier = Modifier.clickable { pendingRenameProject = item }
+                                                )
+                                                Text(
+                                                    "Duplicate",
+                                                    color = cs.onSurfaceVariant,
+                                                    fontSize = 11.sp,
+                                                    modifier = Modifier.clickable {
+                                                        val info = savedDraftFiles.find { it.file.absolutePath == item.filePath }
+                                                        if (info != null && NexoraProjectDraftManager.duplicateDraft(context, info)) {
+                                                            draftsTick++
+                                                            showSingleHomeToast(context, "Draft duplicated")
+                                                        } else {
+                                                            showSingleHomeToast(context, "Duplicate failed")
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                            Text(
+                                                "Delete",
+                                                color = cs.error,
+                                                fontSize = 11.sp,
+                                                modifier = Modifier.clickable { pendingDeleteProject = item }
+                                            )
                                         }
                                     }
                                 }
@@ -513,66 +941,28 @@ fun NexoraV9HomeHub(
                     }
                 }
 
-                HomeTab.TEMPLATES -> {
-                    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Templates", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(heroGradient)
-                                .clickable { showCatalogBrowser = true }
-                                .padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Pro Catalog · 450 Presets", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text("150 FX · 150 Animations · 150 Transitions + .cube LUT", color = Color.White.copy(alpha = 0.88f), fontSize = 11.sp)
-                            }
-                            Text("Browse ›", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Text("Quick local presets — pick your video to apply:", color = NexoraTheme.TextSecondary, fontSize = 12.sp)
-                        val presets = listOf(
-                            "Reel Beat Sync (9:16)" to "autocut",
-                            "Cinematic Slow-Mo" to "auto_enhance",
-                            "Auto Captions Story" to "auto_captions",
-                            "Clean Photo Slideshow" to "edit_photo"
-                        )
-                        presets.forEach { (title, id) ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(surface)
-                                    .border(1.dp, Color(0xFF273043), RoundedCornerShape(14.dp))
-                                    .clickable { launchTool(id) }
-                                    .padding(14.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                Text("Use ›", color = NexoraTheme.AccentCyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-
                 HomeTab.AI_LAB -> {
-                    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("AI Lab", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    val aiEntries = remember { NexoraAiLabCatalog.entries() }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text("AI Lab", color = cs.onBackground, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(NexoraTheme.RadiusLg))
                                 .background(heroGradient)
                                 .padding(16.dp)
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Hybrid AI Mode", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Zero-Cost Hybrid AI Mode", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                                 Text(
-                                    if (aiConnected) "Gemini BYOK active — smart prompt tools enabled."
-                                    else "Offline mode active. Add optional Gemini API key for AI scripts & hooks.",
+                                    if (aiConnected) "Optional Gemini BYOK key active (stored encrypted in Android Keystore). Suggestions require your approval before modifying projects."
+                                    else "Offline mode active. Basic editing works with no account or key. Add your own optional Gemini API key to enable the AI Copilot.",
                                     color = Color.White.copy(alpha = 0.9f),
                                     fontSize = 12.sp
                                 )
@@ -580,87 +970,44 @@ fun NexoraV9HomeHub(
                                     onClick = { showAiDialog = true },
                                     colors = ButtonDefaults.buttonColors(containerColor = Color.Black.copy(alpha = 0.35f))
                                 ) {
-                                    Text(if (aiConnected) "Manage API Key" else "Add AI Key", color = Color.White)
+                                    Text(if (aiConnected) "Manage BYOK Key" else "Configure Optional Key", color = Color.White)
                                 }
                             }
                         }
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(2),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(allTools.filter { it.id in listOf("autocut", "ai_gen", "auto_enhance", "auto_captions", "ai_clipper", "remove_bg") }) { tool ->
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(surface)
-                                        .border(1.dp, Color(0xFF273043), RoundedCornerShape(14.dp))
-                                        .clickable { launchTool(tool.id) }
-                                        .padding(14.dp)
-                                ) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(tool.icon, fontSize = 20.sp)
-                                        Text(tool.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                        Text(tool.badge, color = tool.accent, fontSize = 10.sp)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
 
-                HomeTab.PROJECTS -> {
-                    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("My Projects", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        OutlinedTextField(
-                            value = projectsQuery,
-                            onValueChange = { projectsQuery = it },
-                            placeholder = { Text("Search projects...", fontSize = 12.sp) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        val filteredDrafts = remember(recentDrafts, projectsQuery) {
-                            val q = projectsQuery.trim().lowercase()
-                            if (q.isEmpty()) recentDrafts else recentDrafts.filter { it.second.lowercase().contains(q) }
-                        }
-                        if (filteredDrafts.isEmpty()) {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(
-                                    if (recentDrafts.isEmpty()) "Koi project nahi hai abhi. 'New video' se shuru karo." else "No project matched '$projectsQuery'.",
-                                    color = NexoraTheme.TextMuted,
-                                    fontSize = 13.sp
-                                )
-                            }
-                        } else {
-                            filteredDrafts.forEach { (uriStr, label, ts) ->
-                                val d = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date(ts))
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(surface)
-                                        .clickable { onOpenWorkspace(Uri.parse(uriStr), "resume", label) }
-                                        .padding(12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(label, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(d, color = NexoraTheme.TextSecondary, fontSize = 11.sp)
-                                    }
+                        AiCapabilityBucket.values().forEach { bucket ->
+                            val group = aiEntries.filter { it.bucket == bucket }
+                            if (group.isNotEmpty()) {
+                                val badgeColor = when (bucket) {
+                                    AiCapabilityBucket.AVAILABLE_OFFLINE -> NexoraTheme.SuccessGreen
+                                    AiCapabilityBucket.REQUIRES_BYOK -> NexoraTheme.AccentCyan
+                                    AiCapabilityBucket.PARTIAL -> NexoraTheme.WarningAmber
+                                    AiCapabilityBucket.NOT_IMPLEMENTED -> cs.onSurfaceVariant
+                                }
+                                Text(bucket.label, color = badgeColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                group.forEach { entry ->
                                     Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(NexoraTheme.RadiusMd))
+                                            .background(cs.surface)
+                                            .border(NexoraTheme.Hairline, cs.outlineVariant, RoundedCornerShape(NexoraTheme.RadiusMd))
+                                            .clickable(enabled = entry.actionToolId != null) {
+                                                entry.actionToolId?.let { launchTool(it) }
+                                            }
+                                            .padding(12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            "🗑",
-                                            color = NexoraTheme.DangerRed,
-                                            fontSize = 14.sp,
-                                            modifier = Modifier
-                                                .clickable { pendingDeleteDraft = uriStr to label }
-                                                .padding(4.dp)
-                                        )
-                                        Text("Open ›", color = NexoraTheme.AccentCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(entry.title, color = cs.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(entry.description, color = cs.onSurfaceVariant, fontSize = 11.sp)
+                                        }
+                                        if (entry.actionToolId != null) {
+                                            Text("Open ›", color = cs.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        } else {
+                                            Text("N/A", color = cs.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                        }
                                     }
                                 }
                             }
@@ -669,144 +1016,226 @@ fun NexoraV9HomeHub(
                 }
 
                 HomeTab.ME -> {
+                    val crashCount = remember(crashTick) { NexoraCrashReporter.getCrashFiles(context).size }
+                    val stat = remember { StatFs(Environment.getDataDirectory().path) }
+                    val freeGb = stat.availableBytes / (1024.0 * 1024.0 * 1024.0)
+                    val totalGb = stat.totalBytes / (1024.0 * 1024.0 * 1024.0)
+
                     Column(
-                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("Settings & Local Space", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("Me & Settings", color = cs.onBackground, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+
+                        // Account & Security Card
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF0E2B33))
-                                .border(1.dp, NexoraTheme.AccentCyan.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-                                .clickable { showDiagnosticCenter = true }
+                                .clip(RoundedCornerShape(NexoraTheme.RadiusLg))
+                                .background(cs.surface)
+                                .border(NexoraTheme.Hairline, cs.outlineVariant, RoundedCornerShape(NexoraTheme.RadiusLg))
+                                .clickable { onOpenAccountSettings() }
                                 .padding(14.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Smart Bug Detector (A–Z)", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text("Run full read-only system scan & share report", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(accountSummary.first, color = cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                Text(accountSummary.second, color = cs.onSurfaceVariant, fontSize = 11.sp)
+                                Text("Account, App Lock, KeyVault & Sign Out", color = cs.primary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                             }
-                            Text("Scan ›", color = NexoraTheme.AccentCyan, fontWeight = FontWeight.Bold)
+                            Text("Manage ›", color = cs.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
+
+                        // Canonical Global App Updates Card
                         NexoraUpdateSettingsCard()
-                        Row(
+
+                        // Appearance & Experience
+                        Text("Appearance", color = cs.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(surface)
-                                .clickable { showAiDialog = true }
+                                .clip(RoundedCornerShape(NexoraTheme.RadiusMd))
+                                .background(cs.surface)
+                                .border(NexoraTheme.Hairline, cs.outlineVariant, RoundedCornerShape(NexoraTheme.RadiusMd))
                                 .padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("Gemini BYOK API Key", color = Color.White, fontSize = 14.sp)
-                            Text(if (aiConnected) "ON" else "OFF", color = if (aiConnected) Color(0xFF10B981) else NexoraTheme.TextSecondary, fontWeight = FontWeight.Bold)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Theme", color = cs.onSurface, fontSize = 14.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    NexoraThemeMode.values().forEach { mode ->
+                                        val sel = appPrefs.themeMode == mode
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (sel) cs.primary else cs.surfaceVariant)
+                                                .clickable { updatePrefs(appPrefs.copy(themeMode = mode)) }
+                                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(
+                                                mode.label,
+                                                color = if (sel) cs.onPrimary else cs.onSurface,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            SettingToggleRow("Reduced Motion", "Minimizes UI transitions", appPrefs.reducedMotion) {
+                                updatePrefs(appPrefs.copy(reducedMotion = it))
+                            }
+                            SettingToggleRow("Haptic Feedback", "Subtle touch ticks on edits", appPrefs.hapticsEnabled) {
+                                updatePrefs(appPrefs.copy(hapticsEnabled = it))
+                            }
+                            SettingToggleRow("First-Use Tips", "Helpful contextual editing hints", appPrefs.showTips) {
+                                updatePrefs(appPrefs.copy(showTips = it))
+                            }
                         }
-                        Row(
+
+                        // Export Preferences (wired directly into NexoraEditorScreen!)
+                        Text("Export Defaults", color = cs.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(surface)
-                                .clickable { showSpaceDialog = true }
+                                .clip(RoundedCornerShape(NexoraTheme.RadiusMd))
+                                .background(cs.surface)
+                                .border(NexoraTheme.Hairline, cs.outlineVariant, RoundedCornerShape(NexoraTheme.RadiusMd))
                                 .padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("Device Storage Status", color = Color.White, fontSize = 14.sp)
-                            Text("Check ›", color = NexoraTheme.AccentCyan)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Resolution", color = cs.onSurface, fontSize = 14.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(720 to "720P", 1080 to "1080P", 2160 to "4K").forEach { (h, label) ->
+                                        val sel = appPrefs.defaultExportHeight == h
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (sel) cs.primary else cs.surfaceVariant)
+                                                .clickable { updatePrefs(appPrefs.copy(defaultExportHeight = h)) }
+                                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(label, color = if (sel) cs.onPrimary else cs.onSurface, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Frame Rate", color = cs.onSurface, fontSize = 14.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(24, 30, 60).forEach { fps ->
+                                        val sel = appPrefs.defaultExportFps == fps
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (sel) cs.primary else cs.surfaceVariant)
+                                                .clickable { updatePrefs(appPrefs.copy(defaultExportFps = fps)) }
+                                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        ) {
+                                            Text("${fps}fps", color = if (sel) cs.onPrimary else cs.onSurface, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+                            }
+                            SettingToggleRow("Prefer HEVC (H.265)", "Smaller files on supported devices", appPrefs.defaultExportHevc) {
+                                updatePrefs(appPrefs.copy(defaultExportHevc = it))
+                            }
+                            SettingToggleRow("Autosave Drafts", "Saves timeline changes automatically", appPrefs.autosaveEnabled) {
+                                updatePrefs(appPrefs.copy(autosaveEnabled = it))
+                            }
                         }
-                        val crashCount = remember(crashTick) { NexoraCrashReporter.getCrashFiles(context).size }
-                        Row(
+
+                        // Storage Management
+                        Text("Storage & Cache", color = cs.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(surface)
-                                .clickable { showCrashDialog = true }
+                                .clip(RoundedCornerShape(NexoraTheme.RadiusMd))
+                                .background(cs.surface)
+                                .border(NexoraTheme.Hairline, cs.outlineVariant, RoundedCornerShape(NexoraTheme.RadiusMd))
                                 .padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("Beta Crash Logs", color = Color.White, fontSize = 14.sp)
                             Text(
-                                if (crashCount > 0) "$crashCount log(s) ›" else "Clean (0)",
-                                color = if (crashCount > 0) Color(0xFFF59E0B) else Color(0xFF10B981),
-                                fontWeight = FontWeight.SemiBold
+                                "Device free: ${String.format(Locale.US, "%.2f", freeGb)} GB / ${String.format(Locale.US, "%.2f", totalGb)} GB",
+                                color = cs.onSurface,
+                                fontSize = 13.sp
                             )
-                        }
-                        // Theme, Motion, Haptics, Tips & Offline Help
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(surface)
-                                .padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Theme", color = Color.White, fontSize = 14.sp)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                com.acf.standalone.v9.engine.NexoraThemeMode.values().forEach { mode ->
-                                    val sel = appPrefs.themeMode == mode
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(if (sel) NexoraTheme.AccentCyan else NexoraTheme.SurfaceRaised)
-                                            .clickable { updatePrefs(appPrefs.copy(themeMode = mode)) }
-                                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                                    ) {
-                                        Text(mode.label, color = if (sel) Color.Black else Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "App cache: ${NexoraV9AppSettings.formatBytes(cacheBytes)} • Saved items: ${unifiedProjects.size}",
+                                color = cs.onSurfaceVariant,
+                                fontSize = 11.sp
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = {
+                                    val freed = NexoraV9AppSettings.clearAppCache(context)
+                                    cacheBytes = NexoraV9AppSettings.computeCacheSizeBytes(context)
+                                    showSingleHomeToast(context, "Cleared ${NexoraV9AppSettings.formatBytes(freed)} cache")
+                                }) {
+                                    Text("Clear Cache", fontSize = 12.sp)
+                                }
+                                if (recentDrafts.isNotEmpty()) {
+                                    OutlinedButton(onClick = { showClearAllDraftsDialog = true }) {
+                                        Text("Clear Drafts", color = cs.error, fontSize = 12.sp)
                                     }
                                 }
                             }
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(surface).padding(horizontal = 14.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Reduced Motion", color = Color.White, fontSize = 14.sp)
-                            Switch(checked = appPrefs.reducedMotion, onCheckedChange = { updatePrefs(appPrefs.copy(reducedMotion = it)) })
+
+                        // AI, Privacy, Diagnostics & Help
+                        Text("Diagnostics, Privacy & Help", color = cs.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        SettingActionRow("Smart Bug Detector (A–Z)", "Read-only diagnostics & backup recovery", "Scan ›", cs.primary) {
+                            showDiagnosticCenter = true
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(surface).padding(horizontal = 14.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("First-Use Tips", color = Color.White, fontSize = 14.sp)
-                            Switch(checked = appPrefs.showTips, onCheckedChange = { updatePrefs(appPrefs.copy(showTips = it)) })
+                        SettingActionRow("Gemini BYOK API Key", "Encrypted in Android Keystore (optional)", if (aiConnected) "ON" else "OFF", if (aiConnected) NexoraTheme.SuccessGreen else cs.onSurfaceVariant) {
+                            showAiDialog = true
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(surface).clickable { showHelpDialog = true }.padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Help & Tutorials (Offline)", color = Color.White, fontSize = 14.sp)
-                            Text("Open ›", color = NexoraTheme.AccentCyan)
+                        SettingActionRow("Crash Logs", "Local diagnostic reports", if (crashCount > 0) "$crashCount log(s) ›" else "Clean (0)", if (crashCount > 0) NexoraTheme.WarningAmber else NexoraTheme.SuccessGreen) {
+                            showCrashDialog = true
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(surface).clickable { showOnboarding = true }.padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Replay Onboarding Tour", color = Color.White, fontSize = 14.sp)
-                            Text("View ›", color = NexoraTheme.AccentCyan)
+                        SettingActionRow("Help & Tutorials (Offline)", "Editing guide & keyboard/gesture tips", "Open ›", cs.primary) {
+                            showHelpDialog = true
                         }
+                        SettingActionRow("Replay Onboarding Tour", "Quick walkthrough of NEXORA Studio", "View ›", cs.primary) {
+                            showOnboarding = true
+                        }
+
                         Text(
-                            "${NexoraBrand.PRODUCT_NAME} • ${NexoraBrand.CREATOR_CREDIT}",
-                            color = NexoraTheme.TextMuted,
+                            "${NexoraBrand.PRODUCT_NAME} v$installedVerName ($installedVerCode)\n${NexoraBrand.CREATOR_CREDIT}",
+                            color = cs.onSurfaceVariant,
                             fontSize = 11.sp,
-                            modifier = Modifier.padding(top = 4.dp)
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
                         )
                     }
                 }
             }
         }
 
-        // === 5-TAB BOTTOM NAVIGATION BAR ===
+        // Canonical 5-Tab Bottom Navigation Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
-                .background(Color(0xFF10131C))
-                .border(0.5.dp, Color(0xFF1F2937)),
+                .height(62.dp)
+                .background(cs.surface)
+                .border(NexoraTheme.Hairline, cs.outlineVariant),
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -819,10 +1248,14 @@ fun NexoraV9HomeHub(
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(tab.icon, fontSize = 16.sp)
+                    Text(
+                        tab.icon,
+                        fontSize = if (tab == HomeTab.CREATE) 18.sp else 15.sp,
+                        color = if (selected) cs.primary else cs.onSurfaceVariant
+                    )
                     Text(
                         text = tab.label,
-                        color = if (selected) NexoraTheme.AccentCyan else NexoraTheme.TextSecondary,
+                        color = if (selected) cs.primary else cs.onSurfaceVariant,
                         fontSize = 10.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
                     )
@@ -831,19 +1264,16 @@ fun NexoraV9HomeHub(
         }
     }
 
-    // === BYOK GEMINI API KEY DIALOG ===
+    // === DIALOGS ===
     if (showAiDialog) {
         var keyInput by remember { mutableStateOf(NexoraV9AiConfig.getApiKey(context)) }
         var enabledInput by remember { mutableStateOf(NexoraV9AiConfig.isEnabled(context)) }
         AlertDialog(
             onDismissRequest = { showAiDialog = false },
-            containerColor = NexoraTheme.SurfaceCard,
-            titleContentColor = Color.White,
-            textContentColor = Color(0xFFCBD5E1),
             title = { Text("Gemini AI (Optional BYOK)", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Key sirf aapke phone mein save hoti hai. Khali chhodne par offline tools normal chalenge.", fontSize = 12.sp, color = NexoraTheme.TextSecondary)
+                    Text("Stored encrypted in Android Keystore on this device only. Leave blank to keep editing offline.", fontSize = 12.sp)
                     OutlinedTextField(
                         value = keyInput,
                         onValueChange = { keyInput = it },
@@ -853,7 +1283,7 @@ fun NexoraV9HomeHub(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Enable AI Boost", fontSize = 13.sp, color = Color.White)
+                        Text("Enable AI Copilot", fontSize = 13.sp)
                         Switch(checked = enabledInput, onCheckedChange = { enabledInput = it })
                     }
                 }
@@ -861,31 +1291,141 @@ fun NexoraV9HomeHub(
             confirmButton = {
                 TextButton(onClick = {
                     val saveResult = runCatching {
-                        if (keyInput.isNotBlank()) {
-                            NexoraV9AiConfig.setApiKey(context, keyInput)
-                        }
+                        if (keyInput.isNotBlank()) NexoraV9AiConfig.setApiKey(context, keyInput)
                         NexoraV9AiConfig.setEnabled(context, enabledInput && keyInput.isNotBlank())
                     }
                     if (saveResult.isSuccess) {
                         aiConnected = NexoraV9AiConfig.isEnabled(context)
                         showAiDialog = false
-                        Toast.makeText(context, if (aiConnected) "BYOK Gemini AI enabled" else "Offline mode active", Toast.LENGTH_SHORT).show()
+                        showSingleHomeToast(context, if (aiConnected) "BYOK Gemini AI enabled" else "Offline mode active")
                     } else {
-                        Toast.makeText(context, "Keystore error: API key securely save nahi hui.", Toast.LENGTH_LONG).show()
+                        showSingleHomeToast(context, "Keystore unavailable: key was not saved in plaintext.")
                     }
-                }) { Text("Save", color = NexoraTheme.AccentCyan) }
+                }) { Text("Save") }
             },
             dismissButton = {
                 TextButton(onClick = {
                     NexoraV9AiConfig.clear(context)
                     aiConnected = false
                     showAiDialog = false
-                }) { Text("Clear", color = NexoraTheme.DangerRed) }
+                }) { Text("Clear", color = cs.error) }
             }
         )
     }
 
-    // === SPACE / STORAGE DIALOG ===
+    passportPreview?.let { pp ->
+        AlertDialog(
+            onDismissRequest = { passportPreview = null },
+            title = { Text("Project Passport & Truth Check", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                    Text(pp.toReadableSummary(), fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_SUBJECT, "NEXORA Project Passport: ${pp.projectName}")
+                        putExtra(Intent.EXTRA_TEXT, pp.toJson().toString(2))
+                    }
+                    runCatching { context.startActivity(Intent.createChooser(share, "Share Project Passport")) }
+                }) { Text("Share JSON") }
+            },
+            dismissButton = {
+                TextButton(onClick = { passportPreview = null }) { Text("Close") }
+            }
+        )
+    }
+
+    pendingRenameProject?.let { target ->
+        var newName by remember(target.key) { mutableStateOf(target.title) }
+        AlertDialog(
+            onDismissRequest = { pendingRenameProject = null },
+            title = { Text("Rename Project", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    label = { Text("Project Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val fp = target.filePath
+                    if (!fp.isNullOrBlank() && NexoraProjectDraftManager.renameDraft(File(fp), newName)) {
+                        draftsTick++
+                        showSingleHomeToast(context, "Project renamed")
+                    } else {
+                        showSingleHomeToast(context, "Could not rename project")
+                    }
+                    pendingRenameProject = null
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRenameProject = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    pendingDeleteProject?.let { item ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteProject = null },
+            title = { Text("Delete Project Permanently?", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Text("'${item.title}' and its saved project metadata will be permanently deleted. Your original gallery media will not be deleted.", fontSize = 13.sp)
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (item.isSavedDraftFile && !item.filePath.isNullOrBlank()) {
+                        NexoraProjectDraftManager.deleteDraft(File(item.filePath))
+                    } else if (!item.uriString.isNullOrBlank()) {
+                        NexoraV9AiConfig.deleteRecentDraft(context, item.uriString)
+                        NexoraProjectPersistence.delete(context, item.uriString)
+                        NexoraExtrasPersistence.delete(context, item.uriString)
+                        NexoraProjectPersistence.delete(context, item.title)
+                        NexoraExtrasPersistence.delete(context, item.title)
+                    }
+                    draftsTick++
+                    pendingDeleteProject = null
+                    showSingleHomeToast(context, "Project deleted")
+                }) { Text("Delete", color = cs.error, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteProject = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showClearAllDraftsDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearAllDraftsDialog = false },
+            title = { Text("Clear All Recent Drafts?", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Text("All ${recentDrafts.size} recent drafts and saved timeline metadata will be permanently deleted. Original gallery files remain safe.", fontSize = 13.sp)
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    recentDrafts.forEach { (u, l, _) ->
+                        NexoraProjectPersistence.delete(context, u)
+                        NexoraExtrasPersistence.delete(context, u)
+                        NexoraProjectPersistence.delete(context, l)
+                        NexoraExtrasPersistence.delete(context, l)
+                    }
+                    NexoraV9AiConfig.clearAllDrafts(context)
+                    draftsTick++
+                    showClearAllDraftsDialog = false
+                    showSingleHomeToast(context, "All recent drafts cleared")
+                }) { Text("Delete All", color = cs.error, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearAllDraftsDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
     if (showCrashDialog) {
         val crashFiles = remember(crashTick) { NexoraCrashReporter.getCrashFiles(context) }
         val latest = crashFiles.firstOrNull()
@@ -895,18 +1435,13 @@ fun NexoraV9HomeHub(
         }
         AlertDialog(
             onDismissRequest = { showCrashDialog = false },
-            containerColor = NexoraTheme.SurfaceCard,
-            titleContentColor = Color.White,
-            textContentColor = Color(0xFFCBD5E1),
-            title = { Text("Beta Crash Logs (${crashFiles.size})", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            title = { Text("Crash Logs (${crashFiles.size})", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
             text = {
                 Column(
                     modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (latest != null) {
-                        Text("Latest: ${latest.name}", color = NexoraTheme.AccentCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
+                    if (latest != null) Text("Latest: ${latest.name}", color = cs.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Text(previewText, fontSize = 10.sp)
                 }
             },
@@ -920,13 +1455,13 @@ fun NexoraV9HomeHub(
                                 putExtra(Intent.EXTRA_TEXT, runCatching { latest.readText() }.getOrDefault(""))
                             }
                             runCatching { context.startActivity(Intent.createChooser(share, "Share Crash Log")) }
-                        }) { Text("Share", color = NexoraTheme.AccentCyan) }
+                        }) { Text("Share") }
                     }
                     TextButton(onClick = {
                         showCrashDialog = false
                         showDiagnosticCenter = true
-                    }) { Text("Run Scan", color = NexoraTheme.AccentCyan) }
-                    TextButton(onClick = { showCrashDialog = false }) { Text("Close", color = Color.White) }
+                    }) { Text("Run Scan") }
+                    TextButton(onClick = { showCrashDialog = false }) { Text("Close") }
                 }
             },
             dismissButton = {
@@ -934,7 +1469,7 @@ fun NexoraV9HomeHub(
                     TextButton(onClick = {
                         NexoraCrashReporter.clearAll(context)
                         crashTick++
-                    }) { Text("Clear", color = NexoraTheme.DangerRed) }
+                    }) { Text("Clear", color = cs.error) }
                 }
             }
         )
@@ -973,142 +1508,24 @@ fun NexoraV9HomeHub(
 
     if (showSpaceDialog) {
         val stat = remember { StatFs(Environment.getDataDirectory().path) }
-        val freeGb = (stat.availableBytes / (1024.0 * 1024.0 * 1024.0))
-        val totalGb = (stat.totalBytes / (1024.0 * 1024.0 * 1024.0))
+        val freeGb = stat.availableBytes / (1024.0 * 1024.0 * 1024.0)
+        val totalGb = stat.totalBytes / (1024.0 * 1024.0 * 1024.0)
         AlertDialog(
             onDismissRequest = { showSpaceDialog = false },
-            containerColor = NexoraTheme.SurfaceCard,
-            titleContentColor = Color.White,
-            textContentColor = Color(0xFFCBD5E1),
             title = { Text("Local Storage Space") },
             text = {
                 Text(
-                    "Free: ${String.format(Locale.US, "%.2f", freeGb)} GB / ${String.format(Locale.US, "%.2f", totalGb)} GB\nRecent drafts saved: ${recentDrafts.size}",
+                    "Free: ${String.format(Locale.US, "%.2f", freeGb)} GB / ${String.format(Locale.US, "%.2f", totalGb)} GB\nApp cache: ${NexoraV9AppSettings.formatBytes(cacheBytes)}\nSaved projects: ${unifiedProjects.size}",
                     fontSize = 13.sp
                 )
             },
-            confirmButton = {
-                TextButton(onClick = { showSpaceDialog = false }) { Text("OK", color = NexoraTheme.AccentCyan) }
-            },
-            dismissButton = {
-                if (recentDrafts.isNotEmpty()) {
-                    TextButton(onClick = {
-                        showSpaceDialog = false
-                        showClearAllDraftsDialog = true
-                    }) { Text("Clear All Drafts", color = NexoraTheme.DangerRed) }
-                }
-            }
+            confirmButton = { TextButton(onClick = { showSpaceDialog = false }) { Text("OK") } }
         )
     }
 
-    // === PERMANENT DELETE SINGLE DRAFT CONFIRMATION ===
-    pendingDeleteDraft?.let { (delUri, delLabel) ->
-        AlertDialog(
-            onDismissRequest = { pendingDeleteDraft = null },
-            containerColor = NexoraTheme.SurfaceCard,
-            titleContentColor = Color.White,
-            textContentColor = Color(0xFFCBD5E1),
-            title = { Text("Delete Draft Permanently?", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
-            text = {
-                Text("'$delLabel' aur uska saved project data permanently delete ho jayega. Undo nahi hoga.", fontSize = 13.sp)
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    NexoraV9AiConfig.deleteRecentDraft(context, delUri)
-                    NexoraProjectPersistence.delete(context, delUri)
-                    NexoraExtrasPersistence.delete(context, delUri)
-                    NexoraProjectPersistence.delete(context, delLabel)
-                    NexoraExtrasPersistence.delete(context, delLabel)
-                    draftsTick++
-                    pendingDeleteDraft = null
-                    showSingleHomeToast(context, "Draft permanently deleted")
-                }) { Text("Delete", color = NexoraTheme.DangerRed, fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDeleteDraft = null }) {
-                    Text("Cancel", color = NexoraTheme.TextSecondary)
-                }
-            }
-        )
-    }
-
-    // === CLEAR ALL DRAFTS CONFIRMATION ===
-    if (showClearAllDraftsDialog) {
-        AlertDialog(
-            onDismissRequest = { showClearAllDraftsDialog = false },
-            containerColor = NexoraTheme.SurfaceCard,
-            titleContentColor = Color.White,
-            textContentColor = Color(0xFFCBD5E1),
-            title = { Text("Clear All Saved Drafts?", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
-            text = {
-                Text("Saare ${recentDrafts.size} recent drafts aur unka saved local data permanently delete ho jayega.", fontSize = 13.sp)
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    recentDrafts.forEach { (u, l, _) ->
-                        NexoraProjectPersistence.delete(context, u)
-                        NexoraExtrasPersistence.delete(context, u)
-                        NexoraProjectPersistence.delete(context, l)
-                        NexoraExtrasPersistence.delete(context, l)
-                    }
-                    NexoraV9AiConfig.clearAllDrafts(context)
-                    draftsTick++
-                    showClearAllDraftsDialog = false
-                    showSingleHomeToast(context, "All drafts permanently cleared")
-                }) { Text("Delete All", color = NexoraTheme.DangerRed, fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearAllDraftsDialog = false }) {
-                    Text("Cancel", color = NexoraTheme.TextSecondary)
-                }
-            }
-        )
-    }
-
-    // === AI GENERATOR QUICK SHEET ===
-    if (showAiGenDialog) {
-        var prompt by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showAiGenDialog = false },
-            containerColor = NexoraTheme.SurfaceCard,
-            titleContentColor = Color.White,
-            textContentColor = Color(0xFFCBD5E1),
-            title = { Text("AI Script / Caption Idea") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        if (aiConnected) "Gemini BYOK ready. Apna topic likho:"
-                        else "Tip: AI Key add karoge to Gemini live ideas dega.",
-                        fontSize = 12.sp,
-                        color = NexoraTheme.TextSecondary
-                    )
-                    OutlinedTextField(
-                        value = prompt,
-                        onValueChange = { prompt = it },
-                        label = { Text("Topic (e.g., Cinematic reel hook)") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showAiGenDialog = false
-                    if (!aiConnected) showAiDialog = true
-                    else Toast.makeText(context, "Prompt ready for AI Studio: ${prompt.take(30)}", Toast.LENGTH_SHORT).show()
-                }) { Text(if (aiConnected) "Generate" else "Add Key", color = NexoraTheme.AccentCyan) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAiGenDialog = false }) { Text("Close", color = NexoraTheme.TextSecondary) }
-            }
-        )
-    }
-
-    // === COVER FRAME PREVIEW DIALOG ===
     coverBitmap?.let { bmp ->
         AlertDialog(
             onDismissRequest = { coverBitmap = null },
-            containerColor = NexoraTheme.SurfaceCard,
-            titleContentColor = Color.White,
             title = { Text("Extracted Cover Frame") },
             text = {
                 Image(
@@ -1126,7 +1543,7 @@ fun NexoraV9HomeHub(
                             val values = android.content.ContentValues().apply {
                                 put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
                                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                                put(MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/NEXORA")
+                                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/NEXORA")
                                 put(MediaStore.Images.Media.IS_PENDING, 1)
                             }
                             val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
@@ -1139,11 +1556,11 @@ fun NexoraV9HomeHub(
                             context.contentResolver.update(uri, values, null, null)
                             fileName
                         } else {
-                            val dir = java.io.File(
-                                android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES),
+                            val dir = File(
+                                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
                                 "NEXORA"
                             ).apply { mkdirs() }
-                            val f = java.io.File(dir, fileName)
+                            val f = File(dir, fileName)
                             java.io.FileOutputStream(f).use { out ->
                                 bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
                             }
@@ -1156,27 +1573,103 @@ fun NexoraV9HomeHub(
                     }.onFailure { err ->
                         showSingleHomeToast(context, "Save failed: ${err.localizedMessage ?: "error"}")
                     }
-                }) { Text("Save PNG", color = NexoraTheme.AccentCyan) }
+                }) { Text("Save PNG") }
             },
             dismissButton = {
-                TextButton(onClick = { coverBitmap = null }) { Text("Close", color = NexoraTheme.TextSecondary) }
+                TextButton(onClick = { coverBitmap = null }) { Text("Close") }
             }
         )
     }
 
-    // === MEDIA INSPECT DIALOG (COMPRESS / EXTRACT AUDIO) ===
     inspectInfo?.let { (title, body) ->
         AlertDialog(
             onDismissRequest = { inspectInfo = null },
-            containerColor = NexoraTheme.SurfaceCard,
-            titleContentColor = Color.White,
-            textContentColor = Color(0xFFCBD5E1),
             title = { Text(title) },
             text = { Text(body, fontSize = 13.sp) },
-            confirmButton = {
-                TextButton(onClick = { inspectInfo = null }) { Text("OK", color = NexoraTheme.AccentCyan) }
-            }
+            confirmButton = { TextButton(onClick = { inspectInfo = null }) { Text("OK") } }
         )
+    }
+}
+
+@Composable
+private fun CreateActionCard(
+    title: String,
+    subtitle: String,
+    icon: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(NexoraTheme.RadiusLg))
+            .background(cs.surface)
+            .border(NexoraTheme.Hairline, cs.outlineVariant, RoundedCornerShape(NexoraTheme.RadiusLg))
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(accent.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(icon, fontSize = 18.sp)
+        }
+        Text(title, color = cs.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Text(subtitle, color = cs.onSurfaceVariant, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun SettingToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = cs.onSurface, fontSize = 13.sp)
+            Text(subtitle, color = cs.onSurfaceVariant, fontSize = 10.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun SettingActionRow(
+    title: String,
+    subtitle: String,
+    actionLabel: String,
+    actionColor: Color,
+    onClick: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(NexoraTheme.RadiusMd))
+            .background(cs.surface)
+            .border(NexoraTheme.Hairline, cs.outlineVariant, RoundedCornerShape(NexoraTheme.RadiusMd))
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = cs.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = cs.onSurfaceVariant, fontSize = 10.sp)
+        }
+        Text(actionLabel, color = actionColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -1198,24 +1691,6 @@ private fun extractVideoFrame(context: Context, uri: Uri): Bitmap? {
         retriever.getFrameAtTime(500_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
     } catch (_: Exception) {
         null
-    } finally {
-        try { retriever.release() } catch (_: Exception) {}
-    }
-}
-
-private fun getMediaMetadataSummary(context: Context, uri: Uri, name: String): String {
-    val retriever = MediaMetadataRetriever()
-    return try {
-        retriever.setDataSource(context, uri)
-        val durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-        val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH) ?: "?"
-        val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT) ?: "?"
-        val hasAudio = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
-        val sizeBytes = context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: 0L
-        val sizeMb = sizeBytes / (1024.0 * 1024.0)
-        "File: $name\nDuration: ${durMs / 1000}s\nResolution: ${w}x$h\nSize: ${String.format(Locale.US, "%.2f", sizeMb)} MB\nAudio track: ${if (hasAudio) "Yes" else "No"}"
-    } catch (e: Exception) {
-        "File: $name\nMetadata read nahi hua."
     } finally {
         try { retriever.release() } catch (_: Exception) {}
     }
