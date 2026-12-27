@@ -160,10 +160,35 @@ object NexoraV9ExportEngine {
         }
     }
 
+    /**
+     * Pure speed-aware AND overlap-aware timeline duration calculation
+     * (prevents export progress/audio overestimate when A/B transitions overlap).
+     */
+    internal fun computeEffectiveDurationMs(
+        clips: List<V9TimelineClip>,
+        outTransitionIds: Map<String, String>,
+        outTransitionDurationsMs: Map<String, Long>
+    ): Long {
+        if (clips.isEmpty()) return 0L
+        val pairs = clips.map { c ->
+            val rawSpan = (c.trimOutMs - c.trimInMs).coerceAtLeast(200L)
+            val safeSpeed = c.speed.coerceIn(0.25f, 4f)
+            c.id to (rawSpan / safeSpeed).toLong().coerceAtLeast(200L)
+        }
+        return NexoraABCrossDissolvePlanner.buildSchedule(pairs, outTransitionIds, outTransitionDurationsMs).totalDurationMs
+    }
+
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val exportIoExecutor by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
     @Volatile private var activeTransformer: Transformer? = null
     @Volatile private var progressRunnable: Runnable? = null
+    @Volatile private var activeTempFiles: List<File> = emptyList()
+
+    private fun cleanupActiveTempFiles() {
+        val files = activeTempFiles
+        activeTempFiles = emptyList()
+        files.forEach { runCatching { it.delete() } }
+    }
 
     fun cancelExport() {
         activeJobId = 0L
@@ -172,6 +197,7 @@ object NexoraV9ExportEngine {
             progressRunnable = null
             runCatching { activeTransformer?.cancel() }
             activeTransformer = null
+            cleanupActiveTempFiles()
         }
     }
 
@@ -844,6 +870,11 @@ object NexoraV9ExportEngine {
                         val proAnimDurMs = (ov?.proAnimDurationMs ?: 600L).coerceAtLeast(200L)
                         val hasProAnim = proInAnimId.isNotBlank() || proOutAnimId.isNotBlank() || proComboAnimId.isNotBlank()
                         val hasProTr = (proOutTrId.isNotBlank() && trDurMs > 0L) || (proInTrId.isNotBlank() && proInTrDur > 0L)
+                        val willUseABDualSequence = clips.size >= 2 && extraVideoOverlays.isEmpty() && overlayVideoUri == null &&
+                            clips.any { cl ->
+                                val tid = clipOverrides[cl.id]?.proOutTransitionId.orEmpty()
+                                tid.isNotBlank() && tid != "none"
+                            }
                         val hasOutTransition = trType != "NONE" && trDurMs > 0L
                         if (exportAnimStack.isNotEmpty() || exportFxStack.isNotEmpty() || hasOutTransition || hasProAnim || hasProTr) {
                             clipVideoEffects.add(object : MatrixTransformation {
@@ -896,14 +927,16 @@ object NexoraV9ExportEngine {
                             })
                         }
                         if (hasProTr) {
-                            // TASK-0012 Phase 3: Real per-frame GLES 2.0 transition shader (exposure, RGB split, VHS, vignette, alpha)
+                            // TASK-0014 P1 fix: suppressAlphaDim=true when dual-sequence Porter-Duff A/B
+                            // cross-dissolve drives top-lane alpha so midpoint brightness isn't double-dimmed.
                             clipVideoEffects.add(
                                 NexoraTransitionShaderEffect(
                                     clipDurMs = scaledClipDurMs,
                                     outTransitionId = proOutTrId,
                                     outTransitionDurMs = trDurMs,
                                     inTransitionId = proInTrId,
-                                    inTransitionDurMs = proInTrDur
+                                    inTransitionDurMs = proInTrDur,
+                                    suppressAlphaDim = willUseABDualSequence
                                 )
                             )
                         }
@@ -1108,6 +1141,10 @@ object NexoraV9ExportEngine {
                                 }
                             }
                             if (laneAItems.isNotEmpty() && laneBItems.isNotEmpty()) {
+                                // TASK-0014 P1 fix: pad shorter lane with trailing transparent gap so BOTH
+                                // sequences match totalDurationMs exactly (prevents truncated final clip/audio!).
+                                if (curA < abSched.totalDurationMs) laneAItems.add(makeGapItem(abSched.totalDurationMs - curA))
+                                if (curB < abSched.totalDurationMs) laneBItems.add(makeGapItem(abSched.totalDurationMs - curB))
                                 sequences[0] = EditedMediaItemSequence(laneAItems)
                                 abTopLaneInputId = sequences.size
                                 sequences.add(EditedMediaItemSequence(laneBItems, false))
@@ -1265,6 +1302,8 @@ object NexoraV9ExportEngine {
                             .build()
                     )
                     .build()
+                NexoraTransitionShaderDiagnostics.resetForExport()
+                activeTempFiles = listOfNotNull(outMp4, abGapFile, sfxMixWav)
                 val transformer = Transformer.Builder(context)
                     .setEncoderFactory(encoderFactory)
                     .setVideoMimeType(if (useHevc) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264)
@@ -1273,6 +1312,8 @@ object NexoraV9ExportEngine {
                         override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                             if (activeJobId != jobId) {
                                 runCatching { outMp4.delete() }
+                                runCatching { abGapFile.delete() }
+                                runCatching { sfxMixWav?.delete() }
                                 return
                             }
                             progressRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -1284,19 +1325,20 @@ object NexoraV9ExportEngine {
                                 if (valid) {
                                     val mb = String.format(java.util.Locale.US, "%.1f", outMp4.length() / (1024f * 1024f))
                                     val savedRes = runCatching { publishToDownloads(context, outMp4, displayName) }
-                                    runCatching { outMp4.delete() }
-                                    runCatching { sfxMixWav?.delete() }
-                                    runCatching { abGapFile.delete() }
+                                    cleanupActiveTempFiles()
+                                    val fallbackNote = if (NexoraTransitionShaderDiagnostics.fallbackCount > 0) {
+                                        " (shader fallback x${NexoraTransitionShaderDiagnostics.fallbackCount})"
+                                    } else ""
                                     mainHandler.post {
                                         onProgress(100)
                                         savedRes.onSuccess { rel ->
-                                            onResult("Exported ${targetHeight}p (${mb} MB): $rel")
+                                            onResult("Exported ${targetHeight}p (${mb} MB)$fallbackNote: $rel")
                                         }.onFailure { err ->
                                             onResult("Export save error: ${err.message}")
                                         }
                                     }
                                 } else {
-                                    runCatching { outMp4.delete() }
+                                    cleanupActiveTempFiles()
                                     mainHandler.post {
                                         onProgress(0)
                                         onResult("Export failed: invalid output MP4")
@@ -1312,14 +1354,14 @@ object NexoraV9ExportEngine {
                         ) {
                             if (activeJobId != jobId) {
                                 runCatching { outMp4.delete() }
+                                runCatching { abGapFile.delete() }
+                                runCatching { sfxMixWav?.delete() }
                                 return
                             }
                             progressRunnable?.let { mainHandler.removeCallbacks(it) }
                             progressRunnable = null
                             activeTransformer = null
-                            runCatching { outMp4.delete() }
-                            runCatching { sfxMixWav?.delete() }
-                            runCatching { abGapFile.delete() }
+                            cleanupActiveTempFiles()
                             onProgress(0)
                             onResult("Export error: ${exportException.errorCodeName} - ${exportException.message}")
                         }

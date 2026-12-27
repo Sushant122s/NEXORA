@@ -25,6 +25,27 @@ data class TransitionShaderUniforms(
     val active: Boolean = false
 )
 
+/**
+ * Tracks honestly when a GLES shader fell back to passthrough on a constrained/quirky GPU
+ * so export results never silently claim the original shader rendered successfully.
+ */
+object NexoraTransitionShaderDiagnostics {
+    @Volatile var fallbackCount: Int = 0
+        private set
+    @Volatile var lastFallbackReason: String = ""
+        private set
+
+    fun resetForExport() {
+        fallbackCount = 0
+        lastFallbackReason = ""
+    }
+
+    internal fun recordFallback(reason: String) {
+        fallbackCount++
+        lastFallbackReason = reason.take(180)
+    }
+}
+
 object NexoraTransitionShaderMath {
     fun evaluateUniformsAt(
         localMs: Long,
@@ -32,7 +53,8 @@ object NexoraTransitionShaderMath {
         outTransitionId: String,
         outTransitionDurMs: Long,
         inTransitionId: String,
-        inTransitionDurMs: Long
+        inTransitionDurMs: Long,
+        suppressAlphaDim: Boolean = false
     ): TransitionShaderUniforms {
         val outFrame = if (outTransitionId.isNotBlank() && outTransitionDurMs > 0L) {
             NexoraABTransitionPlanner.evaluateOutgoing(outTransitionId, localMs, clipDurMs, outTransitionDurMs)?.frame
@@ -46,7 +68,9 @@ object NexoraTransitionShaderMath {
         val rgb = maxOf(outFrame?.rgbSplitBoost ?: 0f, inFrame?.rgbSplitBoost ?: 0f).coerceIn(0f, 1.5f)
         val vhs = maxOf(outFrame?.vhsBoost ?: 0f, inFrame?.vhsBoost ?: 0f).coerceIn(0f, 1.5f)
         val vig = maxOf(outFrame?.vignetteBoost ?: 0f, inFrame?.vignetteBoost ?: 0f).coerceIn(0f, 1.5f)
-        val alpha = ((outFrame?.alpha ?: 1f) * (inFrame?.alpha ?: 1f)).coerceIn(0f, 1f)
+        // TASK-0014 P1 fix: when dual-sequence Porter-Duff A/B cross-dissolve drives top-lane alpha,
+        // do NOT double-dim uAlpha on both lanes (prevents muddy dark midpoint frames).
+        val alpha = if (suppressAlphaDim) 1f else ((outFrame?.alpha ?: 1f) * (inFrame?.alpha ?: 1f)).coerceIn(0f, 1f)
         val isActive = kotlin.math.abs(exp) > 0.005f || rgb > 0.005f || vhs > 0.005f || vig > 0.005f || alpha < 0.995f
         return TransitionShaderUniforms(exp, rgb, vhs, vig, alpha, isActive)
     }
@@ -62,7 +86,8 @@ class NexoraTransitionShaderEffect(
     private val outTransitionId: String,
     private val outTransitionDurMs: Long,
     private val inTransitionId: String,
-    private val inTransitionDurMs: Long
+    private val inTransitionDurMs: Long,
+    private val suppressAlphaDim: Boolean = false
 ) : GlEffect {
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
         NexoraTransitionShaderProgram(
@@ -71,7 +96,8 @@ class NexoraTransitionShaderEffect(
             outTransitionId = outTransitionId,
             outTransitionDurMs = outTransitionDurMs.coerceAtLeast(0L),
             inTransitionId = inTransitionId,
-            inTransitionDurMs = inTransitionDurMs.coerceAtLeast(0L)
+            inTransitionDurMs = inTransitionDurMs.coerceAtLeast(0L),
+            suppressAlphaDim = suppressAlphaDim
         )
 }
 
@@ -82,7 +108,8 @@ private class NexoraTransitionShaderProgram(
     private val outTransitionId: String,
     private val outTransitionDurMs: Long,
     private val inTransitionId: String,
-    private val inTransitionDurMs: Long
+    private val inTransitionDurMs: Long,
+    private val suppressAlphaDim: Boolean
 ) : BaseGlShaderProgram(useHdr, /* texturePoolCapacity= */ 1) {
 
     private var glProgram: GlProgram? = null
@@ -154,6 +181,7 @@ private class NexoraTransitionShaderProgram(
             }
         } catch (e: IOException) {
             android.util.Log.w("NexoraTrShader", "Shader IO init failed; using safe passthrough fallback", e)
+            NexoraTransitionShaderDiagnostics.recordFallback("IO: ${e.message ?: "unknown"}")
             shaderInitFailed = true
             glProgram = runCatching {
                 GlProgram(
@@ -169,6 +197,7 @@ private class NexoraTransitionShaderProgram(
             }.getOrNull() ?: throw VideoFrameProcessingException(e)
         } catch (e: GlUtil.GlException) {
             android.util.Log.w("NexoraTrShader", "GLES shader compile failed; using safe passthrough fallback", e)
+            NexoraTransitionShaderDiagnostics.recordFallback("GL: ${e.message ?: "compile_error"}")
             shaderInitFailed = true
             glProgram = runCatching {
                 GlProgram(
@@ -200,7 +229,8 @@ private class NexoraTransitionShaderProgram(
                     outTransitionId = outTransitionId,
                     outTransitionDurMs = outTransitionDurMs,
                     inTransitionId = inTransitionId,
-                    inTransitionDurMs = inTransitionDurMs
+                    inTransitionDurMs = inTransitionDurMs,
+                    suppressAlphaDim = suppressAlphaDim
                 )
                 prog.setFloatUniform("uExposureBoost", u.exposureBoost)
                 prog.setFloatUniform("uRgbSplitBoost", u.rgbSplitBoost)
