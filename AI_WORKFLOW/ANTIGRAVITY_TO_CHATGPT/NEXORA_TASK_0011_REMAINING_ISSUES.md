@@ -1,0 +1,11 @@
+# NEXORA `TASK-0011` Remaining Issues & Honest Limitations
+
+| Item | Classification | Details |
+|---|---|---|
+| **Simultaneous Dual-Decoder H.264 A/B Frame Blend** | `PARTIALLY_IMPLEMENTED` | `NexoraABTransitionPlanner` computes exact symmetric overlap windows & drives both outgoing clip A and incoming clip B with identical 150-preset trajectories (`scale`, `rot`, `shiftX`, `flipX`, `flipY`, `alpha` in preview). Media3 `EditedMediaItemSequence` single-video-track export applies clip-boundary matrix/shader transitions sequentially rather than running two overlapping hardware video decoders simultaneously for true alpha cross-dissolve pixel blending. |
+| **Transition Shader Boosts Per-Frame Uniforms** | `PARTIALLY_IMPLEMENTED` | Geometric transition channels (`scale`, `rotationDeg`, `shiftX`, `flipX`, `flipY`) run exact per-frame in both Preview & Export; dynamic per-millisecond `rgbSplitBoost`, `vhsBoost`, `exposureBoost`, and `vignetteBoost` GLSL uniforms inside `NexoraV9CompositeGlEffect` are not yet animated separately per transition frame. |
+| **FX Preview Pixel Parity** | `PARTIALLY_IMPLEMENTED` | Export applies all **20** FX shader channels directly via `NexoraV9CompositeGlEffect`; live ExoPlayer preview mirrors geometry/animation/transition exactness via `graphicsLayer`, while full real-time GLES 2.0 preview rendering of all 20 FX channels on live playback requires migrating ExoPlayer's `TextureView` to a shared GL surface (`NexoraGlShaderView`). |
+| **Legacy `fade` & `dissolve` Shared Formula** | `KNOWN_LIMITATION` | Pre-existing `fade` and `dissolve` IDs inside `NexoraV9TransitionCatalog` share an identical alpha formula (`0.15f + trP * 0.85f`); explicitly flagged via `isLegacySharedFormulaTransition(id)` and shown honestly in the catalog browser. |
+| **Per-Preset Visual Thumbnails** | `NOT_IMPLEMENTED` | `NexoraProCatalogBrowserDialog` renders clean text/badge cards; live per-preset thumbnail rendering is pending. |
+| **Physical Device QA (`vivo V2321` / SDK 35)** | `NOT_VERIFIED` | **`NOT RUN`** — no physical phone attached to CI/workstation. |
+| **External Native CVE DB Scan** | `BLOCKED` | `OSV-Scanner` / `Trivy` feed match not run offline *(ELF hardening verified `80/80` FULL RELRO, NX, 16KB, `$ORIGIN`)*. |
