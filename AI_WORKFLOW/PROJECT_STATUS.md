@@ -8,14 +8,14 @@
 |---|---|
 | Repository | `https://github.com/Sushant122s/NEXORA` |
 | Primary Branch | `main` |
-| Latest Code Commit | `1b49c7d` (`TASK-0014` — P1 A/B double-dim & trailing-gap fixes, cancel temp cleanup & shader fallback telemetry) |
-| Latest Release Tag | `v10.0.23-production` (`versionCode 1023` — **LIVE OTA**; `v10.0.24` awaiting user OTA decision) |
-| `app/build.gradle` Version | `versionName '10.0.23-production'` / `versionCode 1023` |
+| Latest Code Commit | `5f7f5a2` (`v10.0.24-production` — `TASK-0011..0014` live via OTA) |
+| Latest Release Tag | `v10.0.24-production` (`versionCode 1024` — **LIVE OTA**) |
+| `app/build.gradle` Version | `versionName '10.0.24-production'` / `versionCode 1024` |
 | SDK Config | `minSdk 24`, `compileSdk 34`, `targetSdk 34`, `abiFilters 'arm64-v8a'` |
-| Latest Published Release | `https://github.com/Sushant122s/NEXORA-Releases/releases/tag/v10.0.23-production` (`NEXORA.apk`: 85,443,598 bytes, SHA-256: `4f31d0bf0890133b4755e8945bf043016745e28a67f2d7d7b09ec4b1c302fad6`) |
-| Latest `main` CI Run | `52066880568` (`success`, `1b49c7d`, `4m26s`, **`0` lint errors, `232` warns!**) — `https://github.com/Sushant122s/NEXORA/actions/runs/52066880568` |
-| Latest Release CI Run | `51989667098` (`success`, all 3 jobs, `v10.0.23-production`) — `https://github.com/Sushant122s/NEXORA/actions/runs/51989667098` |
-| Latest Android Lint Report | **`0 errors (0 NewApi!)`**, **`232 warnings`** (`DefaultLocale: 0`, CI run `52066880568`) |
+| Latest Published Release | `https://github.com/Sushant122s/NEXORA-Releases/releases/tag/v10.0.24-production` (`NEXORA.apk`: 85,469,238 bytes, SHA-256: `5bd218bb0a771eeb73817d0a9952101aa3f232938d42e65ffe960334053a10fb`) |
+| Latest `main` CI Run | `52067971294` (`success`, 3/3 jobs, `7m57s`, **`0` lint errors, `232` warns!**) — `https://github.com/Sushant122s/NEXORA/actions/runs/52067971294` |
+| Latest Release CI Run | `52067971294` (`success`, all 3 jobs, `v10.0.24-production`) — `https://github.com/Sushant122s/NEXORA/actions/runs/52067971294` |
+| Latest Android Lint Report | **`0 errors (0 NewApi!)`**, **`232 warnings`** (`DefaultLocale: 0`, CI run `52067971294`) |
 | Application ID | `com.nexora.standalone.v6` |
 | Namespace | `com.acf.standalone` |
 | Build & Test Policy | GitHub Actions only (no local Gradle builds or local APK signing) |
@@ -70,7 +70,7 @@
 
 ## Pending / Next IDs
 
-- **Active Task:** None (`TASK-0014` CI-green at `1b49c7d` / `52066880568`)
+- **Active Task:** None (`v10.0.24-production` live via OTA; awaiting owner `V2321` live QA feedback)
 - **Next Task ID:** `TASK-0015`
 - **Next Report ID:** `RPT-0012`
 - **Open Notes for ChatGPT:**
