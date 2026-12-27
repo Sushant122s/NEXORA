@@ -94,6 +94,9 @@ public class MainActivity extends Activity {
     private static final int REQ_PICK_AUDIO = 3003;
     private static final int REQ_CAPTURE_VIDEO = 3004;
     private static final int REQ_PICK_PHOTO = 3005;
+    private static final int REQ_V9_STUDIO = 3006;
+    private volatile boolean mainUpdateCheckStarted = false;
+    private com.acf.standalone.v9.engine.NexoraUpdateInfo cachedAvailableUpdate = null;
 
     // Core Architecture Modules
     private SharedPreferences globalPrefs;
@@ -990,6 +993,20 @@ public class MainActivity extends Activity {
                 renderScreen();
             });
         }
+
+        // Global App Update entry (no longer trapped inside V9 Video Editor)
+        if (cachedAvailableUpdate != null) {
+            LinearLayout updBanner = ui.card(root, "UPDATE AVAILABLE",
+                    "NEXORA v" + cachedAvailableUpdate.getVersionName() + " (" + cachedAvailableUpdate.getVersionCode() + ")");
+            ui.text(updBanner, cachedAvailableUpdate.getNotes(), 12, false);
+            ui.button(updBanner, "Download & Verify Update →", true, interactiveViews, () ->
+                    launchNexoraV9StudioTab("ME"));
+        } else {
+            ui.settingRow(root, "⬆", "App Version & Updates",
+                    "v" + getInstalledVersionName() + " (" + getInstalledVersionCode() + ") • Tap to check updates",
+                    0xff0EA5E9, () -> launchNexoraV9StudioTab("ME"));
+        }
+        triggerGlobalUpdateCheckOnce();
 
         if (!session.isAccountAllowed()) {
             LinearLayout lockCard = ui.card(root, "ACCOUNT APPROVAL", "Pending Owner Activation");
@@ -3262,8 +3279,13 @@ public class MainActivity extends Activity {
                 0xff0EA5E9, () -> {
                     ui.darkTheme = !ui.darkTheme;
                     globalPrefs.edit().putBoolean("dark_theme", ui.darkTheme).apply();
+                    com.acf.standalone.v9.engine.NexoraV9AppSettings.INSTANCE.syncLegacyDarkTheme(this, ui.darkTheme);
                     renderProfileScreen();
                 });
+
+        ui.settingRow(secCard, "⬆", "App Updates & Studio Settings (Canonical)",
+                "v" + getInstalledVersionName() + " (" + getInstalledVersionCode() + ") • Theme, Export, Cache & Updates",
+                0xff22D3EE, () -> launchNexoraV9StudioTab("ME"));
 
         ui.settingRow(secCard, "🧪", "Run Automated Verification Tests",
                 "Isolated sandbox tests (never modifies production KeyVault or user data)",
@@ -3335,6 +3357,16 @@ public class MainActivity extends Activity {
                 if (session.isLoggedIn()) renderScreen();
                 else startAppFlow();
             }
+            return;
+        }
+        if (reqCode == REQ_V9_STUDIO) {
+            if (globalPrefs != null && ui != null) {
+                ui.darkTheme = globalPrefs.getBoolean("dark_theme", true);
+            }
+            if (resCode == RESULT_OK && data != null && data.hasExtra("open_main_screen")) {
+                screen = data.getIntExtra("open_main_screen", 0);
+            }
+            renderScreen();
             return;
         }
         if (resCode != RESULT_OK || data == null || data.getData() == null) return;
@@ -3524,9 +3556,35 @@ public class MainActivity extends Activity {
     }
 
 
+    private void triggerGlobalUpdateCheckOnce() {
+        if (mainUpdateCheckStarted) return;
+        mainUpdateCheckStarted = true;
+        AppExecutors.io(() -> {
+            try {
+                com.acf.standalone.v9.engine.UpdateCheckResult res =
+                        com.acf.standalone.v9.engine.NexoraUpdateManager.INSTANCE.checkForUpdate(this, false,
+                                "https://raw.githubusercontent.com/Sushant122s/NEXORA-Releases/main/latest.json");
+                if (res instanceof com.acf.standalone.v9.engine.UpdateCheckResult.Available) {
+                    cachedAvailableUpdate = ((com.acf.standalone.v9.engine.UpdateCheckResult.Available) res).getInfo();
+                    AppExecutors.main(() -> {
+                        if (screen == 0 && !isFinishing()) renderScreen();
+                    });
+                }
+            } catch (Throwable ignored) {}
+        });
+    }
+
     private void launchNexoraV9Studio() {
+        launchNexoraV9StudioTab("HOME");
+    }
+
+    private void launchNexoraV9StudioTab(String tabName) {
         try {
-            startActivity(new android.content.Intent(this, com.acf.standalone.v9.ui.NexoraV9StudioActivity.class));
+            android.content.Intent i = new android.content.Intent(this, com.acf.standalone.v9.ui.NexoraV9StudioActivity.class);
+            if (tabName != null) {
+                i.putExtra(com.acf.standalone.v9.ui.NexoraV9StudioActivity.EXTRA_OPEN_TAB, tabName);
+            }
+            startActivityForResult(i, REQ_V9_STUDIO);
         } catch (Throwable t) {
             android.widget.Toast.makeText(this, "V9 Studio launch error: " + t.getMessage(), android.widget.Toast.LENGTH_SHORT).show();
         }

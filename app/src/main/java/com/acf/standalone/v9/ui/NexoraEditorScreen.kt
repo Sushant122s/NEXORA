@@ -140,8 +140,9 @@ fun NexoraEditorScreen(
     var canvasBg by remember { mutableStateOf(CanvasBackgroundState()) }
     var toolbarMode by remember { mutableStateOf(ToolbarMode.MAIN) }
     var activeSheet by remember { mutableStateOf(EditorSubSheet.NONE) }
-    var exportRes by remember { mutableStateOf("1080P") }
-    var exportFps by remember { mutableIntStateOf(30) }
+    val initialAppPrefs = remember { com.acf.standalone.v9.engine.NexoraV9AppSettings.load(context) }
+    var exportRes by remember { mutableStateOf(com.acf.standalone.v9.engine.NexoraV9AppSettings.exportResolutionLabel(initialAppPrefs.defaultExportHeight)) }
+    var exportFps by remember { mutableIntStateOf(initialAppPrefs.defaultExportFps) }
     var coverPreview by remember { mutableStateOf<Bitmap?>(null) }
     val clipProExtrasMap = remember { mutableStateMapOf<String, ClipProExtras>() }
     var activeProToolTab by remember { mutableStateOf<String?>(null) }
@@ -151,7 +152,7 @@ fun NexoraEditorScreen(
     var adjustInitialTab by remember { mutableStateOf("Adjust") }
     var exportBitrateMbps by remember { mutableIntStateOf(19) }
     var opticalFlowOn by remember { mutableStateOf(false) }
-    var useHevcExport by remember { mutableStateOf(false) }
+    var useHevcExport by remember { mutableStateOf(initialAppPrefs.defaultExportHevc) }
     var magneticLinked by remember { mutableStateOf(true) }
     var beatsAutoGen by remember { mutableStateOf(false) }
     var beatsIntensity by remember { mutableFloatStateOf(0.55f) }

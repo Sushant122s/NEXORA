@@ -25,12 +25,18 @@ data class NexoraAppPrefs(
 
 object NexoraV9AppSettings {
     private const val PREFS_NAME = "nexora_v10_prefs"
+    private const val LEGACY_GLOBAL_PREFS = "nexora_v8_global"
 
     fun load(context: Context): NexoraAppPrefs {
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val mode = runCatching {
-            NexoraThemeMode.valueOf(sp.getString("themeMode", NexoraThemeMode.DARK.name) ?: NexoraThemeMode.DARK.name)
-        }.getOrDefault(NexoraThemeMode.DARK)
+        val legacy = context.getSharedPreferences(LEGACY_GLOBAL_PREFS, Context.MODE_PRIVATE)
+        val fallbackMode = if (legacy.getBoolean("dark_theme", true)) NexoraThemeMode.DARK else NexoraThemeMode.LIGHT
+        val rawMode = sp.getString("themeMode", null)
+        val mode = if (rawMode != null) {
+            runCatching { NexoraThemeMode.valueOf(rawMode) }.getOrDefault(fallbackMode)
+        } else {
+            fallbackMode
+        }
         return NexoraAppPrefs(
             themeMode = mode,
             defaultExportHeight = sp.getInt("defaultExportHeight", 1080),
@@ -61,6 +67,28 @@ object NexoraV9AppSettings {
             .putBoolean("showTips", prefs.showTips)
             .putBoolean("onboardingCompleted", prefs.onboardingCompleted)
             .apply()
+        // Keep legacy MainActivity theme flag synchronized as a single source of truth
+        context.getSharedPreferences(LEGACY_GLOBAL_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("dark_theme", prefs.themeMode != NexoraThemeMode.LIGHT)
+            .apply()
+    }
+
+    fun syncLegacyDarkTheme(context: Context, isDark: Boolean) {
+        val current = load(context)
+        val nextMode = if (isDark) {
+            if (current.themeMode == NexoraThemeMode.MIDNIGHT) NexoraThemeMode.MIDNIGHT else NexoraThemeMode.DARK
+        } else {
+            NexoraThemeMode.LIGHT
+        }
+        save(context, current.copy(themeMode = nextMode))
+    }
+
+    fun exportResolutionLabel(height: Int): String = when {
+        height >= 2160 -> "4K"
+        height >= 1080 -> "1080P"
+        height >= 720 -> "720P"
+        else -> "480P"
     }
 
     private fun dirSize(file: File?): Long {
