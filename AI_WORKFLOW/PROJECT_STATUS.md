@@ -8,14 +8,14 @@
 |---|---|
 | Repository | `https://github.com/Sushant122s/NEXORA` |
 | Primary Branch | `main` |
-| Latest Code Commit | `312aca4` (`TASK-0013` — real Media3 dual-sequence A/B cross-dissolve, GLES shader fallback, `DefaultLocale` `23 → 0`) |
+| Latest Code Commit | `1b49c7d` (`TASK-0014` — P1 A/B double-dim & trailing-gap fixes, cancel temp cleanup & shader fallback telemetry) |
 | Latest Release Tag | `v10.0.23-production` (`versionCode 1023` — **LIVE OTA**; `v10.0.24` awaiting user OTA decision) |
 | `app/build.gradle` Version | `versionName '10.0.23-production'` / `versionCode 1023` |
 | SDK Config | `minSdk 24`, `compileSdk 34`, `targetSdk 34`, `abiFilters 'arm64-v8a'` |
 | Latest Published Release | `https://github.com/Sushant122s/NEXORA-Releases/releases/tag/v10.0.23-production` (`NEXORA.apk`: 85,443,598 bytes, SHA-256: `4f31d0bf0890133b4755e8945bf043016745e28a67f2d7d7b09ec4b1c302fad6`) |
-| Latest `main` CI Run | `52065000204` (`success`, `312aca4`, `4m43s`, **`0` lint errors, `232` warns!**) — `https://github.com/Sushant122s/NEXORA/actions/runs/52065000204` |
+| Latest `main` CI Run | `52066880568` (`success`, `1b49c7d`, `4m26s`, **`0` lint errors, `232` warns!**) — `https://github.com/Sushant122s/NEXORA/actions/runs/52066880568` |
 | Latest Release CI Run | `51989667098` (`success`, all 3 jobs, `v10.0.23-production`) — `https://github.com/Sushant122s/NEXORA/actions/runs/51989667098` |
-| Latest Android Lint Report | **`0 errors (0 NewApi!)`**, **`232 warnings`** (`DefaultLocale: 0`, CI run `52065000204`) |
+| Latest Android Lint Report | **`0 errors (0 NewApi!)`**, **`232 warnings`** (`DefaultLocale: 0`, CI run `52066880568`) |
 | Application ID | `com.nexora.standalone.v6` |
 | Namespace | `com.acf.standalone` |
 | Build & Test Policy | GitHub Actions only (no local Gradle builds or local APK signing) |
@@ -46,6 +46,7 @@
 | `TASK-0011` | `TASK-0011_PRO_CATALOG_FULL_INTEGRATION_RECOVERY.md` (PR #12 — **MERGED** at `1733738`) | Full 450-preset exact ID integration & A/B transition planner across persistence, preview & export + 4 reports | `COMPLETED_CI_GREEN` | `2026-12-27` | `NEXORA_TASK_0011_*` |
 | `TASK-0012` | `TASK-0012_RENDERING_LIVE_PREVIEW_TRANSITION_COMPLETION.md` (PR #13 — **MERGED** at `e2461b9`) | Per-frame Transition GLES 2.0 shader, 2-lane A/B cross-dissolve planner, live FX preview (`RenderEffect` API 31+ / ColorMatrix / overlays), 450 real thumbnails + 5 reports | `COMPLETED_CI_GREEN` | `2026-12-27` | `NEXORA_TASK_0012_*` |
 | `TASK-0013` | `TASK-0013_REAL_VIDEO_RENDERING_AB_TRANSITIONS_COMPLETE_FX_PIPELINE.md` (PR #14 — **MERGED** at `0683705`) | Real Media3 dual-sequence A/B cross-dissolve (`Porter-Duff SRC_OVER`), GLES shader fallback, `DefaultLocale` `23 → 0` + 7 reports | `COMPLETED_CI_GREEN` | `2026-12-27` | `NEXORA_TASK_0013_*` |
+| `TASK-0014` | `TASK-0014_REAL_DEVICE_VALIDATION_RENDERING_HARDENING_REGRESSION_FIXES.md` (PR #15 — **MERGED** at `fece3a9`) | P1 A/B double-dim & trailing-gap fixes, cancel temp cleanup, shader fallback telemetry, overlap-aware duration + 8 reports | `COMPLETED_CI_GREEN` | `2026-12-27` | `NEXORA_TASK_0014_*` |
 
 ## Report History (`ANTIGRAVITY_TO_CHATGPT/`)
 
@@ -65,11 +66,12 @@
 | `TASK-0011` | `NEXORA_TASK_0011_{AUDIT,IMPLEMENTATION_REPORT,TEST_REPORT,REMAINING_ISSUES}.md` | `TASK-0011` | `COMPLETED_CI_GREEN` | All 450 exact IDs wired through `NexoraProCatalogEngineBridge`, `NexoraABTransitionPlanner`, `ClipProExtras`, `NexoraExtrasPersistence`, Preview & Export (`52059225077` green, `0` lint errors); device QA `NOT RUN` | `2026-12-27` |
 | `TASK-0012` | `NEXORA_TASK_0012_{AUDIT,IMPLEMENTATION_REPORT,TEST_REPORT,DEVICE_QA_REPORT,REMAINING_ISSUES}.md` | `TASK-0012` | `COMPLETED_CI_GREEN` | Per-frame Transition GLES 2.0 shader, 2-lane A/B cross-dissolve planner, live FX `RenderEffect`/overlay preview, 450 real computed thumbnails (`52060802004` green, `0` lint errors); device QA `NOT RUN` | `2026-12-27` |
 | `TASK-0013` | `NEXORA_TASK_0013_{AUDIT,IMPLEMENTATION_REPORT,RENDERING_TEST_REPORT,FX_PARITY_REPORT,DEVICE_QA_REPORT,PERFORMANCE_REPORT,REMAINING_ISSUES}.md` | `TASK-0013` | `COMPLETED_CI_GREEN` | Real Media3 dual-sequence A/B cross-dissolve, GLES shader passthrough fallback, `DefaultLocale` `23 → 0` (`52065000204` green, **`0` errors / `232` warns**); device QA `NOT RUN` | `2026-12-27` |
+| `TASK-0014` | `NEXORA_TASK_0014_{AUDIT,IMPLEMENTATION_REPORT,RENDERING_VALIDATION_REPORT,FX_PARITY_REPORT,DEVICE_QA_REPORT,PERFORMANCE_REPORT,REGRESSION_REPORT,REMAINING_ISSUES}.md` | `TASK-0014` | `COMPLETED_CI_GREEN` | 5 real defects fixed (`T14-001..005`), 3 regression tests (`52066880568` green, **`0` errors / `232` warns**); device QA `NOT RUN` | `2026-12-27` |
 
 ## Pending / Next IDs
 
-- **Active Task:** None (`TASK-0013` CI-green at `312aca4` / `52065000204`)
-- **Next Task ID:** `TASK-0014`
+- **Active Task:** None (`TASK-0014` CI-green at `1b49c7d` / `52066880568`)
+- **Next Task ID:** `TASK-0015`
 - **Next Report ID:** `RPT-0012`
 - **Open Notes for ChatGPT:**
   1. `v10.0.22-production` (`1022`, `d243934`) is **LIVE** (`51984120248`, 3/3 jobs green, **`0 errors / 0 NewApi / 255 warnings`**, APK `85,440,298` bytes, SHA-256 `f1f15b0c1da1a1c8977cd6c6289c8b1e6c3fd01e21c24bdb6774775c74bbf606`).
