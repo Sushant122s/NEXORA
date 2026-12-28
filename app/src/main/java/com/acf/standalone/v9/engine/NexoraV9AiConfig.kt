@@ -118,31 +118,80 @@ object NexoraV9AiConfig {
 
     fun saveRecentDraft(context: Context, uri: String, label: String) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val existing = prefs.getString(KEY_DRAFTS, "").orEmpty()
-            .split("\n").filter { it.isNotBlank() && !it.startsWith("$uri|") }
-        val updated = (listOf("$uri|$label|${System.currentTimeMillis()}") + existing).take(12)
-        prefs.edit().putString(KEY_DRAFTS, updated.joinToString("\n")).apply()
+        val current = getRecentDrafts(context).filter { it.first != uri }
+        val updated = (listOf(Triple(uri, label, System.currentTimeMillis())) + current).take(12)
+        prefs.edit().putString(KEY_DRAFTS, encodeRecentDraftsJson(updated)).apply()
     }
 
     fun getRecentDrafts(context: Context): List<Triple<String, String, Long>> {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_DRAFTS, "").orEmpty()
-        return raw.split("\n").mapNotNull { line ->
-            val parts = line.split("|")
-            if (parts.size >= 3) Triple(parts[0], parts[1], parts[2].toLongOrNull() ?: 0L)
-            else null
-        }
+        return parseRecentDrafts(raw)
     }
 
     fun deleteRecentDraft(context: Context, uri: String) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val existing = prefs.getString(KEY_DRAFTS, "").orEmpty()
-            .split("\n").filter { it.isNotBlank() && !it.startsWith("$uri|") }
-        prefs.edit().putString(KEY_DRAFTS, existing.joinToString("\n")).commit()
+        val remaining = getRecentDrafts(context).filter { it.first != uri }
+        prefs.edit().putString(KEY_DRAFTS, encodeRecentDraftsJson(remaining)).commit()
     }
 
     fun clearAllDrafts(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().remove(KEY_DRAFTS).commit()
+    }
+
+    internal fun encodeRecentDraftsJson(items: List<Triple<String, String, Long>>): String {
+        val arr = org.json.JSONArray()
+        items.forEach { (uri, label, ts) ->
+            arr.put(
+                org.json.JSONObject().apply {
+                    put("uri", uri)
+                    put("label", label)
+                    put("ts", ts)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    /**
+     * Reads JSON-array recent drafts, seamlessly migrating legacy pipe-delimited entries
+     * so filenames containing `|` never truncate or corrupt.
+     */
+    internal fun parseRecentDrafts(raw: String): List<Triple<String, String, Long>> {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        if (trimmed.startsWith("[")) {
+            return runCatching {
+                val arr = org.json.JSONArray(trimmed)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val uri = obj.optString("uri", "")
+                        if (uri.isNotBlank()) {
+                            add(
+                                Triple(
+                                    uri,
+                                    obj.optString("label", "Draft"),
+                                    obj.optLong("ts", 0L)
+                                )
+                            )
+                        }
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+        return trimmed.split("\n").mapNotNull { line ->
+            val lastPipe = line.lastIndexOf('|')
+            val firstPipe = line.indexOf('|')
+            if (firstPipe > 0 && lastPipe > firstPipe) {
+                val uri = line.substring(0, firstPipe)
+                val label = line.substring(firstPipe + 1, lastPipe)
+                val ts = line.substring(lastPipe + 1).toLongOrNull() ?: 0L
+                Triple(uri, label, ts)
+            } else {
+                null
+            }
+        }
     }
 }

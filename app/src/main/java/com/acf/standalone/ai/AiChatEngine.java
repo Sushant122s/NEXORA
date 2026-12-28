@@ -261,7 +261,7 @@ public final class AiChatEngine {
         t.messages.add(new ChatMessage(
                 UUID.randomUUID().toString(),
                 "assistant",
-                "Namaste " + session.getFriendlyName() + "! Select your AI provider (Gemini, Groq, OpenRouter, OpenAI, or Claude) with your encrypted key in Profile Vault to start a multi-turn conversation.",
+                "Namaste " + session.getFriendlyName() + "! Main **SUSHANT AI** hoon (powered by **Gemini**). Scripts, editing tips, Hindi/English writing, ya coding — poochho kuch bhi! Apni encrypted API key Profile → API Key Vault mein save karein.",
                 System.currentTimeMillis(),
                 false,
                 ""
@@ -304,6 +304,20 @@ public final class AiChatEngine {
 
     public synchronized void selectThread(String id) {
         this.activeThreadId = id;
+    }
+
+    public synchronized boolean renameThread(String id, String newTitle) {
+        String clean = newTitle != null ? newTitle.trim() : "";
+        if (clean.isEmpty()) return false;
+        if (clean.length() > 60) clean = clean.substring(0, 60);
+        for (ChatThread t : threads) {
+            if (t.id.equals(id)) {
+                t.title = clean;
+                persistForCurrentUser();
+                return true;
+            }
+        }
+        return false;
     }
 
     public synchronized void deleteThread(String id) {
@@ -712,7 +726,7 @@ public final class AiChatEngine {
         md.append("- **Model:** ").append(PROVIDERS[safeProviderIndex(t.providerIndex)]).append(" / ").append(t.modelId).append("\n\n---\n\n");
         SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US);
         for (ChatMessage m : t.messages) {
-            md.append("### ").append("user".equals(m.role) ? "You" : "NEXORA AI")
+            md.append("### ").append("user".equals(m.role) ? "You" : "SUSHANT AI")
               .append(" (").append(fmt.format(new Date(m.timestampMs))).append(")\n\n")
               .append(m.content).append("\n\n");
         }

@@ -328,6 +328,38 @@ fun NexoraEditorScreen(
     val activeClip = clips.getOrNull(activeClipIndex)
     val activeClipStartMs = remember(clips, activeClipIndex) { clips.take(activeClipIndex).sumOf { it.timelineDurationMs } }
     val activeLocalClipMs = (playheadMs - activeClipStartMs).coerceAtLeast(0L)
+    val primaryClipForAspect = clips.firstOrNull()
+    var primaryMediaAspect by remember(primaryClipForAspect?.uri, primaryClipForAspect?.isImage) {
+        mutableStateOf(Triple(0, 0, 0))
+    }
+    LaunchedEffect(primaryClipForAspect?.uri, primaryClipForAspect?.isImage) {
+        val pc = primaryClipForAspect ?: return@LaunchedEffect
+        val dims = withContext(Dispatchers.IO) {
+            if (pc.isImage) {
+                runCatching {
+                    val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    context.contentResolver.openInputStream(pc.uri)?.use {
+                        android.graphics.BitmapFactory.decodeStream(it, null, opts)
+                    }
+                    Triple(opts.outWidth, opts.outHeight, 0)
+                }.getOrDefault(Triple(0, 0, 0))
+            } else {
+                val mmr = MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(context, pc.uri)
+                    val w = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                    val h = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                    val rot = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                    Triple(w, h, rot)
+                } catch (_: Exception) {
+                    Triple(0, 0, 0)
+                } finally {
+                    runCatching { mmr.release() }
+                }
+            }
+        }
+        primaryMediaAspect = dims
+    }
     val evaluatedTransform = remember(activeClip, activeLocalClipMs) {
         activeClip?.let { NexoraKeyframeEngine.evaluate(it, activeLocalClipMs) }
             ?: EvaluatedTransform(1f, 0f, 0f, 0f, 1f)
@@ -1052,6 +1084,10 @@ fun NexoraEditorScreen(
             onDismissPlayerError = { playerErrorBanner = null },
             clipProExtrasMap = clipProExtrasMap,
             clipComboAnimMap = clipComboAnimMap,
+            clipStabilizeMap = clipStabilizeMap,
+            primaryMediaWidth = primaryMediaAspect.first,
+            primaryMediaHeight = primaryMediaAspect.second,
+            primaryMediaRotationDeg = primaryMediaAspect.third,
             hideVideoTrack = hideVideoTrack,
             hideOverlayTrack = hideOverlayTrack,
             hideFxTrack = hideFxTrack,
@@ -1314,7 +1350,8 @@ fun NexoraEditorScreen(
                             customBeatsMs = NexoraAudioTrackEngine.detectBeatsMs(w, wDur, thr)
                         }
                     }
-                }
+                },
+                onOpenProCatalog = { showProCatalogDialog = true }
             )
 
             // === 6. CAPCUT-EXACT CONTEXT-SWITCHING TOOLBAR ===
@@ -1978,7 +2015,8 @@ private fun NexoraEditorInlineSheets(
     onSeekTimelineTo: (Long) -> Unit,
     onToggleRecordVoice: () -> Unit,
     onExtractAudio: (Boolean) -> Unit,
-    onRunAutoBeats: (EditorClip, Long) -> Unit
+    onRunAutoBeats: (EditorClip, Long) -> Unit,
+    onOpenProCatalog: () -> Unit = {}
 ) {
     if (activeSheet != EditorSubSheet.NONE) {
         Box(
@@ -2149,7 +2187,8 @@ private fun NexoraEditorInlineSheets(
                             else clips.mapIndexed { idx, c -> if (idx == transitionClipIndex) c.copy(outTransition = tr) else c }
                         )
                         if (applyAll) Toast.makeText(context, "Transition applied to all cuts", Toast.LENGTH_SHORT).show()
-                    }
+                    },
+                    onOpenProCatalog = onOpenProCatalog
                 )
             }
         }
@@ -2330,6 +2369,9 @@ private fun ColumnScope.NexoraPreviewSection(
     clipProExtrasMap: Map<String, ClipProExtras>,
     clipComboAnimMap: Map<String, Pair<ComboAnimPreset, Long>>,
     clipStabilizeMap: Map<String, StabilizeLevel> = emptyMap(),
+    primaryMediaWidth: Int = 0,
+    primaryMediaHeight: Int = 0,
+    primaryMediaRotationDeg: Int = 0,
     hideVideoTrack: Boolean,
     hideOverlayTrack: Boolean,
     hideFxTrack: Boolean,
@@ -2355,7 +2397,7 @@ private fun ColumnScope.NexoraPreviewSection(
     onStickerItems: (List<NexoraStickerItem>) -> Unit,
     onAddStroke: (NexoraDrawStroke) -> Unit
 ) {
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .weight(if (isFullscreen) 1f else 0.85f)
@@ -2363,16 +2405,21 @@ private fun ColumnScope.NexoraPreviewSection(
             .clickable { if (!isFullscreen) onClearAllSelection() },
         contentAlignment = Alignment.Center
     ) {
-        val activeCropRatio = when (activeClip?.let { clipProExtrasMap[it.id]?.cropRatio }) {
-            "9:16" -> 9f / 16f
-            "16:9" -> 16f / 9f
-            "1:1" -> 1f
-            "4:5" -> 4f / 5f
-            "3:4" -> 3f / 4f
-            else -> aspect.ratio
-        }
-        val previewMod = if (activeCropRatio != null) Modifier.fillMaxHeight(0.94f).aspectRatio(activeCropRatio)
-        else Modifier.fillMaxSize(0.94f)
+        val primaryClip = clips.firstOrNull()
+        val lockedRatio = NexoraPreviewGeometry.resolveCanvasAspectRatio(
+            selectedAspectRatio = aspect.ratio,
+            primaryClipCropRatio = primaryClip?.let { clipProExtrasMap[it.id]?.cropRatio },
+            primaryMediaWidth = primaryMediaWidth,
+            primaryMediaHeight = primaryMediaHeight,
+            rotationDeg = primaryMediaRotationDeg
+        )
+        val (fitW, fitH) = NexoraPreviewGeometry.fitWithinBounds(
+            containerWidth = maxWidth.value,
+            containerHeight = maxHeight.value,
+            targetRatio = lockedRatio,
+            paddingScale = 0.94f
+        )
+        val previewMod = Modifier.size(width = fitW.dp, height = fitH.dp)
         val sampleThumb = activeClip?.let { thumbCache[it.uri.toString()]?.firstOrNull() }
 
         val latestClips by rememberUpdatedState(clips)

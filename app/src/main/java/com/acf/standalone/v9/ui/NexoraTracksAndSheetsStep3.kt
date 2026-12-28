@@ -575,7 +575,8 @@ fun NexoraStep3SubSheets(
     onAddOrReplaceEffect: (EffectPreset) -> Unit,
     onUpdateEffect: (EditorEffectItem) -> Unit,
     onUpdateOverlay: (EditorOverlayItem) -> Unit,
-    onUpdateTransition: (ClipTransition, Boolean) -> Unit
+    onUpdateTransition: (ClipTransition, Boolean) -> Unit,
+    onOpenProCatalog: () -> Unit = {}
 ) {
     val cyan = Color(0xFF22D3EE)
     val purple = Color(0xFF8B5CF6)
@@ -663,9 +664,22 @@ fun NexoraStep3SubSheets(
 
         EditorSubSheet.EFFECT_PICKER -> {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text("Live Video Effects", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onCloseSheet))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Browse all 150 FX ›",
+                            color = purple,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable(onClick = onOpenProCatalog)
+                        )
+                        Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onCloseSheet))
+                    }
                 }
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()).padding(end = 16.dp),

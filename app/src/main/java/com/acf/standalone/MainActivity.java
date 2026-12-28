@@ -553,7 +553,7 @@ public class MainActivity extends Activity {
         String[][] tabs = {
                 {"⌂", "Home", "0"},
                 {"❖", "Studios", "1"},
-                {"✦", "AI Chat", "2"},
+                {"✦", "SUSHANT AI", "2"},
                 {"◷", "Library", "3"},
                 {"☺", "Profile", "4"}
         };
@@ -1034,7 +1034,7 @@ public class MainActivity extends Activity {
         r2Lp.bottomMargin = ui.dp(12);
         root.addView(row2, r2Lp);
 
-        ui.bentoTile(row2, "✦", "Gemini AI Chat", "Multi-turn memory & Markdown export", 0xff2563EB, true, () -> { screen = 2; renderScreen(); });
+        ui.bentoTile(row2, "✦", "SUSHANT AI", "Powered by Gemini • Markdown & History", 0xff2563EB, true, () -> { screen = 2; renderScreen(); });
         ui.bentoTile(row2, "🔊", "Neural Voice", "Hindi/English TTS + WAV generator", 0xff0EA5E9, false, () -> { screen = 12; renderScreen(); });
 
         LinearLayout row3 = new LinearLayout(this);
@@ -2674,49 +2674,80 @@ public class MainActivity extends Activity {
         setContentView(shell);
     }
 
-    // ================= TAB 2: MULTI-TURN STREAMING AI CHAT =================
+    // ================= TAB 2: SUSHANT AI (POWERED BY GEMINI) =================
     private void renderAiChatScreen() {
-        buildShell(true, true, "Multi-Turn AI Chat");
+        buildShell(true, true, "SUSHANT AI • Gemini");
         AiChatEngine.ChatThread active = chatEngine.getActiveThread();
 
-        LinearLayout cfgCard = ui.card(root, "CONVERSATION & PROVIDER", active.title + " (" + active.folder + ")");
-        ui.button(cfgCard, "+ New Chat | Switch Thread | Export .MD", false, interactiveViews, () -> {
+        LinearLayout cfgCard = ui.card(root, "SUSHANT AI • POWERED BY GEMINI", active.title + " (" + active.folder + ")");
+        ui.button(cfgCard, "+ New  |  History  |  Rename  |  Export .MD", false, interactiveViews, () -> {
             List<AiChatEngine.ChatThread> all = chatEngine.getAllThreads("");
-            String[] opts = new String[all.size() + 2];
+            String[] opts = new String[all.size() + 4];
             opts[0] = "+ Create New Chat";
-            opts[1] = "📄 Export Current Chat to Markdown (.md)";
+            opts[1] = "✎ Rename Current Chat";
+            opts[2] = "📄 Export Current Chat to Markdown (.md)";
+            opts[3] = "🧹 Clear Response Cache";
             for (int i = 0; i < all.size(); i++) {
-                opts[i + 2] = (all.get(i).pinned ? "📌 " : "") + all.get(i).title;
+                opts[i + 4] = (all.get(i).pinned ? "📌 " : "💬 ") + all.get(i).title;
             }
             new AlertDialog.Builder(this)
-                    .setTitle("Chat Manager")
+                    .setTitle("SUSHANT AI Conversations")
                     .setItems(opts, (d, w) -> {
                         if (w == 0) {
                             chatEngine.createNewThread("New Chat");
                             renderAiChatScreen();
                         } else if (w == 1) {
+                            EditText renIn = new EditText(this);
+                            renIn.setText(active.title);
+                            renIn.setSingleLine(true);
+                            new AlertDialog.Builder(this)
+                                    .setTitle("Rename Conversation")
+                                    .setView(renIn)
+                                    .setNegativeButton("Cancel", null)
+                                    .setPositiveButton("Save", (d2, w2) -> {
+                                        if (chatEngine.renameThread(active.id, renIn.getText().toString())) {
+                                            renderAiChatScreen();
+                                            setStatus("Conversation renamed");
+                                        }
+                                    }).show();
+                        } else if (w == 2) {
                             runTask(() -> {
                                 File md = chatEngine.exportActiveThreadToMarkdown();
                                 mediaLib.exportToPublicDownloads(md, md.getName(), "text/markdown");
                                 setStatus("Exported Download/" + md.getName());
                             });
+                        } else if (w == 3) {
+                            chatEngine.clearCacheForCurrentUser();
+                            setStatus("Response cache cleared");
                         } else {
-                            chatEngine.selectThread(all.get(w - 2).id);
+                            chatEngine.selectThread(all.get(w - 4).id);
                             renderAiChatScreen();
                         }
                     }).show();
         });
 
         Spinner provSpin = ui.spinner(cfgCard, AiChatEngine.PROVIDERS);
-        provSpin.setSelection(active.providerIndex);
+        provSpin.setSelection(AiChatEngine.safeProviderIndex(active.providerIndex));
         Spinner personaSpin = ui.spinner(cfgCard, AiChatEngine.PERSONAS);
-        for (int pi = 0; pi < AiChatEngine.PERSONAS.length; pi++) { if (AiChatEngine.PERSONAS[pi].equals(active.persona)) { personaSpin.setSelection(pi); break; } }
+        for (int pi = 0; pi < AiChatEngine.PERSONAS.length; pi++) {
+            if (AiChatEngine.PERSONAS[pi].equals(active.persona)) { personaSpin.setSelection(pi); break; }
+        }
         EditText modelIn = ui.input(cfgCard, "Model ID (e.g. gemini-3.5-flash-lite)", false, interactiveViews);
         modelIn.setText(active.modelId);
 
+        if (active.messages.size() <= 1) {
+            LinearLayout emptyCard = ui.card(root, "QUICK PROMPTS", "Start a Hindi or English chat with SUSHANT AI");
+            ui.text(emptyCard, "• \"Mujhe 30s AI editing reel ka viral hook aur script likho\"\n• \"Debug this Android RecyclerView crash step by step\"\n• \"Summarize my YouTube video title, description & tags\"", 12, false);
+        }
+
         SimpleDateFormat tsFmt = new SimpleDateFormat("hh:mm a", Locale.US);
+        int codeBg = ui.darkTheme ? 0xFF0F172A : 0xFFE2E8F0;
+        String lastUserPrompt = "";
         for (AiChatEngine.ChatMessage m : active.messages) {
             boolean isUser = "user".equals(m.role);
+            if (isUser) lastUserPrompt = m.content;
+            final String retryPrompt = lastUserPrompt;
+
             LinearLayout wrap = new LinearLayout(this);
             wrap.setOrientation(LinearLayout.HORIZONTAL);
             wrap.setGravity(isUser ? Gravity.END : Gravity.START);
@@ -2731,25 +2762,59 @@ public class MainActivity extends Activity {
             bubbleBox.setElevation(ui.dp(2));
 
             TextView senderTag = new TextView(this);
-            senderTag.setText((isUser ? "You" : "✦ NEXORA AI") + "  •  " + tsFmt.format(new Date(m.timestampMs)));
-            senderTag.setTextColor(isUser ? 0xffE0F2FE : 0xff38BDF8);
+            String badge = isUser ? "You" : (m.failed ? "⚠ SUSHANT AI (Error)" : "✦ SUSHANT AI • " + AiChatEngine.PROVIDERS[AiChatEngine.safeProviderIndex(active.providerIndex)]);
+            senderTag.setText(badge + "  •  " + tsFmt.format(new Date(m.timestampMs)));
+            senderTag.setTextColor(isUser ? 0xffE0F2FE : (m.failed ? 0xffF87171 : 0xff38BDF8));
             senderTag.setTextSize(10);
             senderTag.setTypeface(Typeface.DEFAULT_BOLD);
             bubbleBox.addView(senderTag);
 
             TextView bodyTv = new TextView(this);
-            bodyTv.setText(m.content);
+            bodyTv.setText(isUser ? m.content : com.acf.standalone.ai.MarkdownFormatter.format(m.content, 0xff38BDF8, codeBg));
             bodyTv.setTextColor(isUser ? Color.WHITE : ui.cMain());
             bodyTv.setTextSize(14);
-            bodyTv.setLineSpacing(ui.dp(2), 1.12f);
+            bodyTv.setLineSpacing(ui.dp(2), 1.15f);
             LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(-2, -2);
-            bLp.topMargin = ui.dp(4);
+            bLp.topMargin = ui.dp(5);
             bubbleBox.addView(bodyTv, bLp);
+
+            if (!isUser) {
+                TextView actionRow = new TextView(this);
+                actionRow.setText(m.failed && !retryPrompt.isEmpty() ? "📋 Copy   •   ↻ Retry" : "📋 Copy");
+                actionRow.setTextColor(0xff94A3B8);
+                actionRow.setTextSize(10);
+                LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(-2, -2);
+                aLp.topMargin = ui.dp(6);
+                actionRow.setOnClickListener(v -> {
+                    if (m.failed && !retryPrompt.isEmpty()) {
+                        new AlertDialog.Builder(this)
+                                .setItems(new String[]{"📋 Copy message", "↻ Retry last prompt"}, (dx, wx) -> {
+                                    if (wx == 0) {
+                                        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                                        if (cm != null) {
+                                            cm.setPrimaryClip(ClipData.newPlainText("SUSHANT_AI_MSG", m.content));
+                                            setStatus("Copied to clipboard");
+                                        }
+                                    } else {
+                                        quickPromptPrefill = retryPrompt;
+                                        renderAiChatScreen();
+                                    }
+                                }).show();
+                    } else {
+                        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(ClipData.newPlainText("SUSHANT_AI_MSG", m.content));
+                            setStatus("Copied to clipboard");
+                        }
+                    }
+                });
+                bubbleBox.addView(actionRow, aLp);
+            }
 
             bubbleBox.setOnLongClickListener(v -> {
                 ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                 if (cm != null) {
-                    cm.setPrimaryClip(ClipData.newPlainText("NEXORA_MSG", m.content));
+                    cm.setPrimaryClip(ClipData.newPlainText("SUSHANT_AI_MSG", m.content));
                     setStatus("Copied to clipboard");
                 }
                 return true;
@@ -2760,7 +2825,7 @@ public class MainActivity extends Activity {
         }
 
         LinearLayout compCard = ui.card(root, null, null);
-        EditText promptIn = ui.input(compCard, "Ask anything or tap a chip on Home...", false, interactiveViews);
+        EditText promptIn = ui.input(compCard, "Message SUSHANT AI (Hindi or English)...", false, interactiveViews);
         promptIn.setMinLines(2);
         if (!quickPromptPrefill.isEmpty()) {
             promptIn.setText(quickPromptPrefill);
@@ -2771,7 +2836,7 @@ public class MainActivity extends Activity {
         TextView streamPreview = ui.text(compCard, "", 13, false);
         streamPreview.setVisibility(View.GONE);
 
-        ui.button(compCard, "Send (Multi-Turn + Streaming)", true, interactiveViews, () -> {
+        ui.button(compCard, "Send to SUSHANT AI", true, interactiveViews, () -> {
             String txt = promptIn.getText().toString();
             if (txt.trim().isEmpty()) return;
             active.persona = AiChatEngine.PERSONAS[personaSpin.getSelectedItemPosition()];
@@ -2779,18 +2844,18 @@ public class MainActivity extends Activity {
             String mod = modelIn.getText().toString();
             promptIn.setText("");
             streamPreview.setVisibility(View.VISIBLE);
-            streamPreview.setText("Streaming...");
+            streamPreview.setText("SUSHANT AI is thinking...");
 
             AppExecutors.io(() -> chatEngine.sendPrompt(txt, pIdx, mod, new AiChatEngine.StreamListener() {
                 @Override
                 public void onChunk(String accumulatedText) {
-                    AppExecutors.main(() -> streamPreview.setText(accumulatedText));
+                    AppExecutors.main(() -> streamPreview.setText(com.acf.standalone.ai.MarkdownFormatter.format(accumulatedText, 0xff38BDF8, codeBg)));
                 }
 
                 @Override
                 public void onComplete(String finalText, boolean fromCache) {
                     AppExecutors.main(() -> {
-                        setStatus(fromCache ? "Loaded from SHA-256 cache" : "Response complete");
+                        setStatus(fromCache ? "Loaded from encrypted SHA-256 cache" : "Response complete");
                         renderAiChatScreen();
                     });
                 }
@@ -2805,25 +2870,33 @@ public class MainActivity extends Activity {
             }));
         });
 
-        ui.button(compCard, "✨ Enhance Prompt | 🗑 Delete Current Thread", false, interactiveViews, () -> {
+        ui.button(compCard, "✨ Enhance Prompt  |  🗑 Delete Thread", false, interactiveViews, () -> {
             new AlertDialog.Builder(this)
-                .setTitle("AI Chat Utilities")
-                .setItems(new String[]{"✨ Enhance Prompt in Input Box", "🗑 Delete Current Chat Thread"}, (d, w) -> {
+                .setTitle("SUSHANT AI Utilities")
+                .setItems(new String[]{"✨ Enhance Prompt in Input Box", "🗑 Delete Current Conversation"}, (d, w) -> {
                     if (w == 0) {
                         String cur = promptIn.getText().toString().trim();
                         if (!cur.isEmpty()) {
                             promptIn.setText("Act as an expert creator & engineer. Give a detailed, structured, step-by-step response for: " + cur);
                         }
                     } else {
-                        chatEngine.deleteThread(chatEngine.getActiveThread().id);
-                        renderAiChatScreen();
+                        new AlertDialog.Builder(this)
+                                .setTitle("Delete Conversation?")
+                                .setMessage("Delete \"" + active.title + "\" permanently?")
+                                .setNegativeButton("Cancel", null)
+                                .setPositiveButton("Delete", (d2, w2) -> {
+                                    chatEngine.deleteThread(chatEngine.getActiveThread().id);
+                                    renderAiChatScreen();
+                                    setStatus("Conversation deleted");
+                                }).show();
                     }
                 }).show();
         });
 
         ui.button(compCard, "■ Stop Generation", false, interactiveViews, () -> {
             chatEngine.cancelActiveRequest();
-            setStatus("Stopped");
+            streamPreview.setVisibility(View.GONE);
+            setStatus("Generation stopped");
         });
     }
 
@@ -2970,19 +3043,22 @@ public class MainActivity extends Activity {
         });
     }
 
-    // ================= SCREEN 14: CREATOR TOOLKIT =================
+    // ================= SCREEN 14: CREATOR STUDIO TOOLKIT =================
     private void renderCreatorToolkitScreen() {
-        buildShell(true, true, "Creator Toolkit");
-        LinearLayout card = ui.card(root, "SCRIPT, HOOKS & SEO GENERATOR", "Multi-Platform Content Pack");
+        buildShell(true, true, "Creator Studio Toolkit");
 
+        LinearLayout infoBanner = ui.card(root, "LOCAL DRAFT MODE", "No auto-posting to YouTube/Instagram. All content packs, ideas & calendars are saved locally and copy-ready.");
+        ui.button(infoBanner, "🎬 Open Video Editor (NEXORA Studio)", true, interactiveViews, this::launchNexoraV9Studio);
+
+        LinearLayout card = ui.card(root, "SCRIPT, HOOKS, SEO & CHECKLIST GENERATOR", "Copy-Ready Publishing Material");
         EditText topicIn = ui.input(card, "Enter Topic (e.g. Video Editing Tips)", false, interactiveViews);
         Spinner platSpin = ui.spinner(card, new String[]{"YouTube Shorts & Reels", "YouTube Long Video", "Instagram Carousel"});
         Spinner toneSpin = ui.spinner(card, new String[]{"Educational", "High-Energy", "Storytelling"});
         Spinner langSpin = ui.spinner(card, new String[]{"Hindi / Hinglish", "English"});
 
-        TextView outText = ui.text(card, "Generated hooks, script, SEO title & calendar will appear here.", 12, false);
+        TextView outText = ui.text(card, "Generated hooks, script, SEO title, description, thumbnail text & checklist will appear here.", 12, false);
 
-        ui.button(card, "⚡ Generate Full Content Pack", true, interactiveViews, () -> {
+        ui.button(card, "⚡ Generate & Copy Content Pack", true, interactiveViews, () -> {
             String pack = CreatorToolkit.generateCreatorPack(
                     topicIn.getText().toString(),
                     platSpin.getSelectedItem().toString(),
@@ -2995,23 +3071,70 @@ public class MainActivity extends Activity {
             setStatus("Content pack generated & copied");
         });
 
-        LinearLayout calCard = ui.card(root, "CONTENT CALENDAR", "Schedule & Track Upcoming Posts");
-        EditText dateIn = ui.input(calCard, "Publish Date/Time (e.g. Tomorrow 7 PM)", false, interactiveViews);
-        ui.button(calCard, "📅 Add Topic to Content Calendar", false, interactiveViews, () -> {
+        // Ideas & Notes Bank
+        LinearLayout ideaCard = ui.card(root, "CONTENT IDEAS & NOTES", "Local idea bank for upcoming videos");
+        EditText ideaTitleIn = ui.input(ideaCard, "Idea title...", false, interactiveViews);
+        EditText ideaNoteIn = ui.input(ideaCard, "Quick notes / hook line (optional)", false, interactiveViews);
+        ui.button(ideaCard, "+ Save Idea", false, interactiveViews, () -> {
+            try {
+                CreatorToolkit.addIdea(session, ideaTitleIn.getText().toString(), ideaNoteIn.getText().toString());
+                renderCreatorToolkitScreen();
+                setStatus("Idea saved locally");
+            } catch (Exception ex) {
+                setStatus(ex.getMessage());
+            }
+        });
+        for (CreatorToolkit.IdeaNote idea : CreatorToolkit.listIdeas(session)) {
+            ui.settingRow(ideaCard, "💡", idea.title, (idea.notes.isEmpty() ? "Tap to delete" : idea.notes + " • Tap to delete"), 0xffF59E0B, () -> {
+                CreatorToolkit.deleteIdea(session, idea.id);
+                renderCreatorToolkitScreen();
+            });
+        }
+
+        // Brand Kit Editor
+        CreatorToolkit.BrandKit bk = CreatorToolkit.loadBrandKit(session);
+        LinearLayout bkCard = ui.card(root, "BRAND KIT", "Saved locally for consistent creator identity");
+        EditText bkName = ui.input(bkCard, "Brand name", false, interactiveViews);
+        bkName.setText(bk.brandName);
+        EditText bkWatermark = ui.input(bkCard, "Watermark handle (e.g. @nexora)", false, interactiveViews);
+        bkWatermark.setText(bk.watermarkText);
+        ui.button(bkCard, "Save Brand Kit", false, interactiveViews, () -> {
+            bk.brandName = bkName.getText().toString().trim().isEmpty() ? "NEXORA Creator" : bkName.getText().toString().trim();
+            bk.watermarkText = bkWatermark.getText().toString().trim();
+            CreatorToolkit.saveBrandKit(session, bk);
+            setStatus("Brand Kit saved locally");
+        });
+
+        // Content Calendar (Honest statuses only)
+        LinearLayout calCard = ui.card(root, "CONTENT CALENDAR (LOCAL REMINDERS)", "Tap status row to cycle: Draft → Ready → Reminder Set");
+        EditText dateIn = ui.input(calCard, "Planned Date/Time (e.g. Tomorrow 7 PM)", false, interactiveViews);
+        ui.button(calCard, "📅 Add Draft to Calendar", false, interactiveViews, () -> {
             try {
                 CreatorToolkit.schedulePost(session, dateIn.getText().toString(), platSpin.getSelectedItem().toString(), topicIn.getText().toString());
                 dateIn.setText("");
                 renderCreatorToolkitScreen();
-                setStatus("Added to Content Calendar");
+                setStatus("Added as Draft");
             } catch (Exception ex) {
                 setStatus(ex.getMessage());
             }
         });
         for (CreatorToolkit.ScheduledPost sp : CreatorToolkit.listScheduledPosts(session)) {
-            ui.settingRow(calCard, "📅", sp.topic, sp.platform + " • " + sp.dateLabel + " (Tap to Remove)", 0xff10B981, () -> {
-                CreatorToolkit.deleteScheduledPost(session, sp.id);
-                renderCreatorToolkitScreen();
+            int badgeCol = CreatorToolkit.STATUS_READY.equals(sp.status) ? 0xff10B981 : (CreatorToolkit.STATUS_REMINDER.equals(sp.status) ? 0xff38BDF8 : 0xffF59E0B);
+            ui.settingRow(calCard, "📅", sp.topic + " [" + sp.status + "]", sp.platform + " • " + sp.dateLabel + " (Tap to Manage)", badgeCol, () -> {
+                new AlertDialog.Builder(this)
+                        .setTitle(sp.topic)
+                        .setItems(new String[]{"↻ Cycle Status (" + CreatorToolkit.nextHonestStatus(sp.status) + ")", "🗑 Remove from Calendar"}, (dx, wx) -> {
+                            if (wx == 0) CreatorToolkit.cyclePostStatus(session, sp.id);
+                            else CreatorToolkit.deleteScheduledPost(session, sp.id);
+                            renderCreatorToolkitScreen();
+                        }).show();
             });
+        }
+
+        // Export Preset Templates
+        LinearLayout tplCard = ui.card(root, "EXPORT FORMAT PRESETS", "Recommended social dimensions");
+        for (CreatorToolkit.ExportTemplate tpl : CreatorToolkit.getPresetTemplates()) {
+            ui.settingRow(tplCard, "📐", tpl.name, tpl.width + "×" + tpl.height + " • " + tpl.fps + "fps • " + tpl.aspectRatio, 0xff8B5CF6, this::launchNexoraV9Studio);
         }
     }
 
@@ -3180,8 +3303,14 @@ public class MainActivity extends Activity {
             });
         }));
 
+        List<com.acf.standalone.v9.ui.NexoraDraftInfo> v9Drafts = com.acf.standalone.v9.ui.NexoraProjectDraftManager.INSTANCE.listDrafts(this);
+        if (!v9Drafts.isEmpty()) {
+            LinearLayout v9Card = ui.card(root, "V9 STUDIO DRAFTS (" + v9Drafts.size() + ")", "Unified view with NEXORA Studio Projects tab");
+            ui.button(v9Card, "Open Studio Projects Tab (" + v9Drafts.size() + ") ›", true, interactiveViews, () -> launchNexoraV9StudioTab("PROJECTS"));
+        }
+
         List<MediaLibraryManager.MediaItem> items = mediaLib.listUserMedia(libCategory, libSearch, libSort);
-        ui.text(root, "Your Files (" + items.size() + ")", 13, true);
+        ui.text(root, "Legacy Library Files (" + items.size() + ")", 13, true);
         for (MediaLibraryManager.MediaItem item : items) {
             ui.settingRow(root,
                     "video".equals(item.category) ? "🎬" : ("photo".equals(item.category) ? "🖼" : "🎵"),

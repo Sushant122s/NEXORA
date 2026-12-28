@@ -262,15 +262,49 @@ fun NexoraV9HomeHub(
         }
     }
 
+    fun launchSystemVideoCamera() {
+        try {
+            val captureIntent = Intent(MediaStore.ACTION_VIDEO_CAPTURE)
+            cameraLauncher.launch(captureIntent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            showSingleHomeToast(context, "No camera app found that supports video capture.")
+        } catch (_: SecurityException) {
+            showSingleHomeToast(context, "Camera permission required. Allow Camera in App Settings.")
+            runCatching {
+                context.startActivity(
+                    Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", context.packageName, null)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+            }
+        } catch (e: Exception) {
+            showSingleHomeToast(context, "Could not open camera: ${e.localizedMessage ?: "unknown error"}")
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchSystemVideoCamera()
+        } else {
+            showSingleHomeToast(context, "Camera permission denied. Enable Camera in Settings to record video.")
+        }
+    }
+
     fun launchTool(toolId: String) {
         pendingToolId = toolId
         com.acf.standalone.v9.engine.NexoraBugDetector.crumb("HOME:launchTool=$toolId")
         when (toolId) {
             "shoot" -> {
-                try {
-                    cameraLauncher.launch(Intent(MediaStore.ACTION_VIDEO_CAPTURE))
-                } catch (_: Exception) {
-                    showSingleHomeToast(context, "No camera app found on this device.")
+                val hasCam = androidx.core.content.ContextCompat.checkSelfPermission(
+                    context, android.Manifest.permission.CAMERA
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (hasCam) {
+                    launchSystemVideoCamera()
+                } else {
+                    cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
                 }
             }
             "space" -> showSpaceDialog = true
@@ -1684,11 +1718,60 @@ private fun queryDisplayName(context: Context, uri: Uri): String {
     }
 }
 
+private fun isMostlyBlackFrame(bmp: Bitmap): Boolean {
+    val w = bmp.width
+    val h = bmp.height
+    if (w <= 0 || h <= 0) return true
+    var sum = 0L
+    var count = 0
+    val stepX = (w / 6).coerceAtLeast(1)
+    val stepY = (h / 6).coerceAtLeast(1)
+    var y = stepY / 2
+    while (y < h) {
+        var x = stepX / 2
+        while (x < w) {
+            val px = bmp.getPixel(x, y)
+            val r = (px shr 16) and 0xFF
+            val g = (px shr 8) and 0xFF
+            val b = px and 0xFF
+            sum += (r * 299 + g * 587 + b * 114) / 1000
+            count++
+            x += stepX
+        }
+        y += stepY
+    }
+    return count == 0 || (sum / count) < 12L
+}
+
 private fun extractVideoFrame(context: Context, uri: Uri): Bitmap? {
     val retriever = MediaMetadataRetriever()
     return try {
         retriever.setDataSource(context, uri)
-        retriever.getFrameAtTime(500_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+            ?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+        val candidatesUs = buildList {
+            add(500_000L)
+            if (durationMs > 2_000L) {
+                add((durationMs * 250L)) // 25% of duration in us
+                add((durationMs * 500L)) // 50% of duration in us
+            } else if (durationMs > 0L) {
+                add(durationMs * 500L)
+            }
+        }.distinct()
+        var fallback: Bitmap? = null
+        for (timeUs in candidatesUs) {
+            val frame = runCatching {
+                retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
+                    ?: retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            }.getOrNull() ?: continue
+            if (fallback == null) fallback = frame
+            if (!isMostlyBlackFrame(frame)) {
+                if (fallback != frame) runCatching { fallback?.recycle() }
+                return frame
+            }
+            if (fallback != frame) runCatching { frame.recycle() }
+        }
+        fallback
     } catch (_: Exception) {
         null
     } finally {

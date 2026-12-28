@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.acf.standalone.v9.engine.NexoraAtomicFile
 import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
@@ -57,7 +58,8 @@ object NexoraProjectDraftManager {
             try {
                 val root = JSONObject(file.readText())
                 val clips = root.optJSONArray("clips")
-                val fallbackName = file.nameWithoutExtension
+                val firstClipLabel = clips?.optJSONObject(0)?.optString("label", "")?.trim().orEmpty()
+                val fallbackName = firstClipLabel.ifBlank { file.nameWithoutExtension }
                 val name = root.optString("displayName", fallbackName).ifBlank { fallbackName }
                 val savedAt = root.optLong("savedAt", file.lastModified())
                 NexoraDraftInfo(
@@ -80,8 +82,7 @@ object NexoraProjectDraftManager {
             val root = JSONObject(file.readText())
             root.put("displayName", clean)
             root.put("savedAt", System.currentTimeMillis())
-            file.writeText(root.toString())
-            true
+            NexoraAtomicFile.writeUtf8Atomic(file, root.toString())
         } catch (_: Exception) {
             false
         }
@@ -94,8 +95,7 @@ object NexoraProjectDraftManager {
             root.put("displayName", "${source.displayName} (Copy)")
             root.put("savedAt", System.currentTimeMillis())
             val copyFile = File(projectsDir(context), "proj_copy_${System.currentTimeMillis()}.json")
-            copyFile.writeText(root.toString())
-            true
+            NexoraAtomicFile.writeUtf8Atomic(copyFile, root.toString())
         } catch (_: Exception) {
             false
         }

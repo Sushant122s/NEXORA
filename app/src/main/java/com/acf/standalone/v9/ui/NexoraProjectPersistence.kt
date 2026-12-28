@@ -219,6 +219,15 @@ object NexoraProjectPersistence {
             root.put("markers", mkArr)
 
             val target = projectFile(context, projectKey)
+            val existingDisplayName = runCatching {
+                if (target.exists()) JSONObject(target.readText()).optString("displayName", "").trim() else ""
+            }.getOrDefault("")
+            val resolvedName = existingDisplayName.ifBlank {
+                state.clips.firstOrNull()?.label?.trim().orEmpty()
+            }
+            if (resolvedName.isNotEmpty()) {
+                root.put("displayName", resolvedName)
+            }
             NexoraAtomicFile.writeUtf8Atomic(target, root.toString())
         } catch (_: Exception) {
             false

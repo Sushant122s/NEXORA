@@ -10,6 +10,10 @@ import java.util.List;
 import java.util.UUID;
 
 public final class CreatorToolkit {
+    public static final String STATUS_DRAFT = "Draft";
+    public static final String STATUS_READY = "Ready to Export";
+    public static final String STATUS_REMINDER = "Reminder Set";
+
     public static class ScheduledPost {
         public final String id;
         public final String dateLabel;
@@ -26,10 +30,30 @@ public final class CreatorToolkit {
         }
     }
 
+    public static class IdeaNote {
+        public final String id;
+        public final String title;
+        public final String notes;
+        public final long createdAtMs;
+
+        public IdeaNote(String id, String title, String notes, long createdAtMs) {
+            this.id = id;
+            this.title = title;
+            this.notes = notes;
+            this.createdAtMs = createdAtMs;
+        }
+    }
+
+    public static String nextHonestStatus(String current) {
+        if (STATUS_DRAFT.equalsIgnoreCase(current)) return STATUS_READY;
+        if (STATUS_READY.equalsIgnoreCase(current)) return STATUS_REMINDER;
+        return STATUS_DRAFT;
+    }
+
     private CreatorToolkit() {}
 
     public static void schedulePost(SessionManager session, String dateLabel, String platform, String topic) throws Exception {
-        if (topic == null || topic.trim().isEmpty()) throw new IllegalArgumentException("Enter topic to schedule.");
+        if (topic == null || topic.trim().isEmpty()) throw new IllegalArgumentException("Enter topic to plan.");
         String d = (dateLabel == null || dateLabel.trim().isEmpty()) ? "Tomorrow 7:00 PM" : dateLabel.trim();
         JSONArray arr = new JSONArray(session.getUserPrefs().getString("creator_calendar_v81", "[]"));
         JSONObject item = new JSONObject();
@@ -37,9 +61,75 @@ public final class CreatorToolkit {
         item.put("date", d);
         item.put("platform", platform != null ? platform : "YouTube Shorts");
         item.put("topic", topic.trim());
-        item.put("status", "Scheduled");
+        item.put("status", STATUS_DRAFT);
         arr.put(item);
         session.getUserPrefs().edit().putString("creator_calendar_v81", arr.toString()).apply();
+    }
+
+    public static void cyclePostStatus(SessionManager session, String postId) {
+        try {
+            JSONArray arr = new JSONArray(session.getUserPrefs().getString("creator_calendar_v81", "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                if (postId.equals(o.optString("id", ""))) {
+                    o.put("status", nextHonestStatus(o.optString("status", STATUS_DRAFT)));
+                    break;
+                }
+            }
+            session.getUserPrefs().edit().putString("creator_calendar_v81", arr.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    public static void addIdea(SessionManager session, String title, String notes) throws Exception {
+        String cleanTitle = title != null ? title.trim() : "";
+        if (cleanTitle.isEmpty()) throw new IllegalArgumentException("Enter an idea title first.");
+        JSONArray arr = new JSONArray(session.getUserPrefs().getString("creator_ideas_v1", "[]"));
+        JSONObject obj = new JSONObject();
+        obj.put("id", UUID.randomUUID().toString());
+        obj.put("title", cleanTitle);
+        obj.put("notes", notes != null ? notes.trim() : "");
+        obj.put("ts", System.currentTimeMillis());
+        arr.put(obj);
+        session.getUserPrefs().edit().putString("creator_ideas_v1", arr.toString()).apply();
+    }
+
+    public static List<IdeaNote> listIdeas(SessionManager session) {
+        List<IdeaNote> list = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(session.getUserPrefs().getString("creator_ideas_v1", "[]"));
+            for (int i = arr.length() - 1; i >= 0; i--) {
+                JSONObject o = arr.getJSONObject(i);
+                list.add(new IdeaNote(
+                        o.optString("id", ""),
+                        o.optString("title", ""),
+                        o.optString("notes", ""),
+                        o.optLong("ts", 0L)
+                ));
+            }
+        } catch (Exception ignored) {}
+        return list;
+    }
+
+    public static void deleteIdea(SessionManager session, String id) {
+        try {
+            JSONArray arr = new JSONArray(session.getUserPrefs().getString("creator_ideas_v1", "[]"));
+            JSONArray next = new JSONArray();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                if (!id.equals(o.optString("id", ""))) next.put(o);
+            }
+            session.getUserPrefs().edit().putString("creator_ideas_v1", next.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    public static void saveBrandKit(SessionManager session, BrandKit kit) {
+        if (kit == null) return;
+        session.getUserPrefs().edit().putString("creator_brand_kit_v1", kit.serialize()).apply();
+    }
+
+    public static BrandKit loadBrandKit(SessionManager session) {
+        String raw = session.getUserPrefs().getString("creator_brand_kit_v1", "");
+        return BrandKit.fromSerialized(raw);
     }
 
     public static List<ScheduledPost> listScheduledPosts(SessionManager session) {
@@ -105,9 +195,19 @@ public final class CreatorToolkit {
             sb.append("[26-30s | CTA]: \"Save this post for reference and follow for more workflows.\"\n\n");
         }
 
-        sb.append("📝 SEO TITLE & TAGS:\n");
+        sb.append("📝 SEO TITLE, DESCRIPTION & HASHTAGS (COPY-READY DRAFT):\n");
         sb.append("Title: ").append(t).append(" — Complete Workflow (2026)\n");
-        sb.append("Tags: #nexoraai #contentcreator #youtube #reels #shorts #tutorial");
+        sb.append("Description: Step-by-step ").append(plat).append(" guide covering ").append(t)
+          .append(" with practical workflow tips.\n");
+        sb.append("Hashtags: #nexoraai #contentcreator #youtube #reels #shorts #tutorial\n\n");
+        sb.append("🖼️ THUMBNAIL CONCEPT:\n");
+        sb.append("Bold 3-word text: '").append(t.length() > 18 ? t.substring(0, 18).trim() : t).append("' • High-contrast subject • Clean background\n\n");
+        sb.append("✅ PUBLISHING PREP CHECKLIST (Local Draft — No Auto-Post):\n");
+        sb.append("[ ] Hook tested in first 3 seconds\n");
+        sb.append("[ ] Audio levels balanced & noise reduced\n");
+        sb.append("[ ] Captions / SRT verified\n");
+        sb.append("[ ] Cover frame PNG exported\n");
+        sb.append("[ ] Final MP4 played back after export");
         return sb.toString();
     }
 

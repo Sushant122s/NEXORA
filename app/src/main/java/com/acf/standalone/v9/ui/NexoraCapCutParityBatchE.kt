@@ -242,11 +242,11 @@ fun NexoraProExportSettingsSheet(
             )
         }
 
-        // Bitrate Boost Toggle + Live Size Summary (honest label: frame interpolation not bundled yet)
+        // Bitrate Boost Toggle + Live Size Summary (honest label: optical flow not implemented)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("High-bitrate motion boost (+10%)", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                Text("Optical flow interpolation pending · Est: ~$estMb MB ($exportRes · ${exportFps}fps)", color = cyan, fontSize = 10.sp)
+                Text("Bitrate+ (+10% quality)", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text("Raises target bitrate by 10% · Est: ~$estMb MB ($exportRes · ${exportFps}fps)", color = cyan, fontSize = 10.sp)
             }
             Switch(checked = opticalFlow, onCheckedChange = onOpticalFlowChange)
         }

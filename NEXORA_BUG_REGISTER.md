@@ -1,0 +1,22 @@
+# NEXORA BUG REGISTER (v10.0.26-production)
+
+Tracks defects discovered during the physical-device audit (Vivo T2 Pro 5G, Android 15) and source-code forensic audit (`af22414`).
+
+| ID | Sev | Area | Defect | Root Cause / Location | Status in v10.0.26 |
+|---|---|---|---|---|---|
+| `BUG-01` / `BUG-F03` | P1 | Preview Geometry | Preview stretches horizontally when `Export Settings` opens & jumps portrait ↔ landscape during scrubbing | `NexoraEditorScreen.kt` fell back to `fillMaxSize(0.94f)` in `ORIGINAL` mode and read per-clip `cropRatio` | **FIXED** — `NexoraPreviewGeometry.kt` locks project ratio to primary clip dimensions (rotation-aware) and fits strictly inside `BoxWithConstraints` |
+| `BUG-02` | P1 | Thumbnails | 2 of 4 recent video cards render solid black on V9 Home | `NexoraV9HomeHub.kt:extractVideoFrame` used `OPTION_CLOSEST_SYNC` at `500_000L` without black-frame fallback | **FIXED** — uses `OPTION_CLOSEST` with duration-aware retries (`500ms`, `25%`, `50%`) and `isMostlyBlackFrame()` luminance check |
+| `BUG-F01` | P1 | Camera | `"No camera app found on this device"` shown on Shoot & Record | Vivo `com.android.camera.VideoCamera` IS installed, but `CAMERA` permission was denied and `catch (_: Exception)` swallowed `SecurityException` | **FIXED** — requests `Manifest.permission.CAMERA` first; separates `ActivityNotFoundException` vs `SecurityException` with App Settings redirect |
+| `BUG-F02` | P1 | Voiceover | `RECORD_AUDIO` denied on fresh device | Runtime permission not granted yet | **BLOCKED (User Grant)** — pre-flight prompt/grant required on physical device |
+| `BUG-F04` | P1 | Supabase Security | `9` `anon`-executable `SECURITY DEFINER` RPCs + `3` mutable `search_path` + HIBP off | Live DB `zkpcrmrdlliirjjilsxd` Security Advisor warnings | **OPEN (Owner Approval Required)** — SQL migration not executed automatically against production DB |
+| `BUG-03` | P2 | Projects UI | Saved drafts show raw SHA-256 filenames (`proj_9df0704add631a09`) | `NexoraProjectPersistence.kt` omitted `displayName` and `listDrafts` fell back to filename | **FIXED** — saves/preserves `displayName` (defaulting to first clip label) & `listDrafts` falls back to `clips[0].label` for existing drafts |
+| `BUG-F05` | P2 | Export UI | Misleading `"Optical flow interpolation pending"` toggle | `NexoraCapCutParityBatchE.kt:249` actually increases bitrate by 10% | **FIXED** — honestly relabeled `"Bitrate+ (+10% quality)"` |
+| `BUG-F06` | P2 | Effects UX | Timeline `EFFECT_PICKER` showed only 10 legacy enum items | `NexoraTracksAndSheetsStep3.kt` did not link to 150-FX catalog | **FIXED** — added `"Browse all 150 FX ›"` button launching `NexoraProCatalogBrowserDialog` |
+| `BUG-F07` | P2 | SUSHANT AI | Raw Markdown shown in chat bubbles | `MainActivity.java:renderAiChatScreen` used plain `TextView.setText` | **FIXED** — added zero-dep `MarkdownFormatter.java` (`#`, `**bold**`, `` `code` ``, fenced blocks, bullets) |
+| `BUG-F08` | P2 | Media Library | Legacy `Your Files (0)` disconnected from V9 drafts | `MainActivity.java:renderMediaLibraryScreen` ignored `nexora_v9_projects/` | **FIXED** — surfaces live V9 Studio draft count + button directly to V9 `Projects` tab |
+| `BUG-F09` | P2 | Persistence Safety | `renameDraft` / `duplicateDraft` used non-atomic `file.writeText` | `NexoraProjectManagerTools.kt` | **FIXED** — switched both to `NexoraAtomicFile.writeUtf8Atomic` |
+| `BUG-F10` | P2 | Persistence Format | `nexora_recent_drafts` used `|` delimiter | `NexoraV9AiConfig.kt` broke on filenames containing `|` | **FIXED** — migrated to JSON array with seamless legacy `|` migration |
+| `BUG-F11` | P2 | Diagnostics | Empty `catch {}` blocks reduce failure visibility | Legacy Java/Kotlin classes | **PARTIAL / OPEN** — incremental migration planned |
+| `BUG-F12` | P2 | Preview Parity | `setRenderEffect` gated on API 31+ | Android API 24–30 devices lack live `ColorMatrix` preview on `TextureView` | **OPEN** — requires GL surface or Compose tint fallback |
+| `BUG-05` | P2 | Offline Captions | `libwhisper.so` & `ggml-*.bin` not bundled | `NexoraWhisperEngine.kt` | **KNOWN LIMITATION (Honest)** — fails cleanly without fake captions; SRT import works |
+| `BUG-06` / `BUG-F13..F16` | P3 | Perf / Footprint | 154 MB editor Graphics PSS, 131.65 MB `jniLibs`, dual Java/Compose shell, missing `gradle.lockfile` | Build & runtime architecture | **OPEN** — scheduled for follow-up optimization pass |
