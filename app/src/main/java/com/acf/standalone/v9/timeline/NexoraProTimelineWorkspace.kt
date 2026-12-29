@@ -131,6 +131,7 @@ fun NexoraProTimelineWorkspace(
     val density = LocalDensity.current
 
     var editMode by remember { mutableStateOf(TimelineEditMode.SELECT) }
+    var showAdvancedTools by remember { mutableStateOf(false) }
     var multiSelectMode by remember { mutableStateOf(false) }
     var multiSelectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var expanded by remember { mutableStateOf(false) }
@@ -148,8 +149,53 @@ fun NexoraProTimelineWorkspace(
             .fillMaxWidth()
             .background(Color(0xFF0A0D14))
     ) {
-        // === PROFESSIONAL NLE MODE & RANGE STRIP ===
+        // === CLEAN SIMPLE-FIRST HEADER BAR (Advanced NLE tools hidden by default) ===
         Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(28.dp)
+                .background(Color(0xFF0E131E))
+                .border(0.5.dp, NexoraTheme.BorderHairline)
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = if (showAdvancedTools || editMode != TimelineEditMode.SELECT) {
+                    "${editMode.badge} ${editMode.label} · ${NexoraFrameTimebase.formatFrameCounter(playheadMs, projectFps)}"
+                } else {
+                    "Timeline"
+                },
+                color = if (editMode != TimelineEditMode.SELECT) cyan else Color(0xFF94A3B8),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                TimelineProChip(
+                    label = if (showAdvancedTools) "Simple ▴" else "Advanced ▾",
+                    highlighted = showAdvancedTools
+                ) {
+                    showAdvancedTools = !showAdvancedTools
+                    if (!showAdvancedTools) {
+                        editMode = TimelineEditMode.SELECT
+                        multiSelectMode = false
+                        multiSelectedIds = emptySet()
+                    }
+                }
+                TimelineProChip(
+                    label = if (expanded) "Collapse ▾" else "Expand ▴",
+                    highlighted = expanded
+                ) {
+                    expanded = !expanded
+                }
+            }
+        }
+
+        // === EXPANDABLE ADVANCED NLE TOOLS STRIP (Preserves 100% of TASK-0016 engine power) ===
+        if (showAdvancedTools) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(34.dp)
@@ -319,9 +365,6 @@ fun NexoraProTimelineWorkspace(
             TimelineProChip("Fit") {
                 val targetZoom = (320f / ((totalDurationMs.coerceAtLeast(1000L) / 1000f) * 56f)).coerceIn(0.35f, 4.0f)
                 onTimelineZoom(targetZoom)
-            }
-            TimelineProChip(if (expanded) "Collapse ▾" else "Expand ▴", highlighted = expanded) {
-                expanded = !expanded
             }
         }
 
