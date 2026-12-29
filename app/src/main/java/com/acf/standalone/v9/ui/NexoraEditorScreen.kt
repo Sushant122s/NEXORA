@@ -1401,25 +1401,32 @@ fun NexoraEditorScreen(
                         "Audio", "Sounds" -> audioPicker.launch(arrayOf("audio/*"))
                         "Text" -> manualToolbarTab = CapCutToolbarTab.TEXT
                         "Add text" -> addNewText()
-                        "Effects", "Video effects", "Body effects", "Photo effects", "AI effects" -> {
+                        "Effects", "Video effects" -> {
                             if (label == "Effects" && selectedClipId == null && selectedOverlayId == null) {
                                 manualToolbarTab = CapCutToolbarTab.EFFECTS
                             } else {
                                 activeSheet = EditorSubSheet.EFFECT_PICKER
                             }
                         }
+                        "Browse 150 FX" -> { showProCatalogDialog = true }
                         "Overlay", "Add overlay" -> overlayPicker.launch(arrayOf("image/*", "video/*"))
                         "Captions", "Transcript" -> manualToolbarTab = CapCutToolbarTab.CAPTIONS
                         "Import" -> srtImportLauncher.launch(arrayOf("*/*"))
-                        "Enter captions", "Text template", "Caption tmpl" -> {
+                        "Enter captions" -> {
                             addNewText()
                             Toast.makeText(context, "Caption layer added — edit text", Toast.LENGTH_SHORT).show()
                         }
-                        "AI emojis", "AI writer" -> {
+                        "AI Helper", "AI emojis", "AI writer" -> {
                             showGeminiChatDialog = true
                         }
-                        "Auto Captions", "Auto lyrics" -> {
-                            Toast.makeText(context, "$label requires BYOK AI API — use Import (.SRT) or Enter captions", Toast.LENGTH_SHORT).show()
+                        "Trim" -> {
+                            val target = selectedClip ?: activeClip
+                            if (target != null && !target.isFreezeFrame && !target.locked) {
+                                selectedClipId = target.id
+                                Toast.makeText(context, "Drag white clip edges to trim", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "Select an unlocked clip to trim", Toast.LENGTH_SHORT).show()
+                            }
                         }
                         "Video quality" -> { pushUndo(); adjustInitialTab = "Video quality"; activeSheet = EditorSubSheet.FILTERS_ADJUST }
                         "Isolate voice", "Enhance voice", "Reduce noise" -> {

@@ -21,8 +21,8 @@ android {
         applicationId 'com.nexora.standalone.v6'
         minSdk 24
         targetSdk 34
-        versionCode 1027
-        versionName '10.0.27-production'
+        versionCode 1028
+        versionName '10.0.28-production'
         ndk {
             abiFilters 'arm64-v8a'
         }
