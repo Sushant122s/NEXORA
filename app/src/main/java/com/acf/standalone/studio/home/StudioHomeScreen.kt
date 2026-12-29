@@ -1,0 +1,337 @@
+package com.acf.standalone.studio.home
+
+import android.content.Context
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.acf.standalone.R
+import com.acf.standalone.studio.core.StudioHaptics
+import com.acf.standalone.studio.theme.StudioColors
+
+enum class StudioDestination(val label: String) {
+    HOME("Home"),
+    VIDEO("Video"),
+    PHOTO("Photo"),
+    VOICE("Voice"),
+    AI("AI"),
+    TOOLKIT("Toolkit"),
+    SETTINGS("Settings")
+}
+
+@Composable
+fun StudioHomeScreen(
+    context: Context,
+    friendlyName: String,
+    planLabel: String,
+    recentDrafts: List<Triple<String, String, Long>>,
+    onOpenVideoPicker: () -> Unit,
+    onOpenPhotoPicker: () -> Unit,
+    onOpenDraft: (uri: String, label: String) -> Unit,
+    onNavigate: (StudioDestination) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(StudioColors.BgObsidian)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        // Header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.nexora_icon),
+                    contentDescription = "NEXORA AI",
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                )
+                Column {
+                    Text(
+                        "NEXORA AI",
+                        color = StudioColors.TextPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Hi, $friendlyName · $planLabel",
+                        color = StudioColors.TextMuted,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(StudioColors.SurfaceCard)
+                    .border(1.dp, StudioColors.BorderHairline, CircleShape)
+                    .clickable {
+                        StudioHaptics.tap(context)
+                        onNavigate(StudioDestination.SETTINGS)
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = "Settings",
+                    tint = StudioColors.TextPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        // Primary Hero Launch Card — New Video
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(Color(0xFF0E3A47), Color(0xFF121C2B))
+                    )
+                )
+                .border(1.dp, StudioColors.Cyan.copy(alpha = 0.35f), RoundedCornerShape(22.dp))
+                .clickable {
+                    StudioHaptics.heavy(context)
+                    onOpenVideoPicker()
+                }
+                .padding(20.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(StudioColors.Cyan.copy(alpha = 0.16f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            "VIDEO STUDIO",
+                            color = StudioColors.Cyan,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp
+                        )
+                    }
+                    Text(
+                        "New Video Project",
+                        color = StudioColors.TextPrimary,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Multi-track timeline, FX, captions, AI cutout & HD export",
+                        color = StudioColors.TextSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(StudioColors.Cyan),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "New Video",
+                        tint = StudioColors.BgObsidian,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+            }
+        }
+
+        // Studio Modules 2x2 Grid
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Creative Suite", style = MaterialTheme.typography.titleSmall, color = StudioColors.TextSecondary)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StudioModuleTile(
+                    icon = Icons.Rounded.PhotoFilter,
+                    title = "Photo Editor",
+                    subtitle = "Crop, Filters, Cutout BG",
+                    accent = StudioColors.Cyan,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        StudioHaptics.tap(context)
+                        onOpenPhotoPicker()
+                    }
+                )
+                StudioModuleTile(
+                    icon = Icons.Rounded.GraphicEq,
+                    title = "Voice Studio",
+                    subtitle = "Text ↔ Audio & SRT",
+                    accent = StudioColors.Emerald,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        StudioHaptics.tap(context)
+                        onNavigate(StudioDestination.VOICE)
+                    }
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StudioModuleTile(
+                    icon = Icons.Rounded.AutoAwesome,
+                    title = "AI SUSHANT",
+                    subtitle = "Scripts, Ideas, Q&A",
+                    accent = StudioColors.Violet,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        StudioHaptics.tap(context)
+                        onNavigate(StudioDestination.AI)
+                    }
+                )
+                StudioModuleTile(
+                    icon = Icons.Rounded.DashboardCustomize,
+                    title = "Creator Toolkit",
+                    subtitle = "Hooks, Titles, Checklist",
+                    accent = StudioColors.Amber,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        StudioHaptics.tap(context)
+                        onNavigate(StudioDestination.TOOLKIT)
+                    }
+                )
+            }
+        }
+
+        // Recent Projects
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Recent Projects", style = MaterialTheme.typography.titleSmall, color = StudioColors.TextSecondary)
+            if (recentDrafts.isEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(StudioColors.SurfaceCard)
+                        .border(1.dp, StudioColors.BorderHairline, RoundedCornerShape(16.dp))
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(Icons.Rounded.MovieCreation, null, tint = StudioColors.TextMuted)
+                    Text(
+                        "Your video projects will appear here with automatic recovery.",
+                        color = StudioColors.TextMuted,
+                        fontSize = 12.sp
+                    )
+                }
+            } else {
+                recentDrafts.take(6).forEach { (uri, label, _) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(StudioColors.SurfaceCard)
+                            .border(1.dp, StudioColors.BorderHairline, RoundedCornerShape(14.dp))
+                            .clickable {
+                                StudioHaptics.tap(context)
+                                onOpenDraft(uri, label)
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(StudioColors.SurfaceElevated),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.VideoLibrary, null, tint = StudioColors.Cyan, modifier = Modifier.size(20.dp))
+                            }
+                            Text(
+                                label,
+                                color = StudioColors.TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(Icons.Rounded.ChevronRight, null, tint = StudioColors.TextMuted)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun StudioModuleTile(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(StudioColors.SurfaceCard)
+            .border(1.dp, StudioColors.BorderHairline, RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(accent.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = title, tint = accent, modifier = Modifier.size(22.dp))
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, color = StudioColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = StudioColors.TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
