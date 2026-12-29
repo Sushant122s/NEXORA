@@ -107,6 +107,7 @@ fun NexoraCapCutToolbar(
                     "⇄" to "Replace",
                     "⧉" to "Overlay",
                     "◎" to "Mask",
+                    "✦" to "Cutout BG",
                     "❚❚" to "Freeze",
                     "↺" to "Reverse",
                     "⇕" to "Stabilize",
@@ -158,12 +159,14 @@ fun NexoraCapCutToolbar(
                     "⇄" to "Replace",
                     "⇅" to "Maintrack",
                     "◎" to "Mask",
+                    "✦" to "Cutout BG",
                     "❚❚" to "Freeze",
                     "↺" to "Reverse",
                     "⇕" to "Stabilize"
                 )
                 CapCutToolbarTab.CAPTIONS -> listOf(
                     "▤" to "Enter captions",
+                    "🎤" to "Voice Caption",
                     "⇪" to "Import"
                 )
                 CapCutToolbarTab.EFFECT_SELECTED -> listOf(

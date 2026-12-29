@@ -651,11 +651,15 @@ fun NexoraProTimelineWorkspace(
                                         }
                                     }
 
-                                    // Frame-accurate trim handles in Select mode
+                                    // Sleek CapCut-grade pill trim handles in Select mode
                                     if (isSelected && editMode == TimelineEditMode.SELECT && !clip.isFreezeFrame && !clip.locked) {
                                         Box(
-                                            modifier = Modifier.align(Alignment.CenterStart).width(12.dp).fillMaxHeight()
-                                                .background(Color.White.copy(alpha = 0.92f))
+                                            modifier = Modifier
+                                                .align(Alignment.CenterStart)
+                                                .width(14.dp)
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp))
+                                                .background(Color.White)
                                                 .pointerInput(clip.id, timelineZoom) {
                                                     detectHorizontalDragGestures(onDragStart = { onPushUndo() }) { _, drag ->
                                                         val d = ((drag / density.density) / pxPerSec * 1000f * clip.speed).toLong()
@@ -663,11 +667,24 @@ fun NexoraProTimelineWorkspace(
                                                             if (c.id == clip.id) c.copy(trimStartMs = (c.trimStartMs + d).coerceIn(0L, c.trimEndMs - 300L)) else c
                                                         })
                                                     }
-                                                }
-                                        )
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(2.dp)
+                                                    .height(18.dp)
+                                                    .clip(RoundedCornerShape(2.dp))
+                                                    .background(Color(0xFF1E293B))
+                                            )
+                                        }
                                         Box(
-                                            modifier = Modifier.align(Alignment.CenterEnd).width(12.dp).fillMaxHeight()
-                                                .background(Color.White.copy(alpha = 0.92f))
+                                            modifier = Modifier
+                                                .align(Alignment.CenterEnd)
+                                                .width(14.dp)
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(topEnd = 6.dp, bottomEnd = 6.dp))
+                                                .background(Color.White)
                                                 .pointerInput(clip.id, timelineZoom) {
                                                     detectHorizontalDragGestures(onDragStart = { onPushUndo() }) { _, drag ->
                                                         val d = ((drag / density.density) / pxPerSec * 1000f * clip.speed).toLong()
@@ -675,8 +692,17 @@ fun NexoraProTimelineWorkspace(
                                                             if (c.id == clip.id) c.copy(trimEndMs = (c.trimEndMs + d).coerceIn(c.trimStartMs + 300L, c.sourceDurationMs)) else c
                                                         })
                                                     }
-                                                }
-                                        )
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(2.dp)
+                                                    .height(18.dp)
+                                                    .clip(RoundedCornerShape(2.dp))
+                                                    .background(Color(0xFF1E293B))
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -791,8 +817,25 @@ fun NexoraProTimelineWorkspace(
                 )
             }
 
-            // Center Playhead Line
-            Box(modifier = Modifier.align(Alignment.Center).width(2.dp).fillMaxHeight().background(Color.White))
+            // Center Playhead Line with sleek rounded top cap
+            Column(
+                modifier = Modifier.align(Alignment.Center).fillMaxHeight(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(10.dp)
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp))
+                        .background(Color.White)
+                )
+                Box(
+                    modifier = Modifier
+                        .width(2.dp)
+                        .weight(1f)
+                        .background(Color.White)
+                )
+            }
         }
     }
 }
