@@ -86,6 +86,7 @@ object NexoraV9AppSettings {
 
     fun exportResolutionLabel(height: Int): String = when {
         height >= 2160 -> "4K"
+        height >= 1440 -> "2K"
         height >= 1080 -> "1080P"
         height >= 720 -> "720P"
         else -> "480P"

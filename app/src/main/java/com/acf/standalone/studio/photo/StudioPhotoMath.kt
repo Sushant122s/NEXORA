@@ -218,3 +218,37 @@ object StudioPhotoMath {
         return (bucket * step).toInt().coerceIn(0, 255)
     }
 }
+
+/**
+ * Lightweight bounded Undo / Redo snapshot stack for Photo Editor state.
+ */
+class StudioHistoryStack<T>(private val maxSteps: Int = 25) {
+    private val undoStack = ArrayDeque<T>()
+    private val redoStack = ArrayDeque<T>()
+
+    val canUndo: Boolean get() = undoStack.isNotEmpty()
+    val canRedo: Boolean get() = redoStack.isNotEmpty()
+
+    fun push(snapshot: T) {
+        undoStack.addLast(snapshot)
+        if (undoStack.size > maxSteps) undoStack.removeFirst()
+        redoStack.clear()
+    }
+
+    fun undo(current: T): T? {
+        if (undoStack.isEmpty()) return null
+        redoStack.addLast(current)
+        return undoStack.removeLast()
+    }
+
+    fun redo(current: T): T? {
+        if (redoStack.isEmpty()) return null
+        undoStack.addLast(current)
+        return redoStack.removeLast()
+    }
+
+    fun clear() {
+        undoStack.clear()
+        redoStack.clear()
+    }
+}
