@@ -147,6 +147,7 @@ fun StudioPhotoEditorScreen(
     val photoHistory = remember { StudioHistoryStack<PhotoSnapshot>(maxSteps = 25) }
     var historyTick by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
+    var strokes by remember { mutableStateOf<List<DrawStroke>>(emptyList()) }
 
     fun currentPhotoSnapshot() = PhotoSnapshot(
         filter = filter,
@@ -174,7 +175,6 @@ fun StudioPhotoEditorScreen(
         shapeLayers = s.shapeLayers
         strokes = s.strokes
     }
-    var strokes by remember { mutableStateOf<List<DrawStroke>>(emptyList()) }
     var currentPoints by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var brushColor by remember { mutableIntStateOf(StudioColors.Cyan.toArgb()) }
     var brushWidth by remember { mutableFloatStateOf(10f) }
