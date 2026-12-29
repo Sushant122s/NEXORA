@@ -1,0 +1,22 @@
+# NEXORA AI v11 — Release & Feature Progress Audit
+
+**Latest Build:** `v11.6.0-studio` (`versionCode 1160`)  
+**Archive Backup:** `archive/v10-legacy` (`26b7c9b0929f69e951bfd8fe167078819ed857f9`)  
+**Package / Name Preserved:** `com.nexora.standalone.v6` / `NEXORA AI`
+
+## Verified v11 Release History (6-for-6 Green CI & Lint 0 Errors)
+| Version | Code | Highlight | CI `main` | CI Release | APK Size |
+|---|---:|---|---|---|---|
+| `v11.0.0-studio` | 1100 | Clean Obsidian+Cyan shell, brand-new vector icon, App-Open OTA Popup, Haptics ON/OFF, Photo/Voice/AI/Toolkit, Chaquopy removed | `52517147418` (✓) | `52517147753` (✓) | 63.36 MB |
+| `v11.1.0-studio` | 1110 | Video Editor Material vector icons + haptics, Photo Text/Frames/Straighten/Exposure/Vignette & Collage Maker | `52527292315` (✓) | `52527293327` (✓) | 63.40 MB |
+| `v11.2.0-studio` | 1120 | Photo `.cube` 3D LUT import, Shadows/Highlights/Hue/Tint, Text Stroke, Timeline vector icons | `52532588026` (✓) | `52532588039` (✓) | 63.40 MB |
+| `v11.3.1-studio` | 1131 | Photo Stickers/Shapes/CTA badges, Selective Focus Blur, real Luma Histogram, sub-sheet vector icons | `52540491752` (✓) | `52540491081` (✓) | 63.41 MB |
+| `v11.4.0-studio` | 1140 | Offline ML Kit Face Retouch (`Skin Smooth`/`Face Blur`/`Eye Brighten`) & Manual Cutout Erase/Restore Brush | `52544627780` (✓) | `52544628247` (✓) | 70.76 MB |
+| `v11.5.0-studio` | 1150 | Lossless Video→Audio `.m4a` extractor & Creator Design Templates Studio (`YT Thumb`, `Reel`, `IG`, `Feed`, `Banner`) | `52548719877` (✓) | `52548720806` (✓) | 70.77 MB |
+| `v11.6.0-studio` | 1160 | **Draw Export 1:1 Parity Fix**, `Highlighter`/`Neon` brush modes, `Vibrance` & `Grain`, Video `Save & Share Cover` | *pending* | *pending* | *pending* |
+
+## Honest Remaining Items (Not Claimed Fixed / External)
+- **Physical Device QA (`Vivo T2 Pro 5G`):** `NOT RUN` (awaiting user install/OTA test or USB reconnect).
+- **Offline Batch Audio/Video Whisper (`libwhisper.so` + `ggml-tiny.bin`):** Dedicated NDK/CMake pass required (avoids unverified third-party binaries). Live `Voice Studio` STT/SRT dictation works today.
+- **Cloud GPU AI / Paid Integrations:** Text-to-video, AI avatars, lip sync, direct OAuth auto-publish (Android Share Sheet used instead).
+- **Legacy Supabase SQL:** `SUPABASE_V11_RPC_HARDENING_DRAFT.sql` awaits owner SQL execution.

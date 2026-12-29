@@ -71,7 +71,12 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
-private data class DrawStroke(val points: List<Offset>, val colorArgb: Int, val width: Float)
+private data class DrawStroke(
+    val normPoints: List<Offset>, // normalized 0..1 relative to image bitmap
+    val colorArgb: Int,
+    val widthNorm: Float,         // relative to min image side
+    val style: DrawBrushStyle = DrawBrushStyle.BRUSH
+)
 private enum class PhotoTab(val label: String) {
     FILTERS("Filters"), ADJUST("Adjust"), CROP("Crop"), FRAME("Frame"),
     TEXT("Text"), STICKERS("Stickers"), RETOUCH("Retouch"), CUTOUT("Cutout BG"), DRAW("Draw"), EXPORT("Export")
@@ -130,6 +135,7 @@ fun StudioPhotoEditorScreen(
     var currentPoints by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var brushColor by remember { mutableIntStateOf(StudioColors.Cyan.toArgb()) }
     var brushWidth by remember { mutableFloatStateOf(10f) }
+    var brushStyle by remember { mutableStateOf(DrawBrushStyle.BRUSH) }
     var strokeIdx by remember { mutableIntStateOf(0) }
     var maskBrushMode by remember { mutableStateOf(MaskBrushMode.OFF) }
     var maskBrushSize by remember { mutableFloatStateOf(46f) }
@@ -145,11 +151,11 @@ fun StudioPhotoEditorScreen(
         workingBitmap = loaded
     }
 
-    val renderedPreview by remember(workingBitmap, filter, filterIntensity, activeLut, lutIntensity, adjust, frameConfig, textLayers, shapeLayers, showOriginal) {
+    val renderedPreview by remember(workingBitmap, filter, filterIntensity, activeLut, lutIntensity, adjust, frameConfig, textLayers, shapeLayers, strokes, showOriginal) {
         derivedStateOf {
             val src = workingBitmap ?: return@derivedStateOf null
             if (showOriginal) baseBitmap ?: src
-            else renderPhotoComposite(src, filter, filterIntensity, activeLut, lutIntensity, adjust, frameConfig, textLayers, shapeLayers)
+            else renderPhotoComposite(src, filter, filterIntensity, activeLut, lutIntensity, adjust, frameConfig, textLayers, shapeLayers, strokes)
         }
     }
 
@@ -276,7 +282,7 @@ fun StudioPhotoEditorScreen(
                         )
                     }
                 }
-                .pointerInput(activeTab, brushColor, brushWidth) {
+                .pointerInput(activeTab, brushColor, brushWidth, brushStyle, previewBoxSize, workingBitmap) {
                     if (activeTab == PhotoTab.DRAW) {
                         detectDragGestures(
                             onDragStart = { p -> currentPoints = listOf(p) },
@@ -285,8 +291,21 @@ fun StudioPhotoEditorScreen(
                                 currentPoints = currentPoints + change.position
                             },
                             onDragEnd = {
-                                if (currentPoints.size > 1) {
-                                    strokes = strokes + DrawStroke(currentPoints, brushColor, brushWidth)
+                                val bmp = workingBitmap
+                                if (currentPoints.size > 1 && bmp != null && previewBoxSize.width > 0 && previewBoxSize.height > 0) {
+                                    val fitScale = minOf(previewBoxSize.width.toFloat() / bmp.width, previewBoxSize.height.toFloat() / bmp.height)
+                                    val drawW = bmp.width * fitScale
+                                    val drawH = bmp.height * fitScale
+                                    val offX = (previewBoxSize.width - drawW) / 2f
+                                    val offY = (previewBoxSize.height - drawH) / 2f
+                                    val norm = currentPoints.map { pt ->
+                                        Offset(
+                                            ((pt.x - offX) / drawW).coerceIn(0f, 1f),
+                                            ((pt.y - offY) / drawH).coerceIn(0f, 1f)
+                                        )
+                                    }
+                                    val minSide = minOf(drawW, drawH).coerceAtLeast(1f)
+                                    strokes = strokes + DrawStroke(norm, brushColor, (brushWidth / minSide).coerceIn(0.004f, 0.08f), brushStyle)
                                 }
                                 currentPoints = emptyList()
                             }
@@ -306,20 +325,13 @@ fun StudioPhotoEditorScreen(
             } else {
                 CircularProgressIndicator(color = StudioColors.Cyan)
             }
-            if (strokes.isNotEmpty() || currentPoints.isNotEmpty()) {
+            if (currentPoints.size > 1) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    strokes.forEach { st ->
-                        val path = Path().apply {
-                            st.points.forEachIndexed { i, pt -> if (i == 0) moveTo(pt.x, pt.y) else lineTo(pt.x, pt.y) }
-                        }
-                        drawPath(path, Color(st.colorArgb), style = Stroke(width = st.width))
+                    val path = Path().apply {
+                        currentPoints.forEachIndexed { i, pt -> if (i == 0) moveTo(pt.x, pt.y) else lineTo(pt.x, pt.y) }
                     }
-                    if (currentPoints.size > 1) {
-                        val path = Path().apply {
-                            currentPoints.forEachIndexed { i, pt -> if (i == 0) moveTo(pt.x, pt.y) else lineTo(pt.x, pt.y) }
-                        }
-                        drawPath(path, Color(brushColor), style = Stroke(width = brushWidth))
-                    }
+                    val previewAlpha = if (brushStyle == DrawBrushStyle.HIGHLIGHTER) 0.38f else 1f
+                    drawPath(path, Color(brushColor).copy(alpha = previewAlpha), style = Stroke(width = brushWidth))
                 }
             }
             if (busy) {
@@ -420,7 +432,7 @@ fun StudioPhotoEditorScreen(
                 }
                 PhotoTab.ADJUST -> {
                     var pIdx by remember { mutableIntStateOf(0) }
-                    val labels = listOf("Brightness", "Exposure", "Contrast", "Shadows", "Highlights", "Saturation", "Warmth", "Tint", "Hue", "Fade", "Vignette", "Focus Blur", "Clarity")
+                    val labels = listOf("Brightness", "Exposure", "Contrast", "Shadows", "Highlights", "Saturation", "Vibrance", "Warmth", "Tint", "Hue", "Fade", "Vignette", "Focus Blur", "Grain", "Clarity")
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         FilterChip(
                             selected = showHistogram,
@@ -446,17 +458,19 @@ fun StudioPhotoEditorScreen(
                         3 -> adjust.shadows
                         4 -> adjust.highlights
                         5 -> adjust.saturation
-                        6 -> adjust.warmth
-                        7 -> adjust.tint
-                        8 -> adjust.hueDeg
-                        9 -> adjust.fade
-                        10 -> adjust.vignette
-                        11 -> adjust.focusBlur
+                        6 -> adjust.vibrance
+                        7 -> adjust.warmth
+                        8 -> adjust.tint
+                        9 -> adjust.hueDeg
+                        10 -> adjust.fade
+                        11 -> adjust.vignette
+                        12 -> adjust.focusBlur
+                        13 -> adjust.grain
                         else -> adjust.clarity
                     }
                     val range = when {
-                        pIdx == 8 -> -180f..180f
-                        pIdx >= 9 -> 0f..1f
+                        pIdx == 9 -> -180f..180f
+                        pIdx >= 10 -> 0f..1f
                         else -> -1f..1f
                     }
                     Slider(
@@ -469,12 +483,14 @@ fun StudioPhotoEditorScreen(
                                 3 -> adjust.copy(shadows = nv)
                                 4 -> adjust.copy(highlights = nv)
                                 5 -> adjust.copy(saturation = nv)
-                                6 -> adjust.copy(warmth = nv)
-                                7 -> adjust.copy(tint = nv)
-                                8 -> adjust.copy(hueDeg = nv)
-                                9 -> adjust.copy(fade = nv)
-                                10 -> adjust.copy(vignette = nv)
-                                11 -> adjust.copy(focusBlur = nv)
+                                6 -> adjust.copy(vibrance = nv)
+                                7 -> adjust.copy(warmth = nv)
+                                8 -> adjust.copy(tint = nv)
+                                9 -> adjust.copy(hueDeg = nv)
+                                10 -> adjust.copy(fade = nv)
+                                11 -> adjust.copy(vignette = nv)
+                                12 -> adjust.copy(focusBlur = nv)
+                                13 -> adjust.copy(grain = nv)
                                 else -> adjust.copy(clarity = nv)
                             }
                         },
@@ -766,6 +782,19 @@ fun StudioPhotoEditorScreen(
                     }
                 }
                 PhotoTab.DRAW -> {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DrawBrushStyle.values().forEach { bs ->
+                            FilterChip(
+                                selected = brushStyle == bs,
+                                onClick = { StudioHaptics.tap(context); brushStyle = bs },
+                                label = { Text(bs.label, fontSize = 10.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = StudioColors.Cyan,
+                                    selectedLabelColor = StudioColors.BgObsidian
+                                )
+                            )
+                        }
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(StudioColors.Cyan, Color.White, StudioColors.Amber, StudioColors.Danger, StudioColors.Violet).forEach { col ->
@@ -890,7 +919,8 @@ private fun renderPhotoComposite(
     adjust: PhotoAdjustState,
     frame: PhotoFrameConfig,
     texts: List<PhotoTextLayer>,
-    shapes: List<PhotoShapeLayer>
+    shapes: List<PhotoShapeLayer>,
+    strokes: List<DrawStroke>
 ): Bitmap {
     val src = if (kotlin.math.abs(adjust.straightenDeg) > 0.3f) {
         rotateBitmap(raw, StudioPhotoMath.clampStraighten(adjust.straightenDeg))
@@ -935,10 +965,12 @@ private fun renderPhotoComposite(
     }
     canvas.drawBitmap(src, null, dstRect, paint)
 
-    // Real 3D .cube LUT & Shadow/Highlight pixel pass when active
+    // Real 3D .cube LUT, Shadow/Highlight, Vibrance & Film Grain pixel pass when active
     val needsPixelPass = (activeLut != null && lutIntensity > 0.02f) ||
         kotlin.math.abs(adjust.shadows) > 0.02f ||
-        kotlin.math.abs(adjust.highlights) > 0.02f
+        kotlin.math.abs(adjust.highlights) > 0.02f ||
+        kotlin.math.abs(adjust.vibrance) > 0.02f ||
+        adjust.grain > 0.02f
     if (needsPixelPass) {
         val w = out.width
         val h = out.height
@@ -962,6 +994,19 @@ private fun renderPhotoComposite(
                 r = (r * gain).coerceIn(0f, 1f)
                 g = (g * gain).coerceIn(0f, 1f)
                 b = (b * gain).coerceIn(0f, 1f)
+            }
+            if (kotlin.math.abs(adjust.vibrance) > 0.02f) {
+                val vg = StudioPhotoMath.vibranceGain(r, g, b, adjust.vibrance)
+                val luma = 0.2126f * r + 0.7152f * g + 0.0722f * b
+                r = (luma + (r - luma) * vg).coerceIn(0f, 1f)
+                g = (luma + (g - luma) * vg).coerceIn(0f, 1f)
+                b = (luma + (b - luma) * vg).coerceIn(0f, 1f)
+            }
+            if (adjust.grain > 0.02f) {
+                val gn = StudioPhotoMath.deterministicGrain(i, adjust.grain)
+                r = (r + gn).coerceIn(0f, 1f)
+                g = (g + gn).coerceIn(0f, 1f)
+                b = (b + gn).coerceIn(0f, 1f)
             }
             px[i] = (a shl 24) or ((r * 255f).toInt().coerceIn(0, 255) shl 16) or
                 ((g * 255f).toInt().coerceIn(0, 255) shl 8) or (b * 255f).toInt().coerceIn(0, 255)
@@ -1007,6 +1052,61 @@ private fun renderPhotoComposite(
     }
 
     if (cornerPx > 0.5f) canvas.restore()
+
+    // Baked Drawing Strokes (Brush / Highlighter / Neon) — true 1:1 preview & export parity!
+    strokes.forEach { st ->
+        if (st.normPoints.size < 2) return@forEach
+        val path = AndroidPath().apply {
+            st.normPoints.forEachIndexed { idx, pt ->
+                val x = pt.x * out.width
+                val y = pt.y * out.height
+                if (idx == 0) moveTo(x, y) else lineTo(x, y)
+            }
+        }
+        val strokePx = (st.widthNorm * minSide).coerceAtLeast(3f)
+        when (st.style) {
+            DrawBrushStyle.BRUSH -> {
+                val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = st.colorArgb
+                    style = Paint.Style.STROKE
+                    strokeWidth = strokePx
+                    strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
+                }
+                canvas.drawPath(path, p)
+            }
+            DrawBrushStyle.HIGHLIGHTER -> {
+                val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = st.colorArgb
+                    alpha = 96
+                    style = Paint.Style.STROKE
+                    strokeWidth = strokePx * 1.9f
+                    strokeCap = Paint.Cap.SQUARE
+                    strokeJoin = Paint.Join.BEVEL
+                }
+                canvas.drawPath(path, p)
+            }
+            DrawBrushStyle.NEON -> {
+                val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = st.colorArgb
+                    alpha = 115
+                    style = Paint.Style.STROKE
+                    strokeWidth = strokePx * 2.2f
+                    strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
+                }
+                val core = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = android.graphics.Color.WHITE
+                    style = Paint.Style.STROKE
+                    strokeWidth = (strokePx * 0.55f).coerceAtLeast(2f)
+                    strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
+                }
+                canvas.drawPath(path, glow)
+                canvas.drawPath(path, core)
+            }
+        }
+    }
 
     // Vector Stickers / Shapes / Creator CTA Badges baked identically into preview & export
     shapes.forEach { sh ->
