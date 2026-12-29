@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -73,7 +76,7 @@ fun NexoraStep4SubSheets(
                                 onUpdateClip(c.copy(filter = FilterPreset.NONE, adjust = ColorAdjustState()))
                             }
                         )
-                        Text("✓", color = cyan, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onCloseSheet))
+                        Icon(imageVector = Icons.Rounded.Check, contentDescription = "Done", tint = cyan, modifier = Modifier.size(18.dp).clickable(onClick = onCloseSheet))
                     }
                 }
 
@@ -196,7 +199,7 @@ fun NexoraStep4SubSheets(
                             )
                         }
                     }
-                    Text("✓", color = cyan, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onCloseSheet))
+                    Icon(imageVector = Icons.Rounded.Check, contentDescription = "Done", tint = cyan, modifier = Modifier.size(18.dp).clickable(onClick = onCloseSheet))
                 }
 
                 when (canvasBg.mode) {
