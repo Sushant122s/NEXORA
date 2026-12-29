@@ -22,3 +22,5 @@ NEXORA_FULL_AUDIT_AND_SOURCE_REPORT.txt
 *.keystore.*
 .nexora_keys/
 secrets.properties
+*.webm
+reference_videos/

@@ -158,6 +158,7 @@ fun NexoraCapCutToolbar(
                     "❐" to "Duplicate",
                     "⇄" to "Replace",
                     "⇅" to "Maintrack",
+                    "▤" to "Layer",
                     "◎" to "Mask",
                     "✦" to "Cutout BG",
                     "❚❚" to "Freeze",
