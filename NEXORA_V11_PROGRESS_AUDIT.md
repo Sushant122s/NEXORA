@@ -1,10 +1,10 @@
 # NEXORA AI v11 — Release & Feature Progress Audit
 
-**Latest Build:** `v11.8.0-studio` (`versionCode 1180`)  
+**Latest Build:** `v11.9.0-studio` (`versionCode 1190`)  
 **Archive Backup:** `archive/v10-legacy` (`26b7c9b0929f69e951bfd8fe167078819ed857f9`)  
 **Package / Name Preserved:** `com.nexora.standalone.v6` / `NEXORA AI`
 
-## Verified v11 Release History (8-for-8 Green CI & Lint 0 Errors)
+## Verified v11 Release History (9-for-9 Green CI & Lint 0 Errors)
 | Version | Code | Highlight | CI `main` | CI Release | APK Size |
 |---|---:|---|---|---|---|
 | `v11.0.0-studio` | 1100 | Clean Obsidian+Cyan shell, brand-new vector icon, App-Open OTA Popup, Haptics ON/OFF, Photo/Voice/AI/Toolkit, Chaquopy removed | `52517147418` (✓) | `52517147753` (✓) | 63.36 MB |
@@ -15,7 +15,8 @@
 | `v11.5.0-studio` | 1150 | Lossless Video→Audio `.m4a` extractor & Creator Design Templates Studio (`YT Thumb`, `Reel`, `IG`, `Feed`, `Banner`) | `52548719877` (✓) | `52548720806` (✓) | 70.77 MB |
 | `v11.6.0-studio` | 1160 | Draw Export 1:1 Parity Fix, `Highlighter`/`Neon` brushes, `Vibrance` & `Grain`, Video `Save & Share Cover` | `52553560574` (✓) | `52553560668` (✓) | 70.78 MB |
 | `v11.7.0-studio` | 1170 | Photo Creative FX (`RGB Split`/`Pixelate`/`Posterize`/`Invert`), Export Scale & Settings Export Defaults | `52564411441` (✓) | `52564411535` (✓) | 70.78 MB |
-| `v11.8.0-studio` | 1180 | **`2K` Export Default Sync Fix**, Photo **`Undo / Redo`** history stack & draggable **Split-Screen Before/After Compare** | *pending* | *pending* | *pending* |
+| `v11.8.1-studio` | 1181 | `2K` Export Default Sync Fix, Photo `Undo / Redo` history stack & draggable Split-Screen Before/After Compare | `52574509671` (✓) | `52574509745` (✓) | 70.79 MB |
+| `v11.9.0-studio` | 1190 | **Home Recent Project Rename/Remove Menu**, Photo **`Reset`**, **`0°` Straighten Reset**, Sticker **`Dup`** | *pending* | *pending* | *pending* |
 
 ## Honest Remaining Items (Not Claimed Fixed / External)
 - **Physical Device QA (`Vivo T2 Pro 5G`):** `NOT RUN` (awaiting user install/OTA test or USB reconnect).

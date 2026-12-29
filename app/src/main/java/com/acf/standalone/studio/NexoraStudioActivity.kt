@@ -207,6 +207,14 @@ class NexoraStudioActivity : ComponentActivity() {
                                         onOpenDraft = { uriStr, label ->
                                             activeVideo = ActiveVideoProject(Uri.parse(uriStr), label)
                                         },
+                                        onRenameDraft = { uriStr, newLabel ->
+                                            NexoraV9AiConfig.saveRecentDraft(this@NexoraStudioActivity, uriStr, newLabel)
+                                            recentDrafts = NexoraV9AiConfig.getRecentDrafts(this@NexoraStudioActivity)
+                                        },
+                                        onDeleteDraft = { uriStr ->
+                                            NexoraV9AiConfig.deleteRecentDraft(this@NexoraStudioActivity, uriStr)
+                                            recentDrafts = NexoraV9AiConfig.getRecentDrafts(this@NexoraStudioActivity)
+                                        },
                                         onNavigate = { target ->
                                             destination = target
                                         }

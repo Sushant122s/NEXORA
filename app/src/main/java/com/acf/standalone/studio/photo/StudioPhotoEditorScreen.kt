@@ -547,6 +547,16 @@ fun StudioPhotoEditorScreen(
                                 selectedLabelColor = StudioColors.Cyan
                             )
                         )
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                pushPhotoUndo()
+                                StudioHaptics.heavy(context)
+                                adjust = PhotoAdjustState()
+                                Toast.makeText(context, "Adjustments reset", Toast.LENGTH_SHORT).show()
+                            },
+                            label = { Text("Reset", fontSize = 10.sp, color = StudioColors.Danger) }
+                        )
                         labels.forEachIndexed { idx, lbl ->
                             FilterChip(
                                 selected = pIdx == idx,
@@ -625,6 +635,19 @@ fun StudioPhotoEditorScreen(
                             onValueChange = { adjust = adjust.copy(straightenDeg = StudioPhotoMath.clampStraighten(it)) },
                             valueRange = -45f..45f,
                             modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            "0°",
+                            color = StudioColors.Cyan,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clickable {
+                                    pushPhotoUndo()
+                                    StudioHaptics.tick(context)
+                                    adjust = adjust.copy(straightenDeg = 0f)
+                                }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
                         )
                     }
                 }
@@ -761,6 +784,18 @@ fun StudioPhotoEditorScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             TextButton(onClick = {
+                                pushPhotoUndo()
+                                StudioHaptics.tap(context)
+                                val copy = sel.copy(
+                                    id = java.util.UUID.randomUUID().toString(),
+                                    xNorm = (sel.xNorm + 0.04f).coerceIn(0.05f, 0.95f),
+                                    yNorm = (sel.yNorm + 0.04f).coerceIn(0.05f, 0.95f)
+                                )
+                                shapeLayers = shapeLayers + copy
+                                selectedShapeId = copy.id
+                            }) { Text("Dup", color = StudioColors.Cyan, fontSize = 11.sp) }
+                            TextButton(onClick = {
+                                pushPhotoUndo()
                                 StudioHaptics.heavy(context)
                                 shapeLayers = shapeLayers.filterNot { it.id == sel.id }
                                 selectedShapeId = shapeLayers.lastOrNull()?.id

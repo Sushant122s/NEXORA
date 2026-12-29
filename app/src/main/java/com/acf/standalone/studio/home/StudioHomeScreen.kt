@@ -12,10 +12,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,8 +58,12 @@ fun StudioHomeScreen(
     onOpenCollage: () -> Unit = {},
     onOpenTemplates: () -> Unit = {},
     onOpenDraft: (uri: String, label: String) -> Unit,
+    onRenameDraft: (uri: String, newLabel: String) -> Unit = { _, _ -> },
+    onDeleteDraft: (uri: String) -> Unit = {},
     onNavigate: (StudioDestination) -> Unit
 ) {
+    var menuDraft by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var renameText by remember { mutableStateOf("") }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -319,12 +329,60 @@ fun StudioHomeScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Icon(Icons.Rounded.ChevronRight, null, tint = StudioColors.TextMuted)
+                        IconButton(onClick = {
+                            StudioHaptics.tap(context)
+                            menuDraft = uri to label
+                            renameText = label
+                        }) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = "Options", tint = StudioColors.TextMuted)
+                        }
                     }
                 }
             }
         }
         Spacer(Modifier.height(10.dp))
+    }
+
+    menuDraft?.let { (draftUri, draftLabel) ->
+        AlertDialog(
+            onDismissRequest = { menuDraft = null },
+            containerColor = StudioColors.SurfaceCard,
+            title = { Text("Manage Project", color = StudioColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = renameText,
+                        onValueChange = { renameText = it },
+                        singleLine = true,
+                        label = { Text("Project Name", fontSize = 11.sp) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    TextButton(onClick = {
+                        StudioHaptics.heavy(context)
+                        onDeleteDraft(draftUri)
+                        menuDraft = null
+                    }) {
+                        Icon(Icons.Rounded.DeleteOutline, null, tint = StudioColors.Danger, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Remove from Recents", color = StudioColors.Danger, fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = renameText.isNotBlank() && renameText.trim() != draftLabel,
+                    colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Cyan, contentColor = StudioColors.BgObsidian),
+                    onClick = {
+                        StudioHaptics.tap(context)
+                        onRenameDraft(draftUri, renameText.trim())
+                        menuDraft = null
+                    }
+                ) { Text("Rename", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { menuDraft = null }) { Text("Close", color = StudioColors.TextMuted) }
+            }
+        )
     }
 }
 
