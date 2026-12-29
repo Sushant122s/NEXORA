@@ -32,7 +32,12 @@ class NexoraEditorEngineUnitTest {
             ClipKeyframe(timeMs = 1000L, scale = 2f, easing = KeyframeEasing.EASE_IN)
         )
         val midEaseIn = NexoraKeyframeEngine.evaluateTransform(kfsEaseIn, base, 500L)
-        assertEquals(1.25f, midEaseIn.scale, 0.01f)
+        val expectedEaseInScale = 1f + com.acf.standalone.v9.engine.NexoraV9KeyframeTrack.applyEasing(
+            0.5f,
+            com.acf.standalone.v9.engine.V9EasingType.EASE_IN
+        )
+        assertEquals(expectedEaseInScale, midEaseIn.scale, 0.005f)
+        assertTrue("Ease-in midpoint should lag behind linear midpoint", midEaseIn.scale < midLinear.scale)
     }
 
     @Test
