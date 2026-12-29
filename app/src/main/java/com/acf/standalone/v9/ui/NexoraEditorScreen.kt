@@ -813,6 +813,30 @@ fun NexoraEditorScreen(
         }
     }
 
+    val voiceCaptionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val matches = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
+        val spoken = matches?.firstOrNull()?.trim().orEmpty()
+        if (spoken.isNotEmpty()) {
+            val words = spoken.split(Regex("\\s+")).filter { it.isNotBlank() }
+            val chunks = words.chunked(5).map { it.joinToString(" ") }
+            pushUndo()
+            var cursor = playheadMs.coerceAtLeast(0L)
+            val added = chunks.map { line ->
+                val dur = (line.length * 95L).coerceIn(1500L, 4200L)
+                EditorTextItem(
+                    text = line,
+                    startTimelineMs = cursor,
+                    durationMs = dur,
+                    yNorm = 0.34f,
+                    fontSizeSp = 20f
+                ).also { cursor += dur }
+            }
+            textItems = textItems + added
+            selectedTextId = added.firstOrNull()?.id
+            Toast.makeText(context, "Added ${added.size} caption(s) from voice", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     val srtExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-subrip")) { uri ->
         if (uri != null) {
             try {
@@ -1415,6 +1439,66 @@ fun NexoraEditorScreen(
                         "Enter captions" -> {
                             addNewText()
                             Toast.makeText(context, "Caption layer added — edit text", Toast.LENGTH_SHORT).show()
+                        }
+                        "Voice Caption" -> {
+                            try {
+                                val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                    putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                    putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                                    putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Speak caption (Hindi / English)...")
+                                }
+                                voiceCaptionLauncher.launch(intent)
+                            } catch (_: Exception) {
+                                Toast.makeText(context, "Voice recognition unavailable — use Enter captions or Import SRT", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        "Cutout BG" -> {
+                            val target = selectedClip ?: activeClip
+                            if (target == null || target.isGap) {
+                                Toast.makeText(context, "Select a video or photo clip first", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "Removing background offline (ML Kit)...", Toast.LENGTH_SHORT).show()
+                                val (_, srcPos) = clipAtTimelineMs(playheadMs)
+                                val startAt = playheadMs.coerceAtLeast(0L)
+                                scope.launch {
+                                    val frame = withContext(Dispatchers.IO) {
+                                        extractSingleFrame(context, target.uri, srcPos, target.isImage)
+                                    }
+                                    if (frame == null) {
+                                        Toast.makeText(context, "Could not decode frame for cutout", Toast.LENGTH_SHORT).show()
+                                        return@launch
+                                    }
+                                    val res = withContext(Dispatchers.IO) {
+                                        com.acf.standalone.v9.ai.NexoraOfflineBgRemover.removeBackground(
+                                            source = frame,
+                                            style = com.acf.standalone.v9.ai.BgCutoutStyle.TRANSPARENT
+                                        )
+                                    }
+                                    res.onSuccess { cutoutBmp ->
+                                        val saved = withContext(Dispatchers.IO) {
+                                            com.acf.standalone.v9.ai.NexoraOfflineBgRemover.saveCutoutPng(context, cutoutBmp)
+                                        }
+                                        saved.onSuccess { outFile ->
+                                            pushUndo()
+                                            val ov = EditorOverlayItem(
+                                                uri = Uri.fromFile(outFile),
+                                                label = "Cutout_${target.label.take(12)}",
+                                                isImage = true,
+                                                startTimelineMs = startAt,
+                                                durationMs = 3000L,
+                                                scale = 0.72f
+                                            )
+                                            overlayItems = overlayItems + ov
+                                            selectedOverlayId = ov.id
+                                            Toast.makeText(context, "Cutout PNG added as overlay & saved to Pictures/NEXORA", Toast.LENGTH_LONG).show()
+                                        }.onFailure { err ->
+                                            Toast.makeText(context, "Save failed: ${err.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }.onFailure { err ->
+                                        Toast.makeText(context, "BG removal failed: ${err.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
                         }
                         "AI Helper", "AI emojis", "AI writer" -> {
                             showGeminiChatDialog = true
@@ -2441,7 +2525,7 @@ private fun ColumnScope.NexoraPreviewSection(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .weight(if (isFullscreen) 1f else 0.85f)
+            .weight(1f)
             .background(Color.Black)
             .clickable { if (!isFullscreen) onClearAllSelection() },
         contentAlignment = Alignment.Center
@@ -2582,10 +2666,29 @@ private fun ColumnScope.NexoraPreviewSection(
                 }
             ) {
                 val activeFxId = activeClip?.let { clipProExtrasMap[it.id]?.proFxId }.orEmpty()
-                val activeFxMatrix = remember(activeFxId) {
-                    if (activeFxId.isNotBlank() && activeFxId != "fx_reset") {
-                        com.acf.standalone.v9.engine.NexoraLiveFxColorMatrix.buildMatrixForPresetId(activeFxId)
-                    } else null
+                val activeFilterName = activeClip?.filter?.name ?: "NONE"
+                val activeFilterInt = activeClip?.filterIntensity ?: 0.7f
+                val activeAdj = activeClip?.adjust ?: ColorAdjustState()
+                val activeFxMatrix = remember(
+                    activeFxId,
+                    activeFilterName,
+                    activeFilterInt,
+                    activeAdj.brightness,
+                    activeAdj.contrast,
+                    activeAdj.saturation,
+                    activeAdj.warmth,
+                    activeAdj.autoEnhance
+                ) {
+                    com.acf.standalone.v9.engine.NexoraLiveColorFilterEngine.buildCombinedMatrix(
+                        filterName = activeFilterName,
+                        filterIntensity = activeFilterInt,
+                        brightness = activeAdj.brightness,
+                        contrastDelta = activeAdj.contrast,
+                        saturationDelta = activeAdj.saturation,
+                        warmthValue = activeAdj.warmth,
+                        autoEnhance = activeAdj.autoEnhance,
+                        fxPresetId = activeFxId
+                    )
                 }
                 AndroidView(
                     factory = { ctx -> TextureView(ctx).also { tv -> exoPlayer.setVideoTextureView(tv) } },
@@ -2633,6 +2736,20 @@ private fun ColumnScope.NexoraPreviewSection(
                             }
                         }
                     }
+                }
+                if (activeAdj.vignette > 0.01f && activeClip?.isGap != true) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        Color.Black.copy(alpha = (activeAdj.vignette * 0.85f).coerceIn(0f, 0.85f))
+                                    )
+                                )
+                            )
+                    )
                 }
                 if (playerErrorBanner != null) {
                     Box(
