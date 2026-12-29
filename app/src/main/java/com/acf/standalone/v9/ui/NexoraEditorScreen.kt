@@ -31,7 +31,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import com.acf.standalone.studio.core.StudioHaptics
+import com.acf.standalone.studio.theme.StudioColors
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -3115,39 +3119,78 @@ private fun NexoraEditorTopBar(
     onExportClick: () -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(50.dp).background(Color(0xFF0E111A)).padding(horizontal = 12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .background(StudioColors.BgObsidian)
+            .border(0.5.dp, StudioColors.BorderHairline)
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
+        val context = LocalContext.current
         Row(
             modifier = Modifier.weight(1f).padding(end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(modifier = Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF1E2433)).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
-                Text("✕", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(StudioColors.SurfaceCard)
+                    .border(1.dp, StudioColors.BorderHairline, CircleShape)
+                    .clickable {
+                        StudioHaptics.tap(context)
+                        onClose()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Close, contentDescription = "Close", tint = StudioColors.TextPrimary, modifier = Modifier.size(18.dp))
             }
-            Text(initialLabel, color = Color(0xFFCBD5E1), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(initialLabel, color = StudioColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            NexoraAnimatedIconButton(
-                icon = "✦",
-                motion = NexoraIconMotion.PULSE_GLOW,
-                size = 30.dp,
-                idleBg = Color(0xFF132A2E),
-                idleTint = cyan,
-                onClick = onOpenGemini
-            )
             Box(
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF1E2433))
-                    .clickable(onClick = onToggleExportSettings)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            ) { Text("$exportRes · ${exportFps}fps ▾", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(StudioColors.Violet.copy(alpha = 0.16f))
+                    .border(1.dp, StudioColors.Violet.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                    .clickable {
+                        StudioHaptics.tap(context)
+                        onOpenGemini()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = "AI SUSHANT", tint = StudioColors.Violet, modifier = Modifier.size(17.dp))
+            }
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(StudioColors.SurfaceCard)
+                    .border(1.dp, StudioColors.BorderHairline, RoundedCornerShape(10.dp))
+                    .clickable {
+                        StudioHaptics.tap(context)
+                        onToggleExportSettings()
+                    }
+                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text("$exportRes · ${exportFps}fps", color = StudioColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = StudioColors.TextMuted, modifier = Modifier.size(14.dp))
+            }
             Box(
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Brush.linearGradient(listOf(purple, cyan)))
-                    .clickable(onClick = onExportClick)
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
-            ) { Text("Export", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(StudioColors.Cyan)
+                    .clickable {
+                        StudioHaptics.heavy(context)
+                        onExportClick()
+                    }
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
+            ) { Text("Export", color = StudioColors.BgObsidian, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
         }
     }
 }
@@ -3179,29 +3222,67 @@ private fun NexoraEditorTransportBar(
     onRedo: () -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(42.dp).background(Color(0xFF0E111A)).padding(horizontal = 10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .background(StudioColors.BgObsidian)
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("⛶", color = Color.White, fontSize = 15.sp, modifier = Modifier.clickable(onClick = onFullscreen).padding(3.dp))
-            Text("${formatTimecode(playheadMs)} / ${formatTimecode(totalDurationMs)}", color = Color(0xFF94A3B8), fontSize = 11.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(
+                imageVector = Icons.Rounded.Fullscreen,
+                contentDescription = "Fullscreen",
+                tint = StudioColors.TextPrimary,
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { StudioHaptics.tap(context); onFullscreen() }
+                    .padding(2.dp)
+            )
+            Text("${formatTimecode(playheadMs)} / ${formatTimecode(totalDurationMs)}", color = StudioColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("⏮", color = Color(0xFF94A3B8), fontSize = 13.sp, modifier = Modifier.clickable(onClick = onJumpPrev).padding(3.dp))
-            Text("‹1f", color = Color(0xFFCBD5E1), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onStepFramePrev).padding(3.dp))
-            Box(modifier = Modifier.size(32.dp).clip(CircleShape).background(Color(0xFF1E2433)).clickable(onClick = onPlayPause), contentAlignment = Alignment.Center) {
-                Text(if (isPlaying) "❚❚" else "▶", color = Color.White, fontSize = 12.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(
+                Icons.Rounded.SkipPrevious, contentDescription = "Prev cut",
+                tint = StudioColors.TextSecondary,
+                modifier = Modifier.size(24.dp).clip(CircleShape).clickable { StudioHaptics.tick(context); onJumpPrev() }.padding(2.dp)
+            )
+            Text("1f", color = StudioColors.TextMuted, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { StudioHaptics.tick(context); onStepFramePrev() }.padding(horizontal = 3.dp, vertical = 2.dp))
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(StudioColors.SurfaceElevated)
+                    .border(1.dp, StudioColors.BorderHairline, CircleShape)
+                    .clickable { StudioHaptics.tap(context); onPlayPause() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (isPlaying) "Pause" else "Play",
+                    tint = StudioColors.Cyan,
+                    modifier = Modifier.size(20.dp)
+                )
             }
-            Text("1f›", color = Color(0xFFCBD5E1), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onStepFrameNext).padding(3.dp))
-            Text("⏭", color = Color(0xFF94A3B8), fontSize = 13.sp, modifier = Modifier.clickable(onClick = onJumpNext).padding(3.dp))
+            Text("1f", color = StudioColors.TextMuted, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { StudioHaptics.tick(context); onStepFrameNext() }.padding(horizontal = 3.dp, vertical = 2.dp))
+            Icon(
+                Icons.Rounded.SkipNext, contentDescription = "Next cut",
+                tint = StudioColors.TextSecondary,
+                modifier = Modifier.size(24.dp).clip(CircleShape).clickable { StudioHaptics.tick(context); onJumpNext() }.padding(2.dp)
+            )
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (selectedClipId != null) {
                 Box(
-                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF3B1D38))
-                        .border(1.dp, Color(0xFFEC4899), RoundedCornerShape(6.dp))
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF3B1D38))
+                        .border(1.dp, Color(0xFFEC4899), RoundedCornerShape(8.dp))
                         .clickable {
+                            StudioHaptics.tick(context)
                             val c = selectedClip ?: return@clickable
                             val idx = clips.indexOfFirst { it.id == c.id }
                             val clipStart = clips.take(idx).sumOf { it.timelineDurationMs }
@@ -3213,18 +3294,31 @@ private fun NexoraEditorTransportBar(
                                 NexoraKeyframeEngine.upsertKeyframe(c, localMs, ev.scale, ev.offsetX, ev.offsetY, ev.rotationDeg, ev.opacity)
                             }
                             onClips(clips.map { if (it.id == c.id) it.copy(keyframes = updatedKfs) else it })
-                            Toast.makeText(context, if (existing != null) "Keyframe removed" else "Keyframe added ◆ (pinch/drag video)", Toast.LENGTH_SHORT).show()
-                        }
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) { Text("+◇", color = Color(0xFFF472B6), fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            Toast.makeText(context, if (existing != null) "Keyframe removed" else "Keyframe added (pinch/drag video)", Toast.LENGTH_SHORT).show()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Diamond, contentDescription = "Keyframe", tint = Color(0xFFF472B6), modifier = Modifier.size(16.dp))
+                }
             }
-            Text(
-                if (magneticSnap) "🧲" else "○", fontSize = 12.sp,
-                color = if (magneticSnap) cyan else Color(0xFF64748B),
-                modifier = Modifier.clickable(onClick = onToggleSnap).padding(3.dp)
+            Icon(
+                imageVector = Icons.Rounded.GridOn,
+                contentDescription = "Snap",
+                tint = if (magneticSnap) StudioColors.Cyan else StudioColors.TextMuted,
+                modifier = Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)).clickable { StudioHaptics.tick(context); onToggleSnap() }.padding(2.dp)
             )
-            Text("↶", color = if (canUndo) Color.White else Color(0xFF475569), fontSize = 17.sp, modifier = Modifier.clickable(enabled = canUndo, onClick = onUndo).padding(3.dp))
-            Text("↷", color = if (canRedo) Color.White else Color(0xFF475569), fontSize = 17.sp, modifier = Modifier.clickable(enabled = canRedo, onClick = onRedo).padding(3.dp))
+            Icon(
+                imageVector = Icons.Rounded.Undo,
+                contentDescription = "Undo",
+                tint = if (canUndo) StudioColors.TextPrimary else Color(0xFF334155),
+                modifier = Modifier.size(22.dp).clip(CircleShape).clickable(enabled = canUndo) { StudioHaptics.tap(context); onUndo() }.padding(2.dp)
+            )
+            Icon(
+                imageVector = Icons.Rounded.Redo,
+                contentDescription = "Redo",
+                tint = if (canRedo) StudioColors.TextPrimary else Color(0xFF334155),
+                modifier = Modifier.size(22.dp).clip(CircleShape).clickable(enabled = canRedo) { StudioHaptics.tap(context); onRedo() }.padding(2.dp)
+            )
         }
     }
 }

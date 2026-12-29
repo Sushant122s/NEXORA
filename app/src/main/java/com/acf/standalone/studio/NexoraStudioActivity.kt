@@ -36,6 +36,7 @@ import com.acf.standalone.studio.core.StudioHaptics
 import com.acf.standalone.studio.creator.StudioCreatorToolkitScreen
 import com.acf.standalone.studio.home.StudioDestination
 import com.acf.standalone.studio.home.StudioHomeScreen
+import com.acf.standalone.studio.photo.StudioCollageScreen
 import com.acf.standalone.studio.photo.StudioPhotoEditorScreen
 import com.acf.standalone.studio.settings.StudioSettingsScreen
 import com.acf.standalone.studio.theme.NexoraStudioTheme
@@ -79,6 +80,7 @@ class NexoraStudioActivity : ComponentActivity() {
                 var destination by remember { mutableStateOf(StudioDestination.HOME) }
                 var activeVideo by remember { mutableStateOf<ActiveVideoProject?>(null) }
                 var activePhotoUri by remember { mutableStateOf<Uri?>(null) }
+                var showCollage by remember { mutableStateOf(false) }
                 var aiPrefillPrompt by remember { mutableStateOf("") }
                 var recentDrafts by remember { mutableStateOf(NexoraV9AiConfig.getRecentDrafts(this@NexoraStudioActivity)) }
 
@@ -161,10 +163,17 @@ class NexoraStudioActivity : ComponentActivity() {
                             }
                         )
                     }
+                    showCollage -> {
+                        StudioCollageScreen(
+                            context = this@NexoraStudioActivity,
+                            onBack = { showCollage = false }
+                        )
+                    }
                     currentPhoto != null -> {
                         StudioPhotoEditorScreen(
                             context = this@NexoraStudioActivity,
                             imageUri = currentPhoto,
+                            onOpenCollage = { showCollage = true },
                             onBack = { activePhotoUri = null }
                         )
                     }
@@ -185,6 +194,7 @@ class NexoraStudioActivity : ComponentActivity() {
                                         recentDrafts = recentDrafts,
                                         onOpenVideoPicker = { videoPicker.launch(arrayOf("video/*")) },
                                         onOpenPhotoPicker = { photoPicker.launch(arrayOf("image/*")) },
+                                        onOpenCollage = { showCollage = true },
                                         onOpenDraft = { uriStr, label ->
                                             activeVideo = ActiveVideoProject(Uri.parse(uriStr), label)
                                         },

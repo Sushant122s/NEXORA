@@ -9,6 +9,11 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path as AndroidPath
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -24,6 +29,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -49,7 +55,6 @@ import com.acf.standalone.studio.theme.StudioColors
 import com.acf.standalone.v9.ai.BgCutoutStyle
 import com.acf.standalone.v9.ai.NexoraOfflineBgRemover
 import com.acf.standalone.v9.engine.NexoraLiveColorFilterEngine
-import com.acf.standalone.v9.ui.ColorAdjustState
 import com.acf.standalone.v9.ui.FilterPreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -59,19 +64,22 @@ import java.io.FileOutputStream
 
 private data class DrawStroke(val points: List<Offset>, val colorArgb: Int, val width: Float)
 private enum class PhotoTab(val label: String) {
-    ADJUST("Adjust"), FILTERS("Filters"), CROP("Crop"), CUTOUT("Cutout BG"), DRAW("Draw"), EXPORT("Export")
+    FILTERS("Filters"), ADJUST("Adjust"), CROP("Crop"), FRAME("Frame"),
+    TEXT("Text"), CUTOUT("Cutout BG"), DRAW("Draw"), EXPORT("Export")
 }
 
 /**
- * NEXORA AI v11 Photo Editor — Clean Matte Obsidian + Cyan UI with REAL processing:
- * Crop / Rotate / Flip / 10 ColorMatrix Filters / Brightness-Contrast-Sat-Warmth-Clarity /
- * Offline ML Kit Cutout BG + Subject Stroke / Freehand Draw / Before-After Compare /
- * PNG-JPEG-WebP Export + Direct Share.
+ * NEXORA AI v11.1 Photo Editor Pro — Option A Obsidian + Cyan with REAL 1:1 preview & export:
+ * Filters, Brightness/Contrast/Exposure/Saturation/Warmth/Fade/Vignette/Clarity,
+ * Crop + Social Presets + Rotate + Flip + Straighten, Frame/Borders/Corners,
+ * Multi-layer Text, Offline ML Kit Cutout BG + Subject Stroke, Freehand Draw,
+ * Hold Before/After compare, PNG/JPEG/WebP Save & Direct Share.
  */
 @Composable
 fun StudioPhotoEditorScreen(
     context: Context,
     imageUri: Uri,
+    onOpenCollage: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -80,7 +88,10 @@ fun StudioPhotoEditorScreen(
     var activeTab by remember { mutableStateOf(PhotoTab.FILTERS) }
     var filter by remember { mutableStateOf(FilterPreset.NONE) }
     var filterIntensity by remember { mutableFloatStateOf(0.8f) }
-    var adjust by remember { mutableStateOf(ColorAdjustState()) }
+    var adjust by remember { mutableStateOf(PhotoAdjustState()) }
+    var frameConfig by remember { mutableStateOf(PhotoFrameConfig()) }
+    var textLayers by remember { mutableStateOf<List<PhotoTextLayer>>(emptyList()) }
+    var selectedTextId by remember { mutableStateOf<String?>(null) }
     var showOriginal by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var strokes by remember { mutableStateOf<List<DrawStroke>>(emptyList()) }
@@ -97,11 +108,11 @@ fun StudioPhotoEditorScreen(
         workingBitmap = loaded
     }
 
-    val renderedPreview by remember(workingBitmap, filter, filterIntensity, adjust, showOriginal) {
+    val renderedPreview by remember(workingBitmap, filter, filterIntensity, adjust, frameConfig, textLayers, showOriginal) {
         derivedStateOf {
             val src = workingBitmap ?: return@derivedStateOf null
             if (showOriginal) baseBitmap ?: src
-            else applyColorMatrix(src, filter, filterIntensity, adjust)
+            else renderPhotoComposite(src, filter, filterIntensity, adjust, frameConfig, textLayers)
         }
     }
 
@@ -127,11 +138,17 @@ fun StudioPhotoEditorScreen(
             }
             Text("Photo Editor", color = StudioColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { StudioHaptics.tap(context); onOpenCollage() }) {
+                    Icon(Icons.Rounded.GridView, "Collage", tint = StudioColors.Cyan)
+                }
                 IconButton(onClick = {
                     StudioHaptics.tap(context)
                     workingBitmap = baseBitmap
                     filter = FilterPreset.NONE
-                    adjust = ColorAdjustState()
+                    adjust = PhotoAdjustState()
+                    frameConfig = PhotoFrameConfig()
+                    textLayers = emptyList()
+                    selectedTextId = null
                     strokes = emptyList()
                 }) {
                     Icon(Icons.Rounded.RestartAlt, "Reset", tint = StudioColors.TextSecondary)
@@ -151,14 +168,26 @@ fun StudioPhotoEditorScreen(
             }
         }
 
-        // Preview Canvas with Before/After hold & optional Draw layer
+        // Preview Canvas
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .background(StudioColors.BgObsidian)
-                .pointerInput(activeTab) {
-                    if (activeTab != PhotoTab.DRAW) {
+                .pointerInput(activeTab, selectedTextId) {
+                    if (activeTab == PhotoTab.TEXT && selectedTextId != null) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            val w = size.width.toFloat().coerceAtLeast(1f)
+                            val h = size.height.toFloat().coerceAtLeast(1f)
+                            textLayers = textLayers.map {
+                                if (it.id == selectedTextId) it.copy(
+                                    xNorm = (it.xNorm + drag.x / w).coerceIn(0.05f, 0.95f),
+                                    yNorm = (it.yNorm + drag.y / h).coerceIn(0.05f, 0.95f)
+                                ) else it
+                            }
+                        }
+                    } else if (activeTab != PhotoTab.DRAW) {
                         detectTapGestures(
                             onPress = {
                                 showOriginal = true
@@ -221,7 +250,11 @@ fun StudioPhotoEditorScreen(
                 ) { CircularProgressIndicator(color = StudioColors.Cyan) }
             }
             Text(
-                if (showOriginal) "ORIGINAL" else "Hold preview for Before/After",
+                when {
+                    showOriginal -> "ORIGINAL"
+                    activeTab == PhotoTab.TEXT && selectedTextId != null -> "Drag preview to move text"
+                    else -> "Hold preview for Before/After"
+                },
                 color = StudioColors.TextMuted,
                 fontSize = 10.sp,
                 modifier = Modifier
@@ -246,9 +279,8 @@ fun StudioPhotoEditorScreen(
                 PhotoTab.FILTERS -> {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterPreset.values().forEach { fp ->
-                            val sel = filter == fp
                             FilterChip(
-                                selected = sel,
+                                selected = filter == fp,
                                 onClick = { StudioHaptics.tap(context); filter = fp },
                                 label = { Text(fp.label, fontSize = 11.sp) },
                                 colors = FilterChipDefaults.filterChipColors(
@@ -264,7 +296,7 @@ fun StudioPhotoEditorScreen(
                 }
                 PhotoTab.ADJUST -> {
                     var pIdx by remember { mutableIntStateOf(0) }
-                    val labels = listOf("Brightness", "Contrast", "Saturation", "Warmth", "Clarity")
+                    val labels = listOf("Brightness", "Exposure", "Contrast", "Saturation", "Warmth", "Fade", "Vignette", "Clarity")
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         labels.forEachIndexed { idx, lbl ->
                             FilterChip(
@@ -276,20 +308,26 @@ fun StudioPhotoEditorScreen(
                     }
                     val v = when (pIdx) {
                         0 -> adjust.brightness
-                        1 -> adjust.contrast
-                        2 -> adjust.saturation
-                        3 -> adjust.warmth
+                        1 -> adjust.exposure
+                        2 -> adjust.contrast
+                        3 -> adjust.saturation
+                        4 -> adjust.warmth
+                        5 -> adjust.fade
+                        6 -> adjust.vignette
                         else -> adjust.clarity
                     }
-                    val range = if (pIdx == 4) 0f..1f else -1f..1f
+                    val range = if (pIdx >= 5) 0f..1f else -1f..1f
                     Slider(
                         value = v,
                         onValueChange = { nv ->
                             adjust = when (pIdx) {
                                 0 -> adjust.copy(brightness = nv)
-                                1 -> adjust.copy(contrast = nv)
-                                2 -> adjust.copy(saturation = nv)
-                                3 -> adjust.copy(warmth = nv)
+                                1 -> adjust.copy(exposure = nv)
+                                2 -> adjust.copy(contrast = nv)
+                                3 -> adjust.copy(saturation = nv)
+                                4 -> adjust.copy(warmth = nv)
+                                5 -> adjust.copy(fade = nv)
+                                6 -> adjust.copy(vignette = nv)
                                 else -> adjust.copy(clarity = nv)
                             }
                         },
@@ -298,7 +336,7 @@ fun StudioPhotoEditorScreen(
                 }
                 PhotoTab.CROP -> {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("1:1" to 1f, "4:5" to 0.8f, "9:16" to (9f / 16f), "16:9" to (16f / 9f)).forEach { (lbl, ratio) ->
+                        listOf("YT 16:9" to (16f / 9f), "IG 1:1" to 1f, "Feed 4:5" to 0.8f, "Reel 9:16" to (9f / 16f)).forEach { (lbl, ratio) ->
                             OutlinedButton(onClick = {
                                 StudioHaptics.tap(context)
                                 workingBitmap?.let { workingBitmap = cropCenterRatio(it, ratio) }
@@ -312,6 +350,101 @@ fun StudioPhotoEditorScreen(
                             StudioHaptics.tap(context)
                             workingBitmap?.let { workingBitmap = flipBitmap(it, horizontal = true) }
                         }) { Text("Flip H", fontSize = 11.sp) }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Straighten ${adjust.straightenDeg.toInt()}°", color = StudioColors.TextSecondary, fontSize = 10.sp, modifier = Modifier.width(86.dp))
+                        Slider(
+                            value = adjust.straightenDeg,
+                            onValueChange = { adjust = adjust.copy(straightenDeg = StudioPhotoMath.clampStraighten(it)) },
+                            valueRange = -45f..45f,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                PhotoTab.FRAME -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Border", color = StudioColors.TextSecondary, fontSize = 11.sp, modifier = Modifier.width(56.dp))
+                        Slider(value = frameConfig.thicknessNorm, onValueChange = { frameConfig = frameConfig.copy(thicknessNorm = it) }, valueRange = 0f..0.08f, modifier = Modifier.weight(1f))
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Corners", color = StudioColors.TextSecondary, fontSize = 11.sp, modifier = Modifier.width(56.dp))
+                        Slider(value = frameConfig.cornerNorm, onValueChange = { frameConfig = frameConfig.copy(cornerNorm = it) }, valueRange = 0f..0.16f, modifier = Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Color", color = StudioColors.TextSecondary, fontSize = 11.sp)
+                        listOf(Color.White, StudioColors.BgObsidian, StudioColors.Cyan, StudioColors.Amber, StudioColors.Violet).forEach { col ->
+                            val argb = col.toArgb()
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .background(col)
+                                    .border(if (frameConfig.colorArgb == argb) 2.dp else 1.dp, StudioColors.Cyan, CircleShape)
+                                    .clickable { StudioHaptics.tap(context); frameConfig = frameConfig.copy(colorArgb = argb) }
+                            )
+                        }
+                    }
+                }
+                PhotoTab.TEXT -> {
+                    val sel = textLayers.firstOrNull { it.id == selectedTextId }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Button(
+                            colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Cyan, contentColor = StudioColors.BgObsidian),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            onClick = {
+                                StudioHaptics.tap(context)
+                                val layer = PhotoTextLayer(text = "NEXORA", yNorm = 0.5f)
+                                textLayers = textLayers + layer
+                                selectedTextId = layer.id
+                            }
+                        ) { Text("+ Add Text", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                        if (sel != null) {
+                            OutlinedButton(
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                onClick = {
+                                    StudioHaptics.tap(context)
+                                    textLayers = textLayers.map { if (it.id == sel.id) it.copy(bold = !it.bold) else it }
+                                }
+                            ) { Text(if (sel.bold) "Bold ON" else "Bold", fontSize = 11.sp) }
+                            TextButton(onClick = {
+                                StudioHaptics.heavy(context)
+                                textLayers = textLayers.filterNot { it.id == sel.id }
+                                selectedTextId = textLayers.lastOrNull()?.id
+                            }) { Text("Delete", color = StudioColors.Danger, fontSize = 11.sp) }
+                        }
+                    }
+                    if (sel != null) {
+                        OutlinedTextField(
+                            value = sel.text,
+                            onValueChange = { txt ->
+                                textLayers = textLayers.map { if (it.id == sel.id) it.copy(text = txt) else it }
+                            },
+                            singleLine = true,
+                            label = { Text("Text", fontSize = 11.sp) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            listOf(Color.White, StudioColors.Cyan, StudioColors.Amber, Color.Black, StudioColors.Danger, StudioColors.Violet).forEach { col ->
+                                val argb = col.toArgb()
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(col)
+                                        .border(if (sel.colorArgb == argb) 2.dp else 1.dp, StudioColors.Cyan, CircleShape)
+                                        .clickable {
+                                            StudioHaptics.tap(context)
+                                            textLayers = textLayers.map { if (it.id == sel.id) it.copy(colorArgb = argb) else it }
+                                        }
+                                )
+                            }
+                            Slider(
+                                value = sel.sizeRatio,
+                                onValueChange = { sr -> textLayers = textLayers.map { if (it.id == sel.id) it.copy(sizeRatio = sr) else it } },
+                                valueRange = 0.03f..0.18f,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
                 PhotoTab.CUTOUT -> {
@@ -364,9 +497,9 @@ fun StudioPhotoEditorScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(26.dp)
-                                        .clip(RoundedCornerShape(13.dp))
+                                        .clip(CircleShape)
                                         .background(col)
-                                        .border(if (brushColor == col.toArgb()) 2.dp else 0.dp, Color.White, RoundedCornerShape(13.dp))
+                                        .border(if (brushColor == col.toArgb()) 2.dp else 0.dp, Color.White, CircleShape)
                                         .clickable { StudioHaptics.tap(context); brushColor = col.toArgb() }
                                 )
                             }
@@ -435,6 +568,8 @@ fun StudioPhotoEditorScreen(
                 PhotoTab.FILTERS to Icons.Rounded.AutoAwesome,
                 PhotoTab.ADJUST to Icons.Rounded.Tune,
                 PhotoTab.CROP to Icons.Rounded.CropRotate,
+                PhotoTab.FRAME to Icons.Rounded.FilterFrames,
+                PhotoTab.TEXT to Icons.Rounded.TextFields,
                 PhotoTab.CUTOUT to Icons.Rounded.ContentCut,
                 PhotoTab.DRAW to Icons.Rounded.Brush,
                 PhotoTab.EXPORT to Icons.Rounded.SaveAlt
@@ -442,14 +577,14 @@ fun StudioPhotoEditorScreen(
                 val sel = activeTab == tab
                 Column(
                     modifier = Modifier
-                        .widthIn(min = 66.dp)
+                        .widthIn(min = 62.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (sel) StudioColors.CyanSoftBg else Color.Transparent)
                         .clickable {
                             StudioHaptics.tap(context)
                             activeTab = tab
                         }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = 9.dp, vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Icon(icon, tab.label, tint = if (sel) StudioColors.Cyan else StudioColors.TextSecondary, modifier = Modifier.size(20.dp))
@@ -469,22 +604,84 @@ private fun decodeSafeBitmap(context: Context, uri: Uri, maxSide: Int): Bitmap? 
     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, real) }
 }.getOrNull()
 
-private fun applyColorMatrix(src: Bitmap, filter: FilterPreset, intensity: Float, adjust: ColorAdjustState): Bitmap {
+private fun renderPhotoComposite(
+    raw: Bitmap,
+    filter: FilterPreset,
+    intensity: Float,
+    adjust: PhotoAdjustState,
+    frame: PhotoFrameConfig,
+    texts: List<PhotoTextLayer>
+): Bitmap {
+    val src = if (kotlin.math.abs(adjust.straightenDeg) > 0.3f) {
+        rotateBitmap(raw, StudioPhotoMath.clampStraighten(adjust.straightenDeg))
+    } else raw
+
+    val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+    val canvas = AndroidCanvas(out)
+
+    val minSide = minOf(src.width, src.height).toFloat()
+    val borderPx = (frame.thicknessNorm.coerceIn(0f, 0.08f) * minSide)
+    val cornerPx = (frame.cornerNorm.coerceIn(0f, 0.16f) * minSide)
+
+    if (borderPx > 0.5f) {
+        canvas.drawColor(frame.colorArgb)
+    }
+
+    val dstRect = RectF(borderPx, borderPx, src.width - borderPx, src.height - borderPx)
+    if (cornerPx > 0.5f) {
+        val clip = AndroidPath().apply { addRoundRect(dstRect, cornerPx, cornerPx, AndroidPath.Direction.CW) }
+        canvas.save()
+        canvas.clipPath(clip)
+    }
+
     val matrix = NexoraLiveColorFilterEngine.buildCombinedMatrix(
         filterName = filter.name,
         filterIntensity = intensity,
-        brightness = adjust.brightness,
-        contrastDelta = adjust.contrast,
+        brightness = StudioPhotoMath.effectiveBrightness(adjust.brightness, adjust.exposure, adjust.fade),
+        contrastDelta = StudioPhotoMath.effectiveContrast(adjust.contrast, adjust.fade, adjust.clarity),
         saturationDelta = adjust.saturation,
         warmthValue = adjust.warmth,
-        autoEnhance = adjust.autoEnhance,
+        autoEnhance = false,
         fxPresetId = ""
-    ) ?: return src
-    val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        colorFilter = ColorMatrixColorFilter(ColorMatrix(matrix))
+    )
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        if (matrix != null) colorFilter = ColorMatrixColorFilter(ColorMatrix(matrix))
     }
-    AndroidCanvas(out).drawBitmap(src, 0f, 0f, paint)
+    canvas.drawBitmap(src, null, dstRect, paint)
+
+    // Real Radial Vignette
+    if (adjust.vignette > 0.02f) {
+        val vigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                out.width / 2f,
+                out.height / 2f,
+                maxOf(out.width, out.height) * 0.68f,
+                intArrayOf(android.graphics.Color.TRANSPARENT, android.graphics.Color.argb((adjust.vignette * 210f).toInt().coerceIn(0, 220), 0, 0, 0)),
+                floatArrayOf(0.45f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(dstRect, vigPaint)
+    }
+
+    if (cornerPx > 0.5f) canvas.restore()
+
+    // Text Layers baked identically into preview & export
+    texts.forEach { t ->
+        val txtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = t.colorArgb
+            textSize = (t.sizeRatio * minSide).coerceAtLeast(18f)
+            textAlign = Paint.Align.CENTER
+            typeface = if (t.bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            setShadowLayer(6f, 0f, 2f, android.graphics.Color.argb(140, 0, 0, 0))
+        }
+        canvas.save()
+        val cx = t.xNorm * out.width
+        val cy = t.yNorm * out.height
+        canvas.rotate(t.rotationDeg, cx, cy)
+        canvas.drawText(t.text, cx, cy, txtPaint)
+        canvas.restore()
+    }
     return out
 }
 
