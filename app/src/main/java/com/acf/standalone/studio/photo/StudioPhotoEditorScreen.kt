@@ -103,6 +103,7 @@ fun StudioPhotoEditorScreen(
     var activeTab by remember { mutableStateOf(PhotoTab.FILTERS) }
     var filter by remember { mutableStateOf(FilterPreset.NONE) }
     var filterIntensity by remember { mutableFloatStateOf(0.8f) }
+    var creativeFx by remember { mutableStateOf(PhotoCreativeFx.NONE) }
     var activeLut by remember { mutableStateOf<V9ParsedLut?>(null) }
     var lutIntensity by remember { mutableFloatStateOf(0.85f) }
     var adjust by remember { mutableStateOf(PhotoAdjustState()) }
@@ -143,6 +144,7 @@ fun StudioPhotoEditorScreen(
     var retouchStrength by remember { mutableFloatStateOf(0.65f) }
     var previewBoxSize by remember { mutableStateOf(IntSize.Zero) }
     var exportFormat by remember { mutableStateOf("PNG") }
+    var exportScale by remember { mutableStateOf(PhotoExportScale.ORIGINAL) }
     var exportQuality by remember { mutableIntStateOf(95) }
 
     LaunchedEffect(imageUri) {
@@ -151,11 +153,11 @@ fun StudioPhotoEditorScreen(
         workingBitmap = loaded
     }
 
-    val renderedPreview by remember(workingBitmap, filter, filterIntensity, activeLut, lutIntensity, adjust, frameConfig, textLayers, shapeLayers, strokes, showOriginal) {
+    val renderedPreview by remember(workingBitmap, filter, filterIntensity, creativeFx, activeLut, lutIntensity, adjust, frameConfig, textLayers, shapeLayers, strokes, showOriginal) {
         derivedStateOf {
             val src = workingBitmap ?: return@derivedStateOf null
             if (showOriginal) baseBitmap ?: src
-            else renderPhotoComposite(src, filter, filterIntensity, activeLut, lutIntensity, adjust, frameConfig, textLayers, shapeLayers, strokes)
+            else renderPhotoComposite(src, filter, filterIntensity, creativeFx, activeLut, lutIntensity, adjust, frameConfig, textLayers, shapeLayers, strokes)
         }
     }
 
@@ -200,6 +202,7 @@ fun StudioPhotoEditorScreen(
                     StudioHaptics.tap(context)
                     workingBitmap = baseBitmap
                     filter = FilterPreset.NONE
+                    creativeFx = PhotoCreativeFx.NONE
                     activeLut = null
                     adjust = PhotoAdjustState()
                     frameConfig = PhotoFrameConfig()
@@ -428,6 +431,20 @@ fun StudioPhotoEditorScreen(
                         }
                     } else if (filter != FilterPreset.NONE) {
                         Slider(value = filterIntensity, onValueChange = { filterIntensity = it }, valueRange = 0f..1f)
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("FX:", color = StudioColors.TextMuted, fontSize = 10.sp)
+                        PhotoCreativeFx.values().forEach { fx ->
+                            FilterChip(
+                                selected = creativeFx == fx,
+                                onClick = { StudioHaptics.tap(context); creativeFx = fx },
+                                label = { Text(fx.label, fontSize = 10.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = StudioColors.Violet,
+                                    selectedLabelColor = Color.White
+                                )
+                            )
+                        }
                     }
                 }
                 PhotoTab.ADJUST -> {
@@ -815,6 +832,8 @@ fun StudioPhotoEditorScreen(
                     Slider(value = brushWidth, onValueChange = { brushWidth = it }, valueRange = 4f..32f)
                 }
                 PhotoTab.EXPORT -> {
+                    val previewBmp = renderedPreview
+                    val outDims = previewBmp?.let { StudioPhotoMath.computeExportDimensions(it.width, it.height, exportScale) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("PNG", "JPEG", "WEBP").forEach { fmt ->
                             FilterChip(
@@ -824,20 +843,42 @@ fun StudioPhotoEditorScreen(
                             )
                         }
                     }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PhotoExportScale.values().forEach { sc ->
+                            FilterChip(
+                                selected = exportScale == sc,
+                                onClick = { StudioHaptics.tap(context); exportScale = sc },
+                                label = { Text(sc.label, fontSize = 10.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = StudioColors.CyanSoftBg,
+                                    selectedLabelColor = StudioColors.Cyan
+                                )
+                            )
+                        }
+                    }
+                    if (outDims != null) {
+                        Text("Output: ${outDims.first} × ${outDims.second} px · No watermark", color = StudioColors.TextMuted, fontSize = 10.sp)
+                    }
                     if (exportFormat != "PNG") {
                         Text("Quality: $exportQuality%", color = StudioColors.TextMuted, fontSize = 11.sp)
                         Slider(value = exportQuality.toFloat(), onValueChange = { exportQuality = it.toInt() }, valueRange = 50f..100f)
                     }
                     Button(
-                        enabled = !busy && renderedPreview != null,
+                        enabled = !busy && previewBmp != null,
                         modifier = Modifier.fillMaxWidth().height(46.dp),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Cyan, contentColor = StudioColors.BgObsidian),
                         onClick = {
-                            val bmp = renderedPreview ?: return@Button
+                            val bmp = previewBmp ?: return@Button
                             busy = true
                             scope.launch {
-                                val saved = withContext(Dispatchers.IO) { savePhotoToGallery(context, bmp, exportFormat, exportQuality) }
+                                val saved = withContext(Dispatchers.IO) {
+                                    val (tw, th) = StudioPhotoMath.computeExportDimensions(bmp.width, bmp.height, exportScale)
+                                    val toSave = if (tw == bmp.width && th == bmp.height) bmp else Bitmap.createScaledBitmap(bmp, tw, th, true)
+                                    val res = savePhotoToGallery(context, toSave, exportFormat, exportQuality)
+                                    if (toSave !== bmp) toSave.recycle()
+                                    res
+                                }
                                 busy = false
                                 saved.onSuccess { (uri, mime) ->
                                     StudioHaptics.heavy(context)
@@ -914,6 +955,7 @@ private fun renderPhotoComposite(
     raw: Bitmap,
     filter: FilterPreset,
     intensity: Float,
+    creativeFx: PhotoCreativeFx,
     activeLut: V9ParsedLut?,
     lutIntensity: Float,
     adjust: PhotoAdjustState,
@@ -1012,6 +1054,71 @@ private fun renderPhotoComposite(
                 ((g * 255f).toInt().coerceIn(0, 255) shl 8) or (b * 255f).toInt().coerceIn(0, 255)
         }
         out.setPixels(px, 0, w, 0, 0, w, h)
+    }
+
+    // Real Creative FX (Pixelate / RGB Split / Posterize / Invert)
+    if (creativeFx != PhotoCreativeFx.NONE) {
+        val w = out.width
+        val h = out.height
+        when (creativeFx) {
+            PhotoCreativeFx.PIXELATE -> {
+                val block = (minOf(w, h) / 42).coerceIn(6, 36)
+                val sw = (w / block).coerceAtLeast(8)
+                val sh = (h / block).coerceAtLeast(8)
+                val tiny = Bitmap.createScaledBitmap(out, sw, sh, false)
+                val pix = Bitmap.createScaledBitmap(tiny, w, h, false)
+                tiny.recycle()
+                canvas.drawBitmap(pix, 0f, 0f, null)
+                pix.recycle()
+            }
+            PhotoCreativeFx.RGB_SPLIT -> {
+                val srcPx = IntArray(w * h)
+                val dstPx = IntArray(w * h)
+                out.getPixels(srcPx, 0, w, 0, 0, w, h)
+                val shift = (w / 95).coerceIn(4, 18)
+                for (y in 0 until h) {
+                    val row = y * w
+                    for (x in 0 until w) {
+                        val rx = (x + shift).coerceIn(0, w - 1)
+                        val bx = (x - shift).coerceIn(0, w - 1)
+                        val c = srcPx[row + x]
+                        val a = c and 0xFF000000.toInt()
+                        val r = srcPx[row + rx] and 0x00FF0000
+                        val g = c and 0x0000FF00
+                        val b = srcPx[row + bx] and 0x000000FF
+                        dstPx[row + x] = a or r or g or b
+                    }
+                }
+                out.setPixels(dstPx, 0, w, 0, 0, w, h)
+            }
+            PhotoCreativeFx.POSTERIZE -> {
+                val px = IntArray(w * h)
+                out.getPixels(px, 0, w, 0, 0, w, h)
+                for (i in px.indices) {
+                    val c = px[i]
+                    val a = c and 0xFF000000.toInt()
+                    val r = StudioPhotoMath.posterizeChannel((c ushr 16) and 0xFF, 5)
+                    val g = StudioPhotoMath.posterizeChannel((c ushr 8) and 0xFF, 5)
+                    val b = StudioPhotoMath.posterizeChannel(c and 0xFF, 5)
+                    px[i] = a or (r shl 16) or (g shl 8) or b
+                }
+                out.setPixels(px, 0, w, 0, 0, w, h)
+            }
+            PhotoCreativeFx.INVERT -> {
+                val px = IntArray(w * h)
+                out.getPixels(px, 0, w, 0, 0, w, h)
+                for (i in px.indices) {
+                    val c = px[i]
+                    val a = c and 0xFF000000.toInt()
+                    val r = 255 - ((c ushr 16) and 0xFF)
+                    val g = 255 - ((c ushr 8) and 0xFF)
+                    val b = 255 - (c and 0xFF)
+                    px[i] = a or (r shl 16) or (g shl 8) or b
+                }
+                out.setPixels(px, 0, w, 0, 0, w, h)
+            }
+            PhotoCreativeFx.NONE -> Unit
+        }
     }
 
     // Real Selective Focus Blur (sharp center circle + soft downscaled background blur)
