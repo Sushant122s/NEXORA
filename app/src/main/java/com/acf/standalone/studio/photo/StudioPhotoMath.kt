@@ -12,6 +12,10 @@ data class PhotoAdjustState(
     val saturation: Float = 0f,   // -1f..1f
     val warmth: Float = 0f,       // -1f..1f
     val exposure: Float = 0f,     // -1f..1f
+    val shadows: Float = 0f,      // -1f..1f
+    val highlights: Float = 0f,   // -1f..1f
+    val tint: Float = 0f,         // -1f..1f (green <-> magenta)
+    val hueDeg: Float = 0f,       // -180f..180f
     val fade: Float = 0f,         // 0f..1f
     val vignette: Float = 0f,     // 0f..1f
     val clarity: Float = 0f,      // 0f..1f
@@ -31,6 +35,8 @@ data class PhotoTextLayer(
     val yNorm: Float = 0.5f,        // 0..1 relative to image height
     val sizeRatio: Float = 0.075f,  // relative to min image side
     val colorArgb: Int = 0xFFFFFFFF.toInt(),
+    val strokeEnabled: Boolean = false,
+    val strokeColorArgb: Int = 0xFF000000.toInt(),
     val bold: Boolean = true,
     val rotationDeg: Float = 0f
 )
@@ -54,6 +60,30 @@ object StudioPhotoMath {
 
     fun effectiveContrast(contrast: Float, fade: Float, clarity: Float): Float {
         return (contrast - fade * 0.25f + clarity * 0.18f).coerceIn(-1f, 1f)
+    }
+
+    /** Computes a pure-Kotlin shadow/highlight luminance adjustment in 0..1 range. */
+    fun applyShadowHighlight(luma01: Float, shadows: Float, highlights: Float): Float {
+        val x = luma01.coerceIn(0f, 1f)
+        val shadowWeight = (1f - x) * (1f - x)
+        val highlightWeight = x * x
+        return (x + shadows.coerceIn(-1f, 1f) * 0.35f * shadowWeight +
+            highlights.coerceIn(-1f, 1f) * 0.35f * highlightWeight).coerceIn(0f, 1f)
+    }
+
+    /** Builds a 4x5 RGBA ColorMatrix applying hue rotation (degrees) and green/magenta tint. */
+    fun tintAndHueMatrix(tint: Float, hueDeg: Float): FloatArray {
+        val t = tint.coerceIn(-1f, 1f)
+        val rad = Math.toRadians(hueDeg.coerceIn(-180f, 180f).toDouble())
+        val cosA = kotlin.math.cos(rad).toFloat()
+        val sinA = kotlin.math.sin(rad).toFloat()
+        val lumR = 0.213f; val lumG = 0.715f; val lumB = 0.072f
+        return floatArrayOf(
+            lumR + cosA * (1f - lumR) + sinA * (-lumR) + t * 0.08f, lumG + cosA * (-lumG) + sinA * (-lumG), lumB + cosA * (-lumB) + sinA * (1f - lumB), 0f, t * 8f,
+            lumR + cosA * (-lumR) + sinA * 0.143f, lumG + cosA * (1f - lumG) + sinA * 0.140f - t * 0.08f, lumB + cosA * (-lumB) + sinA * (-0.283f), 0f, -t * 10f,
+            lumR + cosA * (-lumR) + sinA * (-(1f - lumR)), lumG + cosA * (-lumG) + sinA * lumG, lumB + cosA * (1f - lumB) + sinA * lumB + t * 0.08f, 0f, t * 8f,
+            0f, 0f, 0f, 1f, 0f
+        )
     }
 
     fun computeCollageCells(layout: CollageLayout, gapNorm: Float): List<NormalizedRect> {

@@ -19,7 +19,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import com.acf.standalone.studio.core.StudioHaptics
+import com.acf.standalone.studio.theme.StudioColors
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -483,7 +488,15 @@ fun NexoraProTimelineWorkspace(
                     }
                     markers.forEach { m ->
                         val mx = ((m.timeMs / 1000f) * pxPerSec).dp
-                        Text("🚩", fontSize = 10.sp, modifier = Modifier.offset(x = mx, y = 7.dp).clickable { onSeekTimelineTo(m.timeMs) })
+                        Icon(
+                            imageVector = Icons.Rounded.Flag,
+                            contentDescription = m.label,
+                            tint = StudioColors.Cyan,
+                            modifier = Modifier.offset(x = mx - 2.dp, y = 8.dp).size(13.dp).clickable {
+                                StudioHaptics.tick(context)
+                                onSeekTimelineTo(m.timeMs)
+                            }
+                        )
                     }
                 }
 
@@ -498,19 +511,32 @@ fun NexoraProTimelineWorkspace(
                             contentAlignment = Alignment.Center
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(if (mainTrackMuted) "🔇" else "🔊", fontSize = 13.sp)
-                                Text(if (mainTrackMuted) "Muted" else "Mute", color = Color(0xFFCBD5E1), fontSize = 8.sp)
+                                Icon(
+                                    imageVector = if (mainTrackMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                                    contentDescription = if (mainTrackMuted) "Muted" else "Mute",
+                                    tint = if (mainTrackMuted) Color(0xFFF87171) else StudioColors.TextPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(if (mainTrackMuted) "Muted" else "Mute", color = StudioColors.TextSecondary, fontSize = 8.sp)
                             }
                         }
                         Box(
                             modifier = Modifier.width(54.dp).height(54.dp).clip(RoundedCornerShape(8.dp))
                                 .background(surface).border(1.dp, NexoraTheme.BorderHairline, RoundedCornerShape(8.dp))
-                                .clickable(onClick = onCaptureCover),
+                                .clickable {
+                                    StudioHaptics.tap(context)
+                                    onCaptureCover()
+                                },
                             contentAlignment = Alignment.Center
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("🖼️", fontSize = 13.sp)
-                                Text("Cover", color = Color(0xFFCBD5E1), fontSize = 8.sp)
+                                Icon(
+                                    imageVector = Icons.Rounded.Image,
+                                    contentDescription = "Cover",
+                                    tint = StudioColors.Cyan,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text("Cover", color = StudioColors.TextSecondary, fontSize = 8.sp)
                             }
                         }
                     }
@@ -712,7 +738,7 @@ fun NexoraProTimelineWorkspace(
                                 modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(Color.White)
                                     .clickable(onClick = onAddVideo),
                                 contentAlignment = Alignment.Center
-                            ) { Text("+", color = Color.Black, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+                            ) { Icon(Icons.Rounded.Add, contentDescription = "Add clip", tint = StudioColors.BgObsidian, modifier = Modifier.size(20.dp)) }
                         }
 
                         // Cut Seam Badges: Transitions (Select mode) OR Draggable Roll Handles (Roll mode)

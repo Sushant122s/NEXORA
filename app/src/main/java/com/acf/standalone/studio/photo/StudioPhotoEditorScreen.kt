@@ -19,6 +19,8 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -55,6 +57,8 @@ import com.acf.standalone.studio.theme.StudioColors
 import com.acf.standalone.v9.ai.BgCutoutStyle
 import com.acf.standalone.v9.ai.NexoraOfflineBgRemover
 import com.acf.standalone.v9.engine.NexoraLiveColorFilterEngine
+import com.acf.standalone.v9.engine.NexoraV9LutLoader
+import com.acf.standalone.v9.engine.V9ParsedLut
 import com.acf.standalone.v9.ui.FilterPreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -88,7 +92,26 @@ fun StudioPhotoEditorScreen(
     var activeTab by remember { mutableStateOf(PhotoTab.FILTERS) }
     var filter by remember { mutableStateOf(FilterPreset.NONE) }
     var filterIntensity by remember { mutableFloatStateOf(0.8f) }
+    var activeLut by remember { mutableStateOf<V9ParsedLut?>(null) }
+    var lutIntensity by remember { mutableFloatStateOf(0.85f) }
     var adjust by remember { mutableStateOf(PhotoAdjustState()) }
+
+    val lutPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val res = withContext(Dispatchers.IO) { NexoraV9LutLoader.parseCubeLut(context, uri) }
+                res.onSuccess { lut ->
+                    activeLut = lut
+                    StudioHaptics.heavy(context)
+                    Toast.makeText(context, "LUT loaded: ${lut.title}", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(context, err.localizedMessage ?: "Invalid .cube LUT", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
     var frameConfig by remember { mutableStateOf(PhotoFrameConfig()) }
     var textLayers by remember { mutableStateOf<List<PhotoTextLayer>>(emptyList()) }
     var selectedTextId by remember { mutableStateOf<String?>(null) }
@@ -108,11 +131,11 @@ fun StudioPhotoEditorScreen(
         workingBitmap = loaded
     }
 
-    val renderedPreview by remember(workingBitmap, filter, filterIntensity, adjust, frameConfig, textLayers, showOriginal) {
+    val renderedPreview by remember(workingBitmap, filter, filterIntensity, activeLut, lutIntensity, adjust, frameConfig, textLayers, showOriginal) {
         derivedStateOf {
             val src = workingBitmap ?: return@derivedStateOf null
             if (showOriginal) baseBitmap ?: src
-            else renderPhotoComposite(src, filter, filterIntensity, adjust, frameConfig, textLayers)
+            else renderPhotoComposite(src, filter, filterIntensity, activeLut, lutIntensity, adjust, frameConfig, textLayers)
         }
     }
 
@@ -145,6 +168,7 @@ fun StudioPhotoEditorScreen(
                     StudioHaptics.tap(context)
                     workingBitmap = baseBitmap
                     filter = FilterPreset.NONE
+                    activeLut = null
                     adjust = PhotoAdjustState()
                     frameConfig = PhotoFrameConfig()
                     textLayers = emptyList()
@@ -277,7 +301,18 @@ fun StudioPhotoEditorScreen(
         ) {
             when (activeTab) {
                 PhotoTab.FILTERS -> {
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            onClick = { StudioHaptics.tap(context); lutPicker.launch(arrayOf("*/*")) }
+                        ) {
+                            Icon(Icons.Rounded.ColorLens, null, modifier = Modifier.size(14.dp), tint = StudioColors.Cyan)
+                            Spacer(Modifier.width(4.dp))
+                            Text(activeLut?.title?.take(10) ?: "Import .cube", fontSize = 11.sp, color = StudioColors.Cyan)
+                        }
+                        if (activeLut != null) {
+                            Text("✕", color = StudioColors.Danger, fontSize = 12.sp, modifier = Modifier.clickable { activeLut = null }.padding(horizontal = 4.dp))
+                        }
                         FilterPreset.values().forEach { fp ->
                             FilterChip(
                                 selected = filter == fp,
@@ -290,13 +325,18 @@ fun StudioPhotoEditorScreen(
                             )
                         }
                     }
-                    if (filter != FilterPreset.NONE) {
+                    if (activeLut != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("LUT ${(lutIntensity * 100).toInt()}%", color = StudioColors.Cyan, fontSize = 10.sp, modifier = Modifier.width(62.dp))
+                            Slider(value = lutIntensity, onValueChange = { lutIntensity = it }, valueRange = 0f..1f, modifier = Modifier.weight(1f))
+                        }
+                    } else if (filter != FilterPreset.NONE) {
                         Slider(value = filterIntensity, onValueChange = { filterIntensity = it }, valueRange = 0f..1f)
                     }
                 }
                 PhotoTab.ADJUST -> {
                     var pIdx by remember { mutableIntStateOf(0) }
-                    val labels = listOf("Brightness", "Exposure", "Contrast", "Saturation", "Warmth", "Fade", "Vignette", "Clarity")
+                    val labels = listOf("Brightness", "Exposure", "Contrast", "Shadows", "Highlights", "Saturation", "Warmth", "Tint", "Hue", "Fade", "Vignette", "Clarity")
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         labels.forEachIndexed { idx, lbl ->
                             FilterChip(
@@ -310,13 +350,21 @@ fun StudioPhotoEditorScreen(
                         0 -> adjust.brightness
                         1 -> adjust.exposure
                         2 -> adjust.contrast
-                        3 -> adjust.saturation
-                        4 -> adjust.warmth
-                        5 -> adjust.fade
-                        6 -> adjust.vignette
+                        3 -> adjust.shadows
+                        4 -> adjust.highlights
+                        5 -> adjust.saturation
+                        6 -> adjust.warmth
+                        7 -> adjust.tint
+                        8 -> adjust.hueDeg
+                        9 -> adjust.fade
+                        10 -> adjust.vignette
                         else -> adjust.clarity
                     }
-                    val range = if (pIdx >= 5) 0f..1f else -1f..1f
+                    val range = when {
+                        pIdx == 8 -> -180f..180f
+                        pIdx >= 9 -> 0f..1f
+                        else -> -1f..1f
+                    }
                     Slider(
                         value = v,
                         onValueChange = { nv ->
@@ -324,10 +372,14 @@ fun StudioPhotoEditorScreen(
                                 0 -> adjust.copy(brightness = nv)
                                 1 -> adjust.copy(exposure = nv)
                                 2 -> adjust.copy(contrast = nv)
-                                3 -> adjust.copy(saturation = nv)
-                                4 -> adjust.copy(warmth = nv)
-                                5 -> adjust.copy(fade = nv)
-                                6 -> adjust.copy(vignette = nv)
+                                3 -> adjust.copy(shadows = nv)
+                                4 -> adjust.copy(highlights = nv)
+                                5 -> adjust.copy(saturation = nv)
+                                6 -> adjust.copy(warmth = nv)
+                                7 -> adjust.copy(tint = nv)
+                                8 -> adjust.copy(hueDeg = nv)
+                                9 -> adjust.copy(fade = nv)
+                                10 -> adjust.copy(vignette = nv)
                                 else -> adjust.copy(clarity = nv)
                             }
                         },
@@ -406,6 +458,13 @@ fun StudioPhotoEditorScreen(
                                     textLayers = textLayers.map { if (it.id == sel.id) it.copy(bold = !it.bold) else it }
                                 }
                             ) { Text(if (sel.bold) "Bold ON" else "Bold", fontSize = 11.sp) }
+                            OutlinedButton(
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                onClick = {
+                                    StudioHaptics.tap(context)
+                                    textLayers = textLayers.map { if (it.id == sel.id) it.copy(strokeEnabled = !it.strokeEnabled) else it }
+                                }
+                            ) { Text(if (sel.strokeEnabled) "Stroke ON" else "Stroke", fontSize = 11.sp) }
                             TextButton(onClick = {
                                 StudioHaptics.heavy(context)
                                 textLayers = textLayers.filterNot { it.id == sel.id }
@@ -608,6 +667,8 @@ private fun renderPhotoComposite(
     raw: Bitmap,
     filter: FilterPreset,
     intensity: Float,
+    activeLut: V9ParsedLut?,
+    lutIntensity: Float,
     adjust: PhotoAdjustState,
     frame: PhotoFrameConfig,
     texts: List<PhotoTextLayer>
@@ -634,7 +695,7 @@ private fun renderPhotoComposite(
         canvas.clipPath(clip)
     }
 
-    val matrix = NexoraLiveColorFilterEngine.buildCombinedMatrix(
+    val baseMatrix = NexoraLiveColorFilterEngine.buildCombinedMatrix(
         filterName = filter.name,
         filterIntensity = intensity,
         brightness = StudioPhotoMath.effectiveBrightness(adjust.brightness, adjust.exposure, adjust.fade),
@@ -644,10 +705,50 @@ private fun renderPhotoComposite(
         autoEnhance = false,
         fxPresetId = ""
     )
+    val hasTintHue = kotlin.math.abs(adjust.tint) > 0.01f || kotlin.math.abs(adjust.hueDeg) > 0.5f
+    val combinedMatrix = when {
+        baseMatrix != null && hasTintHue -> NexoraLiveColorFilterEngine.multiply(StudioPhotoMath.tintAndHueMatrix(adjust.tint, adjust.hueDeg), baseMatrix)
+        hasTintHue -> StudioPhotoMath.tintAndHueMatrix(adjust.tint, adjust.hueDeg)
+        else -> baseMatrix
+    }
     val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-        if (matrix != null) colorFilter = ColorMatrixColorFilter(ColorMatrix(matrix))
+        if (combinedMatrix != null) colorFilter = ColorMatrixColorFilter(ColorMatrix(combinedMatrix))
     }
     canvas.drawBitmap(src, null, dstRect, paint)
+
+    // Real 3D .cube LUT & Shadow/Highlight pixel pass when active
+    val needsPixelPass = (activeLut != null && lutIntensity > 0.02f) ||
+        kotlin.math.abs(adjust.shadows) > 0.02f ||
+        kotlin.math.abs(adjust.highlights) > 0.02f
+    if (needsPixelPass) {
+        val w = out.width
+        val h = out.height
+        val px = IntArray(w * h)
+        out.getPixels(px, 0, w, 0, 0, w, h)
+        for (i in px.indices) {
+            val c = px[i]
+            val a = (c ushr 24) and 0xFF
+            if (a == 0) continue
+            var r = ((c ushr 16) and 0xFF) / 255f
+            var g = ((c ushr 8) and 0xFF) / 255f
+            var b = (c and 0xFF) / 255f
+            if (activeLut != null && lutIntensity > 0.02f) {
+                val mapped = NexoraV9LutLoader.evaluateRgb(activeLut, r, g, b, lutIntensity)
+                r = mapped[0]; g = mapped[1]; b = mapped[2]
+            }
+            if (kotlin.math.abs(adjust.shadows) > 0.02f || kotlin.math.abs(adjust.highlights) > 0.02f) {
+                val luma = (0.2126f * r + 0.7152f * g + 0.0722f * b).coerceIn(0.001f, 1f)
+                val targetLuma = StudioPhotoMath.applyShadowHighlight(luma, adjust.shadows, adjust.highlights)
+                val gain = (targetLuma / luma).coerceIn(0.3f, 2.2f)
+                r = (r * gain).coerceIn(0f, 1f)
+                g = (g * gain).coerceIn(0f, 1f)
+                b = (b * gain).coerceIn(0f, 1f)
+            }
+            px[i] = (a shl 24) or ((r * 255f).toInt().coerceIn(0, 255) shl 16) or
+                ((g * 255f).toInt().coerceIn(0, 255) shl 8) or (b * 255f).toInt().coerceIn(0, 255)
+        }
+        out.setPixels(px, 0, w, 0, 0, w, h)
+    }
 
     // Real Radial Vignette
     if (adjust.vignette > 0.02f) {
@@ -666,19 +767,32 @@ private fun renderPhotoComposite(
 
     if (cornerPx > 0.5f) canvas.restore()
 
-    // Text Layers baked identically into preview & export
+    // Text Layers baked identically into preview & export (with optional Outline Stroke!)
     texts.forEach { t ->
+        val txtSize = (t.sizeRatio * minSide).coerceAtLeast(18f)
+        val cx = t.xNorm * out.width
+        val cy = t.yNorm * out.height
+        canvas.save()
+        canvas.rotate(t.rotationDeg, cx, cy)
+        if (t.strokeEnabled) {
+            val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = t.strokeColorArgb
+                textSize = txtSize
+                textAlign = Paint.Align.CENTER
+                typeface = if (t.bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                style = Paint.Style.STROKE
+                strokeWidth = (txtSize * 0.14f).coerceAtLeast(3f)
+                strokeJoin = Paint.Join.ROUND
+            }
+            canvas.drawText(t.text, cx, cy, strokePaint)
+        }
         val txtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = t.colorArgb
-            textSize = (t.sizeRatio * minSide).coerceAtLeast(18f)
+            textSize = txtSize
             textAlign = Paint.Align.CENTER
             typeface = if (t.bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             setShadowLayer(6f, 0f, 2f, android.graphics.Color.argb(140, 0, 0, 0))
         }
-        canvas.save()
-        val cx = t.xNorm * out.width
-        val cy = t.yNorm * out.height
-        canvas.rotate(t.rotationDeg, cx, cy)
         canvas.drawText(t.text, cx, cy, txtPaint)
         canvas.restore()
     }
