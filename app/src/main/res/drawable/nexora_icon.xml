@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Matte Obsidian Rounded Background with subtle studio depth -->
+    <path android:pathData="M24,0 L84,0 Q108,0 108,24 L108,84 Q108,108 84,108 L24,108 Q0,108 0,84 L0,24 Q0,0 24,0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="54"
+                android:centerY="42"
+                android:gradientRadius="78">
+                <item android:offset="0.0" android:color="#152033" />
+                <item android:offset="0.6" android:color="#0C111B" />
+                <item android:offset="1.0" android:color="#07090E" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle luminous hairline ring -->
+    <path
+        android:pathData="M54,10 A44,44 0 1,1 53.99,10 Z"
+        android:fillColor="#00000000"
+        android:strokeWidth="1.2"
+        android:strokeColor="#2822D3EE" />
+
+    <!-- Left Vertical Pillar of interlocking N-prism -->
+    <path android:pathData="M29,28 L42,28 L42,80 L29,80 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="29"
+                android:startY="28"
+                android:endX="42"
+                android:endY="80">
+                <item android:offset="0.0" android:color="#67E8F9" />
+                <item android:offset="1.0" android:color="#0891B2" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Right Vertical Pillar -->
+    <path android:pathData="M66,28 L79,28 L79,80 L66,80 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="66"
+                android:startY="28"
+                android:endX="79"
+                android:endY="80">
+                <item android:offset="0.0" android:color="#22D3EE" />
+                <item android:offset="1.0" android:color="#0E7490" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Center Diagonal Ribbon Blade (interlocking N + Play energy) -->
+    <path android:pathData="M29,28 L43,28 L79,80 L65,80 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="29"
+                android:startY="28"
+                android:endX="79"
+                android:endY="80">
+                <item android:offset="0.0" android:color="#A5F3FC" />
+                <item android:offset="0.45" android:color="#22D3EE" />
+                <item android:offset="1.0" android:color="#06B6D4" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Tiny crisp white specular play accent -->
+    <path
+        android:pathData="M49,47 L60,54 L49,61 Z"
+        android:fillColor="#F0FDFA" />
+
+    <!-- Subtle top highlight sheen on left pillar -->
+    <path
+        android:pathData="M29,28 L43,28 L43,31 L29,31 Z"
+        android:fillColor="#88FFFFFF" />
+</vector>
