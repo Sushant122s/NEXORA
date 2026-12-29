@@ -177,7 +177,7 @@ fun StudioTemplatesScreen(
                 contentDescription = "Template Preview",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
-                    .fillMaxSize()
+                    .aspectRatio(preset.widthPx.toFloat() / preset.heightPx.toFloat())
                     .clip(RoundedCornerShape(12.dp))
                     .border(1.dp, StudioColors.BorderHairline, RoundedCornerShape(12.dp))
             )
@@ -191,7 +191,7 @@ fun StudioTemplatesScreen(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(end = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TemplatePreset.values().forEach { p ->
                     FilterChip(
                         selected = preset == p,
