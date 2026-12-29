@@ -107,6 +107,11 @@ internal fun NexoraEditorDialogs(
                         val res = NexoraProjectPersistence.saveProjectCoverBitmap(context, projectKey, bmp)
                         res.onSuccess { savedName ->
                             Toast.makeText(context, "Cover saved: $savedName", Toast.LENGTH_SHORT).show()
+                            val shareFile = java.io.File(context.cacheDir, "nexora_covers/$savedName")
+                            if (shareFile.exists()) {
+                                val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", shareFile)
+                                com.acf.standalone.studio.core.StudioShare.shareMedia(context, uri, "image/png", "Share Video Cover")
+                            }
                             onDismissCover()
                         }.onFailure { err ->
                             Toast.makeText(context, "Cover save failed: ${err.localizedMessage ?: "error"}", Toast.LENGTH_LONG).show()

@@ -19,9 +19,17 @@ data class PhotoAdjustState(
     val fade: Float = 0f,         // 0f..1f
     val vignette: Float = 0f,     // 0f..1f
     val focusBlur: Float = 0f,    // 0f..1f (selective radial background blur)
+    val grain: Float = 0f,        // 0f..1f (film grain texture)
+    val vibrance: Float = 0f,     // -1f..1f (smart low-saturation boost)
     val clarity: Float = 0f,      // 0f..1f
     val straightenDeg: Float = 0f // -45f..45f
 )
+
+enum class DrawBrushStyle(val label: String) {
+    BRUSH("Brush"),
+    HIGHLIGHTER("Highlighter"),
+    NEON("Neon")
+}
 
 enum class PhotoShapeKind(val label: String) {
     CIRCLE("Circle"),
@@ -151,5 +159,20 @@ object StudioPhotoMath {
             i += step
         }
         return FloatArray(bins) { idx -> counts[idx].toFloat() / maxCount.toFloat() }
+    }
+
+    /** Deterministic pseudo-random film grain offset in [-amount, +amount] (0..1 space). */
+    fun deterministicGrain(index: Int, intensity: Float): Float {
+        val h = ((index * 1103515245 + 12345) ushr 16) and 0x7FFF
+        val n = (h / 32767f) * 2f - 1f
+        return n * intensity.coerceIn(0f, 1f) * 0.16f
+    }
+
+    /** Smart vibrance boost that lifts muted pixels more than already-saturated pixels. */
+    fun vibranceGain(r: Float, g: Float, b: Float, vibrance: Float): Float {
+        val maxC = maxOf(r, maxOf(g, b))
+        val minC = minOf(r, minOf(g, b))
+        val sat = (maxC - minC).coerceIn(0f, 1f)
+        return 1f + vibrance.coerceIn(-1f, 1f) * (1f - sat) * 0.65f
     }
 }
