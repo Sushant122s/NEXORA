@@ -49,6 +49,7 @@ fun StudioHomeScreen(
     recentDrafts: List<Triple<String, String, Long>>,
     onOpenVideoPicker: () -> Unit,
     onOpenPhotoPicker: () -> Unit,
+    onOpenCollage: () -> Unit = {},
     onOpenDraft: (uri: String, label: String) -> Unit,
     onNavigate: (StudioDestination) -> Unit
 ) {
@@ -230,6 +231,20 @@ fun StudioHomeScreen(
                         onNavigate(StudioDestination.TOOLKIT)
                     }
                 )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StudioModuleTile(
+                    icon = Icons.Rounded.GridView,
+                    title = "Collage Maker",
+                    subtitle = "2–4 Photo Grids & Frames",
+                    accent = StudioColors.Cyan,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        StudioHaptics.tap(context)
+                        onOpenCollage()
+                    }
+                )
+                Spacer(modifier = Modifier.weight(1f))
             }
         }
 
