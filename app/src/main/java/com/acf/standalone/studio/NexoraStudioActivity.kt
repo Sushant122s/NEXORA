@@ -38,6 +38,7 @@ import com.acf.standalone.studio.home.StudioDestination
 import com.acf.standalone.studio.home.StudioHomeScreen
 import com.acf.standalone.studio.photo.StudioCollageScreen
 import com.acf.standalone.studio.photo.StudioPhotoEditorScreen
+import com.acf.standalone.studio.photo.StudioTemplatesScreen
 import com.acf.standalone.studio.settings.StudioSettingsScreen
 import com.acf.standalone.studio.theme.NexoraStudioTheme
 import com.acf.standalone.studio.theme.StudioColors
@@ -81,6 +82,7 @@ class NexoraStudioActivity : ComponentActivity() {
                 var activeVideo by remember { mutableStateOf<ActiveVideoProject?>(null) }
                 var activePhotoUri by remember { mutableStateOf<Uri?>(null) }
                 var showCollage by remember { mutableStateOf(false) }
+                var showTemplates by remember { mutableStateOf(false) }
                 var aiPrefillPrompt by remember { mutableStateOf("") }
                 var recentDrafts by remember { mutableStateOf(NexoraV9AiConfig.getRecentDrafts(this@NexoraStudioActivity)) }
 
@@ -163,6 +165,12 @@ class NexoraStudioActivity : ComponentActivity() {
                             }
                         )
                     }
+                    showTemplates -> {
+                        StudioTemplatesScreen(
+                            context = this@NexoraStudioActivity,
+                            onBack = { showTemplates = false }
+                        )
+                    }
                     showCollage -> {
                         StudioCollageScreen(
                             context = this@NexoraStudioActivity,
@@ -195,6 +203,7 @@ class NexoraStudioActivity : ComponentActivity() {
                                         onOpenVideoPicker = { videoPicker.launch(arrayOf("video/*")) },
                                         onOpenPhotoPicker = { photoPicker.launch(arrayOf("image/*")) },
                                         onOpenCollage = { showCollage = true },
+                                        onOpenTemplates = { showTemplates = true },
                                         onOpenDraft = { uriStr, label ->
                                             activeVideo = ActiveVideoProject(Uri.parse(uriStr), label)
                                         },
