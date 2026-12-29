@@ -1,6 +1,7 @@
 package com.acf.standalone.v9.engine
 
 import java.util.UUID
+import kotlin.math.roundToLong
 
 enum class V9TrackType(val label: String) {
     VIDEO("Video"),
@@ -72,7 +73,11 @@ data class V9ProTimelineMarker(
 data class V9TimelineSnapshot(
     val clips: List<V9TimelineClip>,
     val markersMs: List<Long>,
-    val trackStates: Map<V9TrackType, V9TrackState> = emptyMap()
+    val trackStates: Map<V9TrackType, V9TrackState> = emptyMap(),
+    val tracks: List<V9TimelineTrack> = emptyList(),
+    val detailedMarkers: List<V9ProTimelineMarker> = emptyList(),
+    val inPointMs: Long? = null,
+    val outPointMs: Long? = null
 )
 
 class NexoraV9TimelineEngine {
@@ -85,7 +90,11 @@ class NexoraV9TimelineEngine {
         V9TimelineSnapshot(
             clips = clips.toList(),
             markersMs = markersMs.toList(),
-            trackStates = trackStates.toMap()
+            trackStates = trackStates.toMap(),
+            tracks = tracks.toList(),
+            detailedMarkers = detailedMarkers.toList(),
+            inPointMs = inPointMs,
+            outPointMs = outPointMs
         )
 
     fun restoreSnapshot(snap: V9TimelineSnapshot) {
@@ -99,6 +108,14 @@ class NexoraV9TimelineEngine {
                 trackStates[tt] = snap.trackStates[tt] ?: V9TrackState(tt)
             }
         }
+        if (snap.tracks.isNotEmpty()) {
+            tracks.clear()
+            tracks.addAll(snap.tracks)
+        }
+        detailedMarkers.clear()
+        detailedMarkers.addAll(snap.detailedMarkers)
+        inPointMs = snap.inPointMs
+        outPointMs = snap.outPointMs
     }
 
     fun getTrackState(trackType: V9TrackType): V9TrackState =
@@ -608,15 +625,23 @@ class NexoraV9TimelineEngine {
         if (li < 0 || ri < 0 || deltaMs == 0L) return false
         val left = clips[li]; val right = clips[ri]
         if (left.isLocked || right.isLocked || left.trackType != right.trackType) return false
-        val newLeftEnd = left.endMs + deltaMs
-        val newRightStart = right.startMs + deltaMs
-        if (newLeftEnd - left.startMs < 100L || right.endMs - newRightStart < 100L) return false
-        val newLeftTrimOut = left.trimOutMs + deltaMs
-        val newRightTrimIn = right.trimInMs + deltaMs
-        if (newLeftTrimOut > left.sourceDurationMs || newRightTrimIn < 0L) return false
+        if (getTrackState(left.trackType).isLocked) return false
+        // Symmetrically clamp deltaMs to BOTH clips so total sequence duration never drifts
+        val minDelta = maxOf(
+            left.startMs + 100L - left.endMs,
+            left.trimInMs + 100L - left.trimOutMs,
+            -right.trimInMs
+        )
+        val maxDelta = minOf(
+            left.sourceDurationMs - left.trimOutMs,
+            right.endMs - 100L - right.startMs,
+            right.trimOutMs - 100L - right.trimInMs
+        )
+        val applied = deltaMs.coerceIn(minDelta, maxOf(minDelta, maxDelta))
+        if (applied == 0L) return false
         pushUndo()
-        clips[li] = left.copy(endMs = newLeftEnd, trimOutMs = newLeftTrimOut)
-        clips[ri] = right.copy(startMs = newRightStart, trimInMs = newRightTrimIn)
+        clips[li] = left.copy(endMs = left.endMs + applied, trimOutMs = left.trimOutMs + applied)
+        clips[ri] = right.copy(startMs = right.startMs + applied, trimInMs = right.trimInMs + applied)
         return true
     }
 
@@ -932,21 +957,87 @@ class NexoraV9TimelineEngine {
         return shifted
     }
 
+    fun toggleClipSelection(clipId: String): Boolean {
+        if (clips.none { it.id == clipId }) return false
+        return if (clipId in selectedClipIds) {
+            selectedClipIds.remove(clipId)
+            false
+        } else {
+            selectedClipIds.add(clipId)
+            true
+        }
+    }
+
+    fun selectAllOnTrack(trackType: V9TrackType): Int {
+        selectedClipIds.clear()
+        clips.filter { it.trackType == trackType }.forEach { selectedClipIds.add(it.id) }
+        return selectedClipIds.size
+    }
+
+    fun selectRange(startMs: Long, endMs: Long, trackType: V9TrackType? = null): Int {
+        val s = minOf(startMs, endMs)
+        val e = maxOf(startMs, endMs)
+        selectedClipIds.clear()
+        clips.filter {
+            (trackType == null || it.trackType == trackType) && it.endMs > s && it.startMs < e
+        }.forEach { selectedClipIds.add(it.id) }
+        return selectedClipIds.size
+    }
+
     fun batchUpdateSelected(transform: (V9TimelineClip) -> V9TimelineClip): Int {
         if (selectedClipIds.isEmpty()) return 0
         pushUndo()
         var count = 0
         for (i in clips.indices) {
-            if (clips[i].id in selectedClipIds && !clips[i].isLocked) {
-                clips[i] = transform(clips[i])
+            val c = clips[i]
+            if (c.id in selectedClipIds && !c.isLocked && !getTrackState(c.trackType).isLocked) {
+                clips[i] = transform(c)
                 count++
             }
         }
         return count
     }
 
-    fun msToFrame(ms: Long, fps: Int = 30): Long = ((ms * fps.coerceIn(12, 120)) / 1000L)
-    fun frameToMs(frame: Long, fps: Int = 30): Long = ((frame * 1000L) / fps.coerceIn(12, 120))
+    fun msToFrame(ms: Long, fps: Int = 30): Long {
+        val safeFps = fps.coerceIn(1, 120)
+        return ((ms.coerceAtLeast(0L) * safeFps) / 1000.0).roundToLong()
+    }
+
+    fun frameToMs(frame: Long, fps: Int = 30): Long {
+        val safeFps = fps.coerceIn(1, 120)
+        return ((frame.coerceAtLeast(0L) * 1000.0) / safeFps).roundToLong()
+    }
+
+    fun snapToFrameGrid(ms: Long, fps: Int = 30): Long = frameToMs(msToFrame(ms, fps), fps)
+
+    fun snapToEnhancedPoints(
+        targetMs: Long,
+        playheadMs: Long = 0L,
+        beatMarkersMs: List<Long> = emptyList(),
+        fps: Int = 30,
+        snapToFrame: Boolean = false,
+        thresholdMs: Long = 160L
+    ): Long {
+        val candidates = mutableListOf<Long>()
+        candidates.add(0L)
+        if (playheadMs >= 0L) candidates.add(playheadMs)
+        inPointMs?.let { candidates.add(it) }
+        outPointMs?.let { candidates.add(it) }
+        clips.forEach {
+            candidates.add(it.startMs)
+            candidates.add(it.endMs)
+        }
+        candidates.addAll(beatMarkersMs)
+        candidates.addAll(markersMs)
+        detailedMarkers.forEach { candidates.add(it.timeMs) }
+        val nearest = candidates.minByOrNull { kotlin.math.abs(it - targetMs) }
+        val snapped = if (nearest != null && kotlin.math.abs(nearest - targetMs) <= thresholdMs) {
+            nearest
+        } else {
+            targetMs
+        }
+        return if (snapToFrame) snapToFrameGrid(snapped, fps) else snapped.coerceAtLeast(0L)
+    }
 
     fun validateIntegrity(): List<String> {
         val issues = mutableListOf<String>()

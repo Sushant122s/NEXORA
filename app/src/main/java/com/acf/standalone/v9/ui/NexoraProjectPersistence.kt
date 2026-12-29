@@ -24,7 +24,7 @@ data class SavedProjectState(
 )
 
 object NexoraProjectPersistence {
-    const val SCHEMA_VERSION = 2
+    const val SCHEMA_VERSION = 3
 
     private fun projectsDir(context: Context): File =
         File(context.filesDir, "nexora_v9_projects").apply { mkdirs() }
@@ -95,6 +95,12 @@ object NexoraProjectPersistence {
                     put("freezeDurationMs", c.freezeDurationMs)
                     put("isImage", c.isImage)
                     put("mimeType", c.mimeType)
+                    put("locked", c.locked)
+                    put("disabled", c.disabled)
+                    put("isGap", c.isGap)
+                    put("groupId", c.groupId ?: "")
+                    put("colorTag", c.colorTag)
+                    put("linkedAudioId", c.linkedAudioId ?: "")
                     put("filter", c.filter.name)
                     put("filterIntensity", c.filterIntensity.toDouble())
                     put("outTrType", c.outTransition.type.name)
@@ -297,6 +303,12 @@ object NexoraProjectPersistence {
                         freezeDurationMs = o.optLong("freezeDurationMs", 3000L),
                         isImage = clipIsImage,
                         mimeType = clipMime,
+                        locked = o.optBoolean("locked", false),
+                        disabled = o.optBoolean("disabled", false),
+                        isGap = o.optBoolean("isGap", false),
+                        groupId = o.optString("groupId", "").takeIf { it.isNotBlank() },
+                        colorTag = o.optInt("colorTag", 0),
+                        linkedAudioId = o.optString("linkedAudioId", "").takeIf { it.isNotBlank() },
                         keyframes = kfs,
                         filter = runCatching { FilterPreset.valueOf(o.optString("filter")) }.getOrDefault(FilterPreset.NONE),
                         filterIntensity = o.optDouble("filterIntensity", 0.7).toFloat(),

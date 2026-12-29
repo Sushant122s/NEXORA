@@ -64,10 +64,10 @@ object NexoraNleOps {
         rightStartMs: Long, rightEndMs: Long,
         deltaMs: Long
     ): Pair<Long, Long> {
-        val nextLeftEnd = (leftEndMs + deltaMs).coerceIn(leftStartMs + 300L, leftSourceDurMs)
-        val applied = nextLeftEnd - leftEndMs
-        val nextRightStart = (rightStartMs + applied).coerceIn(0L, rightEndMs - 300L)
-        return nextLeftEnd to nextRightStart
+        val minDelta = maxOf(leftStartMs + 300L - leftEndMs, -rightStartMs)
+        val maxDelta = minOf(leftSourceDurMs - leftEndMs, rightEndMs - 300L - rightStartMs)
+        val applied = deltaMs.coerceIn(minDelta, maxOf(minDelta, maxDelta))
+        return (leftEndMs + applied) to (rightStartMs + applied)
     }
 
     fun packGapOffsets(items: List<Pair<Long, Long>>): List<Long> {

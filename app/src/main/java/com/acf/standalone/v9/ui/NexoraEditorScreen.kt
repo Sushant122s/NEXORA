@@ -135,6 +135,9 @@ fun NexoraEditorScreen(
 
     var magneticSnap by remember { mutableStateOf(true) }
     var loopPlayback by remember { mutableStateOf(false) }
+    var loopRangeEnabled by remember { mutableStateOf(false) }
+    var inPointMs by remember { mutableStateOf<Long?>(null) }
+    var outPointMs by remember { mutableStateOf<Long?>(null) }
     var isFullscreen by remember { mutableStateOf(false) }
     var aspect by remember { mutableStateOf(PreviewAspect.ORIGINAL) }
     var canvasBg by remember { mutableStateOf(CanvasBackgroundState()) }
@@ -583,10 +586,15 @@ fun NexoraEditorScreen(
         }
     }
 
-    LaunchedEffect(isPlaying, clips, audioClips, loopPlayback, audioTrackMuted) {
+    LaunchedEffect(isPlaying, clips, audioClips, loopPlayback, loopRangeEnabled, inPointMs, outPointMs, audioTrackMuted) {
         while (isPlaying) {
             val c = activeClip
             val a = audioClips.firstOrNull { playheadMs in it.startTimelineMs..it.endTimelineMs }
+            if (loopRangeEnabled && inPointMs != null && outPointMs != null && outPointMs!! > inPointMs!! && playheadMs >= outPointMs!!) {
+                seekTimelineTo(inPointMs!!)
+                delay(33L)
+                continue
+            }
 
             if (a != null && !audioTrackMuted && !hideAudioTrack && !a.muted) {
                 val localA = (playheadMs - a.startTimelineMs).coerceAtLeast(0L)
@@ -601,7 +609,7 @@ fun NexoraEditorScreen(
             }
 
             if (c != null) {
-                if (!NexoraMediaSourceRouter.shouldRouteToExoPlayer(c.isImage, c.isFreezeFrame)) {
+                if (c.isGap || !NexoraMediaSourceRouter.shouldRouteToExoPlayer(c.isImage, c.isFreezeFrame)) {
                     if (exoPlayer.isPlaying) exoPlayer.pause()
                     val nextMs = playheadMs + 33L
                     val clipEnd = clips.take(activeClipIndex + 1).sumOf { it.timelineDurationMs }
@@ -1161,12 +1169,13 @@ fun NexoraEditorScreen(
                 }
             )
 
-            // === 4. MULTI-TRACK PRO TIMELINE (Extracted for 64KB limit) ===
-            NexoraTimelineSection(
+            // === 4. CANONICAL MULTI-TRACK PRO NLE TIMELINE (TASK-0016) ===
+            com.acf.standalone.v9.timeline.NexoraProTimelineWorkspace(
                 context = context,
                 surface = surface,
                 purple = purple,
                 orange = orange,
+                projectFps = exportFps,
                 timelineZoom = timelineZoom,
                 timelineScroll = timelineScroll,
                 timelineVScroll = timelineVScroll,
@@ -1178,6 +1187,9 @@ fun NexoraEditorScreen(
                 audioTrackMuted = audioTrackMuted,
                 audioTrackSolo = audioTrackSolo,
                 audioTrackLocked = audioTrackLocked,
+                loopRangeEnabled = loopRangeEnabled,
+                inPointMs = inPointMs,
+                outPointMs = outPointMs,
                 clips = clips,
                 activeClip = activeClip,
                 selectedClipId = selectedClipId,
@@ -1198,7 +1210,7 @@ fun NexoraEditorScreen(
                 onClearAllSelection = { clearAllSelection() },
                 onToggleMainMute = { pushUndo(); mainTrackMuted = !mainTrackMuted },
                 onCaptureCover = {
-                    val c = activeClip ?: return@NexoraTimelineSection
+                    val c = activeClip ?: return@NexoraProTimelineWorkspace
                     val (_, srcPos) = clipAtTimelineMs(playheadMs)
                     coverPreview = extractSingleFrame(context, c.uri, srcPos, c.isImage)
                 },
@@ -1224,7 +1236,17 @@ fun NexoraEditorScreen(
                 onSelectedEffectId = { selectedEffectId = it },
                 onAddOverlay = { overlayPicker.launch(arrayOf("image/*", "video/*")) },
                 onOverlayItems = { if (!lockOverlayTrack) overlayItems = it else Toast.makeText(context, "Overlay track locked 🔒", Toast.LENGTH_SHORT).show() },
-                onSelectedOverlayId = { selectedOverlayId = it }
+                onSelectedOverlayId = { selectedOverlayId = it },
+                onInPointChange = { inPointMs = it },
+                onOutPointChange = { outPointMs = it },
+                onToggleLoopRange = {
+                    if (inPointMs == null || outPointMs == null || outPointMs!! <= inPointMs!!) {
+                        Toast.makeText(context, "Set valid [I and O] points first", Toast.LENGTH_SHORT).show()
+                    } else {
+                        loopRangeEnabled = !loopRangeEnabled
+                        Toast.makeText(context, if (loopRangeEnabled) "Range Loop ON" else "Range Loop OFF", Toast.LENGTH_SHORT).show()
+                    }
+                }
             )
 
             // === 5. INLINE ADJUSTMENT SHEETS (Extracted for 64KB bytecode limit) ===
@@ -2228,32 +2250,44 @@ private fun NexoraEditorInlineSheets(
                     "Lift" -> {
                         val id = selectedClipId ?: activeClip?.id ?: return@NexoraBatchBPanel
                         onPushUndo()
-                        onClips(clips.map { if (it.id == id) it.copy(disabled = true, muted = true) else it })
-                        Toast.makeText(context, "Clip lifted (gap kept)", Toast.LENGTH_SHORT).show()
+                        onClips(com.acf.standalone.v9.timeline.NexoraCanonicalTimelineBridge.liftClip(clips, id))
+                        onSelectedClipId(null)
+                        Toast.makeText(context, "Clip lifted (gap preserved)", Toast.LENGTH_SHORT).show()
                     }
-                    "Extract" -> onExtractAudio(false)
+                    "Extract" -> {
+                        val id = selectedClipId ?: activeClip?.id ?: return@NexoraBatchBPanel
+                        val (nc, na) = com.acf.standalone.v9.timeline.NexoraCanonicalTimelineBridge.extractClip(clips, audioClips, id, true)
+                        if (nc.size != clips.size) {
+                            onPushUndo()
+                            onClips(nc); onAudioClips(na); onSelectedClipId(null)
+                            Toast.makeText(context, "Clip extracted & gap closed", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, "Cannot extract last or locked clip", Toast.LENGTH_SHORT).show()
+                        }
+                    }
                     "Close Gaps" -> {
                         onPushUndo()
-                        onAudioClips(NexoraNleOps.closeAudioGaps(audioClips))
-                        Toast.makeText(context, "Audio gaps closed", Toast.LENGTH_SHORT).show()
+                        onClips(com.acf.standalone.v9.timeline.NexoraCanonicalTimelineBridge.closeAllVideoGaps(clips))
+                        onAudioClips(com.acf.standalone.v9.timeline.NexoraCanonicalTimelineBridge.closeAllAudioGaps(audioClips))
+                        Toast.makeText(context, "All video & audio gaps closed", Toast.LENGTH_SHORT).show()
                     }
                     "Slip -0.5s" -> {
                         val c = selectedClip ?: activeClip ?: return@NexoraBatchBPanel
                         onPushUndo()
-                        onClips(clips.map { if (it.id == c.id) NexoraNleOps.slipClip(it, -500L) else it })
+                        onClips(com.acf.standalone.v9.timeline.NexoraCanonicalTimelineBridge.slipClip(clips, c.id, -500L))
                     }
                     "Slip +0.5s" -> {
                         val c = selectedClip ?: activeClip ?: return@NexoraBatchBPanel
                         onPushUndo()
-                        onClips(clips.map { if (it.id == c.id) NexoraNleOps.slipClip(it, 500L) else it })
+                        onClips(com.acf.standalone.v9.timeline.NexoraCanonicalTimelineBridge.slipClip(clips, c.id, 500L))
                     }
                     "Roll -0.3s" -> {
                         onPushUndo()
-                        onClips(NexoraNleOps.rollEdit(clips, activeClipIndex, -300L))
+                        onClips(com.acf.standalone.v9.timeline.NexoraCanonicalTimelineBridge.rollCut(clips, activeClipIndex, -300L))
                     }
                     "Roll +0.3s" -> {
                         onPushUndo()
-                        onClips(NexoraNleOps.rollEdit(clips, activeClipIndex, 300L))
+                        onClips(com.acf.standalone.v9.timeline.NexoraCanonicalTimelineBridge.rollCut(clips, activeClipIndex, 300L))
                     }
                 }
             },
@@ -2537,7 +2571,7 @@ private fun ColumnScope.NexoraPreviewSection(
                     translationX = evaluatedTransform.offsetX + liveAnim.offsetXPx + pTx + tShiftPx
                     translationY = evaluatedTransform.offsetY + pTy
                     rotationZ = evaluatedTransform.rotationDeg + liveAnim.rotationDeg + pRot + tRot
-                    alpha = if (hideVideoTrack || activeClip == null) 0f else if (activeClip?.disabled == true) 0.15f else (evaluatedTransform.opacity * liveAnim.alphaMul * pAlpha * tAlpha).coerceIn(0.05f, 1f)
+                    alpha = if (hideVideoTrack || activeClip == null || activeClip?.isGap == true) 0f else if (activeClip?.disabled == true) 0.15f else (evaluatedTransform.opacity * liveAnim.alphaMul * pAlpha * tAlpha).coerceIn(0.05f, 1f)
                 }
             ) {
                 val activeFxId = activeClip?.let { clipProExtrasMap[it.id]?.proFxId }.orEmpty()
@@ -2690,356 +2724,6 @@ private fun ColumnScope.NexoraPreviewSection(
                     .background(Color.Black.copy(alpha = 0.65f)).clickable(onClick = onExitFullscreen).padding(horizontal = 12.dp, vertical = 8.dp)
             ) { Text("Exit Fullscreen", color = Color.White, fontSize = 12.sp) }
         }
-    }
-}
-
-
-@Composable
-private fun NexoraTimelineSection(
-    context: Context,
-    surface: Color,
-    purple: Color,
-    orange: Color,
-    timelineZoom: Float,
-    timelineScroll: androidx.compose.foundation.ScrollState,
-    timelineVScroll: androidx.compose.foundation.ScrollState,
-    pxPerSec: Float,
-    totalTimelineDp: Float,
-    totalDurationMs: Long,
-    playheadMs: Long,
-    mainTrackMuted: Boolean,
-    audioTrackMuted: Boolean,
-    audioTrackSolo: Boolean,
-    audioTrackLocked: Boolean,
-    clips: List<EditorClip>,
-    activeClip: EditorClip?,
-    selectedClipId: String?,
-    audioClips: List<EditorAudioClip>,
-    selectedAudioClipId: String?,
-    textItems: List<EditorTextItem>,
-    selectedTextId: String?,
-    effectItems: List<EditorEffectItem>,
-    selectedEffectId: String?,
-    overlayItems: List<EditorOverlayItem>,
-    selectedOverlayId: String?,
-    markers: List<TimelineMarker>,
-    thumbCache: Map<String, List<Bitmap>>,
-    waveformCache: Map<String, List<Float>>,
-    onTimelineZoom: (Float) -> Unit,
-    onSeekTimelineTo: (Long) -> Unit,
-    onPushUndo: () -> Unit,
-    onClearAllSelection: () -> Unit,
-    onToggleMainMute: () -> Unit,
-    onCaptureCover: () -> Unit,
-    onClips: (List<EditorClip>) -> Unit,
-    onSelectedClipId: (String?) -> Unit,
-    onOpenTransition: (Int) -> Unit,
-    onAddVideo: () -> Unit,
-    onToggleAudioMute: () -> Unit,
-    onToggleAudioSolo: () -> Unit,
-    onToggleAudioLock: () -> Unit,
-    onAddAudio: () -> Unit,
-    onAudioClips: (List<EditorAudioClip>) -> Unit,
-    onSelectedAudioClipId: (String?) -> Unit,
-    onAddText: () -> Unit,
-    onTextItems: (List<EditorTextItem>) -> Unit,
-    onSelectedTextId: (String?) -> Unit,
-    onAddEffect: () -> Unit,
-    onEffectItems: (List<EditorEffectItem>) -> Unit,
-    onSelectedEffectId: (String?) -> Unit,
-    onAddOverlay: () -> Unit,
-    onOverlayItems: (List<EditorOverlayItem>) -> Unit,
-    onSelectedOverlayId: (String?) -> Unit
-) {
-    val latestTimelineZoom by rememberUpdatedState(timelineZoom)
-    val latestAudioClips by rememberUpdatedState(audioClips)
-
-    val density = LocalDensity.current
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(220.dp)
-            .background(Color(0xFF0D1017))
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    do {
-                        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                        if (event.changes.count { it.pressed } >= 2) {
-                            val z = event.calculateZoom()
-                            if (abs(z - 1f) > 0.002f) {
-                                val nextZoom = (latestTimelineZoom * z).coerceIn(0.35f, 6.0f)
-                                onTimelineZoom(nextZoom)
-                            }
-                            event.changes.forEach { it.consume() }
-                        }
-                    } while (event.changes.any { it.pressed })
-                }
-            }
-    ) {
-        val halfW = maxWidth / 2
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(timelineVScroll)
-                .horizontalScroll(timelineScroll)
-                .padding(horizontal = halfW, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
-        ) {
-            Box(modifier = Modifier.width(totalTimelineDp.dp + 120.dp).height(22.dp)) {
-                val totalSecs = (totalDurationMs / 1000L).toInt().coerceAtLeast(1)
-                val labelStep = when {
-                    pxPerSec < 12f -> 15
-                    pxPerSec < 18f -> 10
-                    pxPerSec < 28f -> 5
-                    pxPerSec < 42f -> 2
-                    else -> 1
-                }
-                val showHalfTicks = pxPerSec >= 42f
-                val showFrames = pxPerSec >= 100f
-                val showFineFrames = pxPerSec >= 190f
-                for (s in 0..totalSecs) {
-                    val xDp = (s * pxPerSec).dp
-                    val showEndLabel = s == totalSecs && (s % labelStep == 0 || (s % labelStep) * pxPerSec >= 34f)
-                    if (s % labelStep == 0 || showEndLabel) {
-                        Text(
-                            String.format(java.util.Locale.US, "%02d:%02d", s / 60, s % 60),
-                            color = Color(0xFF94A3B8),
-                            fontSize = 9.sp,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.offset(x = xDp, y = 0.dp)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .offset(x = xDp, y = 13.dp)
-                                .width(1.dp)
-                                .height(7.dp)
-                                .background(Color(0xFF64748B))
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .offset(x = xDp, y = 16.dp)
-                                .width(1.dp)
-                                .height(4.dp)
-                                .background(NexoraTheme.BorderHairline)
-                        )
-                    }
-                    if (s < totalSecs) {
-                        if (showFineFrames) {
-                            listOf(0.167f to "5f", 0.333f to "10f", 0.5f to "15f", 0.667f to "20f", 0.833f to "25f").forEach { (frac, lbl) ->
-                                val fx = (s * pxPerSec + pxPerSec * frac).dp
-                                Text(lbl, color = Color(0xFF475569), fontSize = 7.sp, modifier = Modifier.offset(x = fx, y = 2.dp))
-                                Box(modifier = Modifier.offset(x = fx, y = 15.dp).width(1.dp).height(5.dp).background(NexoraTheme.BorderHairline))
-                            }
-                        } else if (showFrames) {
-                            listOf(0.333f to "10f", 0.667f to "20f").forEach { (frac, lbl) ->
-                                val fx = (s * pxPerSec + pxPerSec * frac).dp
-                                Text(lbl, color = Color(0xFF475569), fontSize = 8.sp, modifier = Modifier.offset(x = fx, y = 1.dp))
-                                Box(modifier = Modifier.offset(x = fx, y = 15.dp).width(1.dp).height(5.dp).background(NexoraTheme.BorderHairline))
-                            }
-                        } else if (showHalfTicks) {
-                            Box(
-                                modifier = Modifier
-                                    .offset(x = (s * pxPerSec + pxPerSec * 0.5f).dp, y = 16.dp)
-                                    .width(1.dp)
-                                    .height(4.dp)
-                                    .background(NexoraTheme.BorderHairline)
-                            )
-                        }
-                    }
-                }
-                audioClips.forEach { ac ->
-                    ac.beatMarkersMs.forEach { localBeatMs ->
-                        val absMs = ac.startTimelineMs + localBeatMs
-                        if (absMs in 0L..totalDurationMs) {
-                            val bx = ((absMs / 1000f) * pxPerSec).dp
-                            Box(
-                                modifier = Modifier
-                                    .offset(x = bx - 3.dp, y = 14.dp)
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFFFACC15))
-                                    .border(0.75.dp, Color.Black.copy(alpha = 0.7f), CircleShape)
-                                    .clickable { onSeekTimelineTo(absMs) }
-                            )
-                        }
-                    }
-                }
-                markers.forEach { m ->
-                    val mx = ((m.timeMs / 1000f) * pxPerSec).dp
-                    Text("🚩", fontSize = 10.sp, modifier = Modifier.offset(x = mx, y = 6.dp).clickable { onSeekTimelineTo(m.timeMs) })
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(modifier = Modifier.offset(x = (-118).dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Box(
-                        modifier = Modifier.width(52.dp).height(52.dp).clip(RoundedCornerShape(8.dp))
-                            .background(if (mainTrackMuted) Color(0xFF3F1D24) else surface)
-                            .border(1.dp, if (mainTrackMuted) Color(0xFFEF4444) else NexoraTheme.BorderHairline, RoundedCornerShape(8.dp))
-                            .clickable(onClick = onToggleMainMute),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(if (mainTrackMuted) "🔇" else "🔊", fontSize = 13.sp)
-                            Text(if (mainTrackMuted) "Muted" else "Mute", color = Color(0xFFCBD5E1), fontSize = 8.sp)
-                        }
-                    }
-                    Box(
-                        modifier = Modifier.width(54.dp).height(52.dp).clip(RoundedCornerShape(8.dp))
-                            .background(surface).border(1.dp, NexoraTheme.BorderHairline, RoundedCornerShape(8.dp))
-                            .clickable(onClick = onCaptureCover),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("🖼️", fontSize = 13.sp)
-                            Text("Cover", color = Color(0xFFCBD5E1), fontSize = 8.sp)
-                        }
-                    }
-                }
-
-                Box(modifier = Modifier.offset(x = (-110).dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                    clips.forEachIndexed { index, clip ->
-                        val clipW = ((clip.timelineDurationMs / 1000f) * pxPerSec).coerceAtLeast(2f)
-                        val isSelected = clip.id == selectedClipId
-                        val thumbs = thumbCache[clip.uri.toString()].orEmpty()
-
-                        Box(
-                            modifier = Modifier.width(clipW.dp).height(52.dp).clip(RoundedCornerShape(6.dp))
-                                .background(if (clip.isFreezeFrame) Color(0xFF1E3A5F) else Color(0xFF1E293B))
-                                .border(if (isSelected) 2.dp else 1.dp, if (isSelected) Color.White else NexoraTheme.BorderHairline, RoundedCornerShape(6.dp))
-                                .clickable {
-                                    val wasSel = isSelected
-                                    onClearAllSelection()
-                                    if (!wasSel) onSelectedClipId(clip.id)
-                                }
-                        ) {
-                            if (thumbs.isNotEmpty()) {
-                                Row(modifier = Modifier.fillMaxSize()) {
-                                    val tileCount = (clipW / 44f).toInt().coerceIn(1, 16)
-                                    for (t in 0 until tileCount) {
-                                        Image(bitmap = thumbs[t % thumbs.size].asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).fillMaxHeight())
-                                    }
-                                }
-                            }
-                            Text(
-                                text = when {
-                                    clip.isFreezeFrame -> "❄ Freeze 3s"
-                                    clip.isImage -> "🖼 ${formatTimecode(clip.timelineDurationMs)}"
-                                    clip.speed != 1f -> "${formatTimecode(clip.timelineDurationMs)} · ${clip.speed}x"
-                                    else -> formatTimecode(clip.timelineDurationMs)
-                                },
-                                color = Color.White, fontSize = 8.sp,
-                                modifier = Modifier.align(Alignment.TopStart).padding(3.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(3.dp)).padding(horizontal = 3.dp, vertical = 1.dp)
-                            )
-                            clip.keyframes.forEach { kf ->
-                                val kfX = ((kf.timeMs / 1000f) * pxPerSec).coerceIn(0f, (clipW - 12f).coerceAtLeast(0f))
-                                Text("◆", color = Color(0xFFF472B6), fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterStart).offset(x = kfX.dp))
-                            }
-                            if (isSelected && !clip.isFreezeFrame) {
-                                Box(modifier = Modifier.align(Alignment.CenterStart).width(11.dp).fillMaxHeight().background(Color.White)
-                                    .pointerInput(clip.id, timelineZoom) {
-                                        detectHorizontalDragGestures(onDragStart = { onPushUndo() }) { _, drag ->
-                                            val d = ((drag / density.density) / pxPerSec * 1000f * clip.speed).toLong()
-                                            onClips(clips.map { c -> if (c.id == clip.id) c.copy(trimStartMs = (c.trimStartMs + d).coerceIn(0L, c.trimEndMs - 300L)) else c })
-                                        }
-                                    })
-                                Box(modifier = Modifier.align(Alignment.CenterEnd).width(11.dp).fillMaxHeight().background(Color.White)
-                                    .pointerInput(clip.id, timelineZoom) {
-                                        detectHorizontalDragGestures(onDragStart = { onPushUndo() }) { _, drag ->
-                                            val d = ((drag / density.density) / pxPerSec * 1000f * clip.speed).toLong()
-                                            onClips(clips.map { c -> if (c.id == clip.id) c.copy(trimEndMs = (c.trimEndMs + d).coerceIn(c.trimStartMs + 300L, c.sourceDurationMs)) else c })
-                                        }
-                                    })
-                            }
-                        }
-
-                    }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(Color.White)
-                            .clickable(onClick = onAddVideo),
-                        contentAlignment = Alignment.Center
-                    ) { Text("+", color = Color.Black, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
-                }
-                    var seamAccumDp = 0f
-                    clips.forEachIndexed { index, clip ->
-                        seamAccumDp += ((clip.timelineDurationMs / 1000f) * pxPerSec).coerceAtLeast(2f)
-                        if (index < clips.lastIndex) {
-                            val hasTr = clip.outTransition.type != TransitionType.NONE
-                            val seamX = seamAccumDp - 10f
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.CenterStart)
-                                    .offset(x = seamX.dp)
-                                    .size(20.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(if (hasTr) purple else Color.White)
-                                    .border(1.dp, Color(0xFF0A0C12), RoundedCornerShape(4.dp))
-                                    .clickable { onOpenTransition(index) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    if (hasTr) "✦" else "|",
-                                    color = if (hasTr) Color.White else Color.Black,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            NexoraAudioTrackRow(
-                audioClips = audioClips, selectedAudioClipId = selectedAudioClipId,
-                audioTrackMuted = audioTrackMuted, audioTrackSolo = audioTrackSolo, audioTrackLocked = audioTrackLocked,
-                pxPerSec = pxPerSec, totalTimelineDp = totalTimelineDp, waveforms = waveformCache,
-                onToggleMute = onToggleAudioMute, onToggleSolo = onToggleAudioSolo, onToggleLock = onToggleAudioLock,
-                onAddAudioClick = onAddAudio,
-                onSelectAudioClip = { id -> onClearAllSelection(); onSelectedAudioClipId(id) },
-                onDragStart = onPushUndo,
-                onMoveAudioClip = { id, d -> onAudioClips(latestAudioClips.map { a -> if (a.id == id) a.copy(startTimelineMs = (a.startTimelineMs + d).coerceAtLeast(0L)) else a }) },
-                onTrimAudioStart = { id, d -> onAudioClips(latestAudioClips.map { a -> if (a.id == id) a.copy(trimStartMs = (a.trimStartMs + d).coerceIn(0L, a.trimEndMs - 300L)) else a }) },
-                onTrimAudioEnd = { id, d -> onAudioClips(latestAudioClips.map { a -> if (a.id == id) a.copy(trimEndMs = (a.trimEndMs + d).coerceIn(a.trimStartMs + 300L, a.sourceDurationMs)) else a }) }
-            )
-
-            NexoraGenericLayerTrackRow(
-                icon = "T", emptyLabel = "+ Add text", barColor = Color(0xFF9A3412), borderColor = orange,
-                items = textItems.map { Triple(it.id, it.startTimelineMs to it.durationMs, "T  ${it.text}") },
-                selectedId = selectedTextId, pxPerSec = pxPerSec, totalTimelineDp = totalTimelineDp,
-                onAddClick = onAddText, onSelect = { id -> onClearAllSelection(); onSelectedTextId(id) }, onDragStart = onPushUndo,
-                onMove = { id, d -> onTextItems(textItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L)) else it }) },
-                onTrimStart = { id, d -> onTextItems(textItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L), durationMs = (it.durationMs - d).coerceAtLeast(400L)) else it }) },
-                onTrimEnd = { id, d -> onTextItems(textItems.map { if (it.id == id) it.copy(durationMs = (it.durationMs + d).coerceAtLeast(400L)) else it }) }
-            )
-
-            NexoraGenericLayerTrackRow(
-                icon = "✦", emptyLabel = "+ Add effect", barColor = Color(0xFF4C1D95), borderColor = purple,
-                items = effectItems.map { Triple(it.id, it.startTimelineMs to it.durationMs, "${it.targetObject} | ${it.preset.label}") },
-                selectedId = selectedEffectId, pxPerSec = pxPerSec, totalTimelineDp = totalTimelineDp,
-                onAddClick = onAddEffect, onSelect = { id -> onClearAllSelection(); onSelectedEffectId(id) }, onDragStart = onPushUndo,
-                onMove = { id, d -> onEffectItems(effectItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L)) else it }) },
-                onTrimStart = { id, d -> onEffectItems(effectItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L), durationMs = (it.durationMs - d).coerceAtLeast(400L)) else it }) },
-                onTrimEnd = { id, d -> onEffectItems(effectItems.map { if (it.id == id) it.copy(durationMs = (it.durationMs + d).coerceAtLeast(400L)) else it }) }
-            )
-
-            NexoraGenericLayerTrackRow(
-                icon = "⧉", emptyLabel = "+ Add overlay", barColor = Color(0xFF115E59), borderColor = Color(0xFF14B8A6),
-                items = overlayItems.map { Triple(it.id, it.startTimelineMs to it.durationMs, "PIP · ${it.label}") },
-                selectedId = selectedOverlayId, pxPerSec = pxPerSec, totalTimelineDp = totalTimelineDp,
-                onAddClick = onAddOverlay, onSelect = { id -> onClearAllSelection(); onSelectedOverlayId(id) }, onDragStart = onPushUndo,
-                onMove = { id, d -> onOverlayItems(overlayItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L)) else it }) },
-                onTrimStart = { id, d -> onOverlayItems(overlayItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L), durationMs = (it.durationMs - d).coerceAtLeast(400L)) else it }) },
-                onTrimEnd = { id, d -> onOverlayItems(overlayItems.map { if (it.id == id) it.copy(durationMs = (it.durationMs + d).coerceAtLeast(400L)) else it }) }
-            )
-        }
-
-        Box(modifier = Modifier.align(Alignment.Center).width(2.dp).fillMaxHeight().background(Color.White))
     }
 }
 

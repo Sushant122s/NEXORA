@@ -101,7 +101,11 @@ data class EditorClip(
     val filter: FilterPreset = FilterPreset.NONE,
     val filterIntensity: Float = 0.7f,
     val adjust: ColorAdjustState = ColorAdjustState(),
-    val outTransition: ClipTransition = ClipTransition()
+    val outTransition: ClipTransition = ClipTransition(),
+    val isGap: Boolean = false,
+    val groupId: String? = null,
+    val colorTag: Int = 0,
+    val linkedAudioId: String? = null
 ) {
     val sourceSpanMs: Long
         get() = if (isFreezeFrame) freezeDurationMs else (trimEndMs - trimStartMs).coerceAtLeast(200L)
