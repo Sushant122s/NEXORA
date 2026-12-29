@@ -32,10 +32,16 @@ enum class BgCutoutStyle(val label: String) {
  */
 object NexoraOfflineBgRemover {
 
+    /**
+     * Runs offline ML Kit Selfie Segmentation.
+     * Optional [strokeWidthPx] > 0 draws a crisp creator-style outline around the cutout subject.
+     */
     suspend fun removeBackground(
         source: Bitmap,
         style: BgCutoutStyle = BgCutoutStyle.TRANSPARENT,
-        threshold: Float = 0.52f
+        threshold: Float = 0.52f,
+        strokeWidthPx: Int = 0,
+        strokeColor: Int = Color.WHITE
     ): Result<Bitmap> = runCatching {
         val safeSrc = if (source.config == Bitmap.Config.ARGB_8888) source
         else source.copy(Bitmap.Config.ARGB_8888, false)
@@ -83,23 +89,52 @@ object NexoraOfflineBgRemover {
             val low = (threshold - feather).coerceIn(0f, 1f)
             val high = (threshold + feather).coerceIn(low + 0.01f, 1f)
 
+            // Optional lightweight subject outline dilation on the raw mask buffer
+            val strokeMask: FloatArray? = if (strokeWidthPx > 0) {
+                val radiusMask = ((strokeWidthPx.toFloat() / maxOf(outW, outH)) * maxOf(maskW, maskH))
+                    .roundToInt()
+                    .coerceIn(1, 14)
+                dilateMask(probs, maskW, maskH, radiusMask)
+            } else null
+
+            val sR = Color.red(strokeColor)
+            val sG = Color.green(strokeColor)
+            val sB = Color.blue(strokeColor)
+
             for (y in 0 until outH) {
                 val my = ((y.toFloat() / outH) * maskH).toInt().coerceIn(0, maskH - 1)
                 val rowOff = y * outW
                 val maskRowOff = my * maskW
                 for (x in 0 until outW) {
                     val mx = ((x.toFloat() / outW) * maskW).toInt().coerceIn(0, maskW - 1)
-                    val fgProb = probs[maskRowOff + mx]
-                    val alpha = ((fgProb - low) / (high - low)).coerceIn(0f, 1f)
+                    val mIdx = maskRowOff + mx
+                    val fgProb = probs[mIdx]
+                    val fgAlpha = ((fgProb - low) / (high - low)).coerceIn(0f, 1f)
                     val fg = srcPixels[rowOff + x]
+
+                    val ringAlpha = if (strokeMask != null && fgAlpha < 0.99f) {
+                        val dAlpha = ((strokeMask[mIdx] - low) / (high - low)).coerceIn(0f, 1f)
+                        (dAlpha - fgAlpha).coerceIn(0f, 1f)
+                    } else 0f
+
                     if (style == BgCutoutStyle.TRANSPARENT) {
-                        val a = (Color.alpha(fg) * alpha).roundToInt().coerceIn(0, 255)
-                        outPixels[rowOff + x] = Color.argb(a, Color.red(fg), Color.green(fg), Color.blue(fg))
+                        val outA = maxOf(fgAlpha, ringAlpha)
+                        if (ringAlpha > 0.01f) {
+                            val blend = (fgAlpha / outA.coerceAtLeast(0.001f)).coerceIn(0f, 1f)
+                            val r = (Color.red(fg) * blend + sR * (1f - blend)).roundToInt().coerceIn(0, 255)
+                            val g = (Color.green(fg) * blend + sG * (1f - blend)).roundToInt().coerceIn(0, 255)
+                            val b = (Color.blue(fg) * blend + sB * (1f - blend)).roundToInt().coerceIn(0, 255)
+                            val a = (Color.alpha(fg) * outA).roundToInt().coerceIn(0, 255)
+                            outPixels[rowOff + x] = Color.argb(a, r, g, b)
+                        } else {
+                            val a = (Color.alpha(fg) * fgAlpha).roundToInt().coerceIn(0, 255)
+                            outPixels[rowOff + x] = Color.argb(a, Color.red(fg), Color.green(fg), Color.blue(fg))
+                        }
                     } else {
-                        val inv = 1f - alpha
-                        val r = (Color.red(fg) * alpha + Color.red(bgColor) * inv).roundToInt().coerceIn(0, 255)
-                        val g = (Color.green(fg) * alpha + Color.green(bgColor) * inv).roundToInt().coerceIn(0, 255)
-                        val b = (Color.blue(fg) * alpha + Color.blue(bgColor) * inv).roundToInt().coerceIn(0, 255)
+                        val bgMix = (1f - fgAlpha - ringAlpha).coerceIn(0f, 1f)
+                        val r = (Color.red(fg) * fgAlpha + sR * ringAlpha + Color.red(bgColor) * bgMix).roundToInt().coerceIn(0, 255)
+                        val g = (Color.green(fg) * fgAlpha + sG * ringAlpha + Color.green(bgColor) * bgMix).roundToInt().coerceIn(0, 255)
+                        val b = (Color.blue(fg) * fgAlpha + sB * ringAlpha + Color.blue(bgColor) * bgMix).roundToInt().coerceIn(0, 255)
                         outPixels[rowOff + x] = Color.argb(255, r, g, b)
                     }
                 }
@@ -112,6 +147,38 @@ object NexoraOfflineBgRemover {
         } finally {
             runCatching { client.close() }
         }
+    }
+
+    /** Separable-style fast circular dilation on the compact ML Kit probability buffer. */
+    private fun dilateMask(probs: FloatArray, w: Int, h: Int, radius: Int): FloatArray {
+        val temp = FloatArray(probs.size)
+        val out = FloatArray(probs.size)
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                var best = 0f
+                val x0 = (x - radius).coerceAtLeast(0)
+                val x1 = (x + radius).coerceAtMost(w - 1)
+                for (ix in x0..x1) {
+                    val v = probs[row + ix]
+                    if (v > best) best = v
+                }
+                temp[row + x] = best
+            }
+        }
+        for (y in 0 until h) {
+            val y0 = (y - radius).coerceAtLeast(0)
+            val y1 = (y + radius).coerceAtMost(h - 1)
+            for (x in 0 until w) {
+                var best = 0f
+                for (iy in y0..y1) {
+                    val v = temp[iy * w + x]
+                    if (v > best) best = v
+                }
+                out[y * w + x] = best
+            }
+        }
+        return out
     }
 
     /**

@@ -176,6 +176,7 @@ fun NexoraEditorScreen(
     var showGeminiChatDialog by remember { mutableStateOf(false) }
     var showProCatalogDialog by remember { mutableStateOf(false) }
     var showCutoutStyleDialog by remember { mutableStateOf(false) }
+    var cutoutStrokeIdx by remember { mutableIntStateOf(0) } // 0=None, 1=White, 2=Cyan, 3=Yellow, 4=Black
     var exportPercent by remember { mutableIntStateOf(0) }
     var exportStatus by remember { mutableStateOf("") }
     var exportResult by remember { mutableStateOf<ExportResult?>(null) }
@@ -1136,6 +1137,7 @@ fun NexoraEditorScreen(
             drawModeEnabled = activeBatchBTab == "Draw",
             drawBrushColor = drawBrushColor,
             drawBrushWidth = drawBrushWidth,
+            showMaskGuide = activeProToolTab == "Mask",
             onExitFullscreen = { isFullscreen = false },
             onClearAllSelection = { clearAllSelection() },
             onClips = { clips = it },
@@ -1426,6 +1428,27 @@ fun NexoraEditorScreen(
                         "Audio", "Sounds" -> audioPicker.launch(arrayOf("audio/*"))
                         "Text" -> manualToolbarTab = CapCutToolbarTab.TEXT
                         "Add text" -> addNewText()
+                        "Edit text" -> {
+                            if (selectedTextId != null) activeSheet = EditorSubSheet.TEXT_EDITOR
+                            else addNewText()
+                        }
+                        "Style" -> {
+                            if (selectedTextId != null) activeSheet = EditorSubSheet.TEXT_STYLE
+                            else Toast.makeText(context, "Select a text layer first", Toast.LENGTH_SHORT).show()
+                        }
+                        "Text Anim" -> {
+                            if (selectedTextId != null) activeSheet = EditorSubSheet.TEXT_ANIM
+                            else Toast.makeText(context, "Select a text layer first", Toast.LENGTH_SHORT).show()
+                        }
+                        "Markers" -> activeSheet = EditorSubSheet.MARKERS
+                        "Graphs" -> {
+                            if (selectedClipId == null && activeClip != null) selectedClipId = activeClip.id
+                            if (selectedClipId != null || activeClip != null) {
+                                activeSheet = EditorSubSheet.KEYFRAME_CURVE
+                            } else {
+                                Toast.makeText(context, "Select a video clip first", Toast.LENGTH_SHORT).show()
+                            }
+                        }
                         "Effects", "Video effects" -> {
                             if (label == "Effects" && selectedClipId == null && selectedOverlayId == null) {
                                 manualToolbarTab = CapCutToolbarTab.EFFECTS
@@ -1453,7 +1476,7 @@ fun NexoraEditorScreen(
                                 Toast.makeText(context, "Voice recognition unavailable — use Enter captions or Import SRT", Toast.LENGTH_SHORT).show()
                             }
                         }
-                        "Cutout BG" -> {
+                        "Cutout BG", "Remove BG" -> {
                             val target = selectedClip ?: activeClip
                             if (target == null || target.isGap) {
                                 Toast.makeText(context, "Select a video or photo clip first", Toast.LENGTH_SHORT).show()
@@ -1695,9 +1718,9 @@ fun NexoraEditorScreen(
                         "Beats" -> { activeProToolTab = null; activeBatchBTab = null; activeParitySheet = if (activeParitySheet == "ProBeats") null else "ProBeats" }
                         "Stabilize" -> { activeProToolTab = null; activeBatchBTab = null; activeParitySheet = if (activeParitySheet == "Stabilize") null else "Stabilize" }
                         "Splice" -> { pushUndo(); activeSheet = EditorSubSheet.OVERLAY_SPLICE }
-                        "Crop", "Mask", "Transform", "Layer", "Remove BG", "Reduce noise", "Audio fx", "Enhance voice" -> {
+                        "Crop", "Mask", "Transform", "Layer", "Chroma", "Audio fx" -> {
                             val mapped = when (label) {
-                                "Audio fx", "Reduce noise", "Enhance voice" -> "EQ & Voice"
+                                "Audio fx" -> "EQ & Voice"
                                 else -> label
                             }
                             activeBatchBTab = null; activeParitySheet = null
@@ -1797,6 +1820,14 @@ fun NexoraEditorScreen(
 
     if (showCutoutStyleDialog) {
         val target = selectedClip ?: activeClip
+        val strokeChoices = listOf(
+            Triple("None", 0, android.graphics.Color.TRANSPARENT),
+            Triple("White", 10, android.graphics.Color.WHITE),
+            Triple("Cyan", 10, android.graphics.Color.rgb(34, 211, 238)),
+            Triple("Yellow", 10, android.graphics.Color.rgb(250, 204, 21)),
+            Triple("Black", 10, android.graphics.Color.BLACK)
+        )
+        val (strokeLabel, strokePx, strokeColor) = strokeChoices[cutoutStrokeIdx.coerceIn(0, strokeChoices.lastIndex)]
         AlertDialog(
             onDismissRequest = { showCutoutStyleDialog = false },
             containerColor = Color(0xFF141923),
@@ -1804,6 +1835,29 @@ fun NexoraEditorScreen(
             title = { Text("Offline AI Background Removal", fontSize = 15.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Outline stroke: $strokeLabel (tap to toggle border around cutout)",
+                        color = Color(0xFFCBD5E1),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        strokeChoices.forEachIndexed { idx, (sName, _, _) ->
+                            val sel = cutoutStrokeIdx == idx
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (sel) cyan else Color(0xFF1E293B))
+                                    .clickable { cutoutStrokeIdx = idx }
+                                    .padding(horizontal = 9.dp, vertical = 5.dp)
+                            ) {
+                                Text(sName, color = if (sel) Color.Black else Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
                     Text(
                         "Choose cutout style (runs 100% offline on-device with ML Kit):",
                         color = Color(0xFF94A3B8),
@@ -1833,7 +1887,9 @@ fun NexoraEditorScreen(
                                         val res = withContext(Dispatchers.IO) {
                                             com.acf.standalone.v9.ai.NexoraOfflineBgRemover.removeBackground(
                                                 source = frame,
-                                                style = style
+                                                style = style,
+                                                strokeWidthPx = strokePx,
+                                                strokeColor = strokeColor
                                             )
                                         }
                                         res.onSuccess { cutoutBmp ->
@@ -2207,10 +2263,16 @@ private fun NexoraEditorInlineSheets(
                     }
                 }
                 EditorSubSheet.SPEED -> selectedClip?.let { c ->
-                    Column {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("Speed: ${String.format(java.util.Locale.US, "%.2f", c.speed)}x", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable { onActiveSheet(EditorSubSheet.NONE) })
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Curve ›", color = purple, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable {
+                                    onActiveSheet(EditorSubSheet.NONE)
+                                    onActiveProToolTab("Speed Curve")
+                                })
+                                Text("Done", color = cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onActiveSheet(EditorSubSheet.NONE) })
+                            }
                         }
                         Slider(value = c.speed, onValueChange = { sp -> onClips(clips.map { if (it.id == c.id) it.copy(speed = sp) else it }) }, valueRange = 0.25f..4f)
                     }
@@ -2676,6 +2738,7 @@ private fun ColumnScope.NexoraPreviewSection(
     drawModeEnabled: Boolean,
     drawBrushColor: Long,
     drawBrushWidth: Float,
+    showMaskGuide: Boolean = false,
     onExitFullscreen: () -> Unit,
     onClearAllSelection: () -> Unit,
     onClips: (List<EditorClip>) -> Unit,
@@ -2956,7 +3019,7 @@ private fun ColumnScope.NexoraPreviewSection(
                         if (ex.proFxId.isNotBlank()) {
                             NexoraLiveFxPreviewOverlay(fxId = ex.proFxId)
                         }
-                        NexoraMaskPreviewOverlay(mask = ex.mask)
+                        NexoraMaskPreviewOverlay(mask = ex.mask, showGuide = showMaskGuide)
                         NexoraChromaPreviewOverlay(
                             enabled = ex.chromaEnabled,
                             chromaColor = ex.chromaColor,
@@ -3067,12 +3130,6 @@ private fun NexoraEditorTopBar(
             Text(initialLabel, color = Color(0xFFCBD5E1), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF1E2433))
-                    .border(1.dp, cyan.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-                    .clickable(onClick = onOpenCatalog)
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-            ) { Text("FX", color = cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
             NexoraAnimatedIconButton(
                 icon = "✦",
                 motion = NexoraIconMotion.PULSE_GLOW,

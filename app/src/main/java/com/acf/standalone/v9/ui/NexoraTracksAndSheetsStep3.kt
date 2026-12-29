@@ -619,6 +619,14 @@ fun NexoraStep3SubSheets(
                     }
                 }
                 Slider(value = t.fontSizeSp, onValueChange = { onUpdateText(t.copy(fontSizeSp = it)) }, valueRange = 12f..46f)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Alpha ${(t.opacity * 100).toInt()}%", color = Color(0xFF94A3B8), fontSize = 10.sp, modifier = Modifier.width(62.dp))
+                    Slider(value = t.opacity, onValueChange = { onUpdateText(t.copy(opacity = it)) }, valueRange = 0.1f..1f, modifier = Modifier.weight(1f))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Rot ${t.rotationDeg.toInt()}°", color = Color(0xFF94A3B8), fontSize = 10.sp, modifier = Modifier.width(52.dp))
+                    Slider(value = t.rotationDeg, onValueChange = { onUpdateText(t.copy(rotationDeg = it)) }, valueRange = -180f..180f, modifier = Modifier.weight(1f))
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Color:", color = Color(0xFF94A3B8), fontSize = 10.sp)
                     colors.forEach { argb ->
