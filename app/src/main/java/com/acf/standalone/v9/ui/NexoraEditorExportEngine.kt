@@ -57,8 +57,8 @@ object NexoraEditorExportEngine {
         clipCombos: Map<String, Pair<ComboAnimPreset, Long>> = emptyMap(),
         onProgress: (percent: Int, status: String) -> Unit
     ): ExportResult {
-        val validClips = clips.filter { !it.disabled }
-        if (validClips.isEmpty()) {
+        val validClips = clips.filter { !it.disabled || it.isGap }
+        if (validClips.none { !it.isGap }) {
             return ExportResult(false, message = "Export ke liye kam se kam 1 active video clip chahiye.")
         }
 
@@ -173,11 +173,25 @@ object NexoraEditorExportEngine {
         }
 
         val freezeDir = java.io.File(context.cacheDir, "nexora_freeze").apply { mkdirs() }
+        val blackGapPng by lazy {
+            java.io.File(freezeDir, "nexora_black_gap.png").also { f ->
+                if (!f.exists() || f.length() == 0L) {
+                    val bmp = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+                    bmp.eraseColor(android.graphics.Color.BLACK)
+                    java.io.FileOutputStream(f).use { fos ->
+                        bmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
+                    }
+                    bmp.recycle()
+                }
+            }
+        }
         var cursorMs = 0L
         val v9Clips = mutableListOf<V9TimelineClip>()
         for (c in validClips) {
             val dur = if (c.isFreezeFrame) c.freezeDurationMs.coerceAtLeast(300L) else c.timelineDurationMs
-            val freezeFileUri = if (c.isFreezeFrame && !c.isImage) {
+            val freezeFileUri = if (c.isGap) {
+                Uri.fromFile(blackGapPng).toString()
+            } else if (c.isFreezeFrame && !c.isImage) {
                 runCatching {
                     val outPng = java.io.File(freezeDir, "freeze_${c.id}.png")
                     val mmr = android.media.MediaMetadataRetriever()
@@ -221,8 +235,10 @@ object NexoraEditorExportEngine {
             }
 
             val rawSpan = (c.trimEndMs - c.trimStartMs).coerceAtLeast(200L)
-            val isStillImage = freezeFileUri != null || c.isImage
-            val resolvedMime = if (c.isImage) {
+            val isStillImage = c.isGap || freezeFileUri != null || c.isImage
+            val resolvedMime = if (c.isGap) {
+                "image/png"
+            } else if (c.isImage) {
                 NexoraMediaSourceRouter.resolveImageMimeType(c.label, c.uri.toString(), c.mimeType.ifBlank { null })
             } else c.mimeType
             val mapped = V9TimelineClip(
