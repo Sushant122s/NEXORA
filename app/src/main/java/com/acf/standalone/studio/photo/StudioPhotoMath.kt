@@ -31,6 +31,21 @@ enum class DrawBrushStyle(val label: String) {
     NEON("Neon")
 }
 
+enum class PhotoCreativeFx(val label: String) {
+    NONE("None"),
+    RGB_SPLIT("RGB Split"),
+    PIXELATE("Pixelate"),
+    POSTERIZE("Posterize"),
+    INVERT("Invert")
+}
+
+enum class PhotoExportScale(val label: String, val factor: Float) {
+    ORIGINAL("Original", 1.0f),
+    SCALE_75("75%", 0.75f),
+    SCALE_50("50%", 0.50f),
+    HD_1080("1080px", -1f)
+}
+
 enum class PhotoShapeKind(val label: String) {
     CIRCLE("Circle"),
     BOX("Box"),
@@ -174,5 +189,32 @@ object StudioPhotoMath {
         val minC = minOf(r, minOf(g, b))
         val sat = (maxC - minC).coerceIn(0f, 1f)
         return 1f + vibrance.coerceIn(-1f, 1f) * (1f - sat) * 0.65f
+    }
+
+    /** Computes safe scaled export dimensions preserving aspect ratio. */
+    fun computeExportDimensions(srcW: Int, srcH: Int, scale: PhotoExportScale): Pair<Int, Int> {
+        val w = srcW.coerceAtLeast(1)
+        val h = srcH.coerceAtLeast(1)
+        return when (scale) {
+            PhotoExportScale.ORIGINAL -> w to h
+            PhotoExportScale.SCALE_75 -> (w * 0.75f).toInt().coerceAtLeast(1) to (h * 0.75f).toInt().coerceAtLeast(1)
+            PhotoExportScale.SCALE_50 -> (w * 0.50f).toInt().coerceAtLeast(1) to (h * 0.50f).toInt().coerceAtLeast(1)
+            PhotoExportScale.HD_1080 -> {
+                val maxSide = maxOf(w, h)
+                if (maxSide <= 1080) w to h
+                else {
+                    val r = 1080f / maxSide.toFloat()
+                    (w * r).toInt().coerceAtLeast(1) to (h * r).toInt().coerceAtLeast(1)
+                }
+            }
+        }
+    }
+
+    /** Quantizes a 0..255 color channel to [levels] posterized steps. */
+    fun posterizeChannel(v: Int, levels: Int = 5): Int {
+        val l = levels.coerceIn(2, 16)
+        val step = 255f / (l - 1)
+        val bucket = kotlin.math.round(v.coerceIn(0, 255) / step)
+        return (bucket * step).toInt().coerceIn(0, 255)
     }
 }

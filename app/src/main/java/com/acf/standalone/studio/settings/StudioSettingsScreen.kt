@@ -115,6 +115,45 @@ fun StudioSettingsScreen(
             )
         }
 
+        // Default Video Export Quality
+        Text("Video Export Defaults", style = MaterialTheme.typography.titleSmall, color = StudioColors.TextSecondary)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(StudioColors.SurfaceCard)
+                .border(1.dp, StudioColors.BorderHairline, RoundedCornerShape(18.dp))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(720 to "720P", 1080 to "1080P", 1440 to "2K", 2160 to "4K").forEach { (h, lbl) ->
+                    FilterChip(
+                        selected = prefs.defaultExportHeight == h,
+                        onClick = {
+                            StudioHaptics.tap(context)
+                            prefs = prefs.copy(defaultExportHeight = h)
+                            NexoraV9AppSettings.save(context, prefs)
+                        },
+                        label = { Text(lbl, fontSize = 11.sp) }
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(24, 30, 60).forEach { fps ->
+                    FilterChip(
+                        selected = prefs.defaultExportFps == fps,
+                        onClick = {
+                            StudioHaptics.tap(context)
+                            prefs = prefs.copy(defaultExportFps = fps)
+                            NexoraV9AppSettings.save(context, prefs)
+                        },
+                        label = { Text("${fps} FPS", fontSize = 11.sp) }
+                    )
+                }
+            }
+        }
+
         // OTA & Storage
         Text("App & Updates", style = MaterialTheme.typography.titleSmall, color = StudioColors.TextSecondary)
         Column(
