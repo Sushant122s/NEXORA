@@ -16,7 +16,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -645,7 +651,7 @@ fun NexoraStep3SubSheets(
                                 .border(1.dp, if (t.bgColorArgb == bg) orange else Color(0xFF475569), RoundedCornerShape(4.dp))
                                 .clickable { onUpdateText(t.copy(bgColorArgb = bg)) },
                             contentAlignment = Alignment.Center
-                        ) { if (bg == 0L) Text("∅", color = Color.White, fontSize = 9.sp) }
+                        ) { if (bg == 0L) Icon(Icons.Rounded.Block, contentDescription = "None", tint = Color.White, modifier = Modifier.size(12.dp)) }
                     }
                 }
             }

@@ -18,8 +18,27 @@ data class PhotoAdjustState(
     val hueDeg: Float = 0f,       // -180f..180f
     val fade: Float = 0f,         // 0f..1f
     val vignette: Float = 0f,     // 0f..1f
+    val focusBlur: Float = 0f,    // 0f..1f (selective radial background blur)
     val clarity: Float = 0f,      // 0f..1f
     val straightenDeg: Float = 0f // -45f..45f
+)
+
+enum class PhotoShapeKind(val label: String) {
+    CIRCLE("Circle"),
+    BOX("Box"),
+    STAR("Star"),
+    BADGE_SUB("SUB"),
+    BADGE_NEW("NEW"),
+    BADGE_PRO("PRO")
+}
+
+data class PhotoShapeLayer(
+    val id: String = UUID.randomUUID().toString(),
+    val kind: PhotoShapeKind = PhotoShapeKind.STAR,
+    val xNorm: Float = 0.5f,
+    val yNorm: Float = 0.5f,
+    val sizeRatio: Float = 0.16f, // relative to min side
+    val colorArgb: Int = 0xFF22D3EE.toInt()
 )
 
 data class PhotoFrameConfig(
@@ -110,5 +129,27 @@ object StudioPhotoMath {
                 NormalizedRect(half + g / 2f, half + g / 2f, 1f - g, 1f - g)
             )
         }
+    }
+
+    /** Computes a normalized luminance histogram (0..1) from raw ARGB pixels. */
+    fun computeHistogramBins(pixelsArgb: IntArray, binCount: Int = 32): FloatArray {
+        val bins = binCount.coerceIn(8, 64)
+        val counts = IntArray(bins)
+        if (pixelsArgb.isEmpty()) return FloatArray(bins)
+        var maxCount = 1
+        val step = (pixelsArgb.size / 4096).coerceAtLeast(1)
+        var i = 0
+        while (i < pixelsArgb.size) {
+            val c = pixelsArgb[i]
+            val r = (c ushr 16) and 0xFF
+            val g = (c ushr 8) and 0xFF
+            val b = c and 0xFF
+            val luma = (0.2126f * r + 0.7152f * g + 0.0722f * b).coerceIn(0f, 255f)
+            val idx = ((luma / 255f) * (bins - 1)).toInt().coerceIn(0, bins - 1)
+            counts[idx]++
+            if (counts[idx] > maxCount) maxCount = counts[idx]
+            i += step
+        }
+        return FloatArray(bins) { idx -> counts[idx].toFloat() / maxCount.toFloat() }
     }
 }

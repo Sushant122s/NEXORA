@@ -69,7 +69,7 @@ import java.io.FileOutputStream
 private data class DrawStroke(val points: List<Offset>, val colorArgb: Int, val width: Float)
 private enum class PhotoTab(val label: String) {
     FILTERS("Filters"), ADJUST("Adjust"), CROP("Crop"), FRAME("Frame"),
-    TEXT("Text"), CUTOUT("Cutout BG"), DRAW("Draw"), EXPORT("Export")
+    TEXT("Text"), STICKERS("Stickers"), CUTOUT("Cutout BG"), DRAW("Draw"), EXPORT("Export")
 }
 
 /**
@@ -115,6 +115,9 @@ fun StudioPhotoEditorScreen(
     var frameConfig by remember { mutableStateOf(PhotoFrameConfig()) }
     var textLayers by remember { mutableStateOf<List<PhotoTextLayer>>(emptyList()) }
     var selectedTextId by remember { mutableStateOf<String?>(null) }
+    var shapeLayers by remember { mutableStateOf<List<PhotoShapeLayer>>(emptyList()) }
+    var selectedShapeId by remember { mutableStateOf<String?>(null) }
+    var showHistogram by remember { mutableStateOf(false) }
     var showOriginal by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var strokes by remember { mutableStateOf<List<DrawStroke>>(emptyList()) }
@@ -131,11 +134,23 @@ fun StudioPhotoEditorScreen(
         workingBitmap = loaded
     }
 
-    val renderedPreview by remember(workingBitmap, filter, filterIntensity, activeLut, lutIntensity, adjust, frameConfig, textLayers, showOriginal) {
+    val renderedPreview by remember(workingBitmap, filter, filterIntensity, activeLut, lutIntensity, adjust, frameConfig, textLayers, shapeLayers, showOriginal) {
         derivedStateOf {
             val src = workingBitmap ?: return@derivedStateOf null
             if (showOriginal) baseBitmap ?: src
-            else renderPhotoComposite(src, filter, filterIntensity, activeLut, lutIntensity, adjust, frameConfig, textLayers)
+            else renderPhotoComposite(src, filter, filterIntensity, activeLut, lutIntensity, adjust, frameConfig, textLayers, shapeLayers)
+        }
+    }
+
+    val histogramBins by remember(renderedPreview, showHistogram) {
+        derivedStateOf {
+            val bmp = renderedPreview
+            if (!showHistogram || bmp == null || bmp.isRecycled) FloatArray(0)
+            else {
+                val px = IntArray(bmp.width * bmp.height)
+                bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+                StudioPhotoMath.computeHistogramBins(px, 32)
+            }
         }
     }
 
@@ -173,6 +188,8 @@ fun StudioPhotoEditorScreen(
                     frameConfig = PhotoFrameConfig()
                     textLayers = emptyList()
                     selectedTextId = null
+                    shapeLayers = emptyList()
+                    selectedShapeId = null
                     strokes = emptyList()
                 }) {
                     Icon(Icons.Rounded.RestartAlt, "Reset", tint = StudioColors.TextSecondary)
@@ -198,7 +215,7 @@ fun StudioPhotoEditorScreen(
                 .weight(1f)
                 .fillMaxWidth()
                 .background(StudioColors.BgObsidian)
-                .pointerInput(activeTab, selectedTextId) {
+                .pointerInput(activeTab, selectedTextId, selectedShapeId) {
                     if (activeTab == PhotoTab.TEXT && selectedTextId != null) {
                         detectDragGestures { change, drag ->
                             change.consume()
@@ -206,6 +223,18 @@ fun StudioPhotoEditorScreen(
                             val h = size.height.toFloat().coerceAtLeast(1f)
                             textLayers = textLayers.map {
                                 if (it.id == selectedTextId) it.copy(
+                                    xNorm = (it.xNorm + drag.x / w).coerceIn(0.05f, 0.95f),
+                                    yNorm = (it.yNorm + drag.y / h).coerceIn(0.05f, 0.95f)
+                                ) else it
+                            }
+                        }
+                    } else if (activeTab == PhotoTab.STICKERS && selectedShapeId != null) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            val w = size.width.toFloat().coerceAtLeast(1f)
+                            val h = size.height.toFloat().coerceAtLeast(1f)
+                            shapeLayers = shapeLayers.map {
+                                if (it.id == selectedShapeId) it.copy(
                                     xNorm = (it.xNorm + drag.x / w).coerceIn(0.05f, 0.95f),
                                     yNorm = (it.yNorm + drag.y / h).coerceIn(0.05f, 0.95f)
                                 ) else it
@@ -273,10 +302,33 @@ fun StudioPhotoEditorScreen(
                     contentAlignment = Alignment.Center
                 ) { CircularProgressIndicator(color = StudioColors.Cyan) }
             }
+            if (showHistogram && histogramBins.isNotEmpty()) {
+                Canvas(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                        .size(width = 112.dp, height = 46.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        .border(0.75.dp, StudioColors.Cyan.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                        .padding(4.dp)
+                ) {
+                    val bw = size.width / histogramBins.size.coerceAtLeast(1)
+                    histogramBins.forEachIndexed { i, v ->
+                        val bh = (v * size.height).coerceAtLeast(1f)
+                        drawRect(
+                            color = StudioColors.Cyan.copy(alpha = 0.85f),
+                            topLeft = Offset(i * bw, size.height - bh),
+                            size = androidx.compose.ui.geometry.Size((bw - 1f).coerceAtLeast(1f), bh)
+                        )
+                    }
+                }
+            }
             Text(
                 when {
                     showOriginal -> "ORIGINAL"
                     activeTab == PhotoTab.TEXT && selectedTextId != null -> "Drag preview to move text"
+                    activeTab == PhotoTab.STICKERS && selectedShapeId != null -> "Drag preview to move sticker"
                     else -> "Hold preview for Before/After"
                 },
                 color = StudioColors.TextMuted,
@@ -311,7 +363,12 @@ fun StudioPhotoEditorScreen(
                             Text(activeLut?.title?.take(10) ?: "Import .cube", fontSize = 11.sp, color = StudioColors.Cyan)
                         }
                         if (activeLut != null) {
-                            Text("✕", color = StudioColors.Danger, fontSize = 12.sp, modifier = Modifier.clickable { activeLut = null }.padding(horizontal = 4.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear LUT",
+                                tint = StudioColors.Danger,
+                                modifier = Modifier.size(18.dp).clickable { activeLut = null }.padding(2.dp)
+                            )
                         }
                         FilterPreset.values().forEach { fp ->
                             FilterChip(
@@ -336,8 +393,17 @@ fun StudioPhotoEditorScreen(
                 }
                 PhotoTab.ADJUST -> {
                     var pIdx by remember { mutableIntStateOf(0) }
-                    val labels = listOf("Brightness", "Exposure", "Contrast", "Shadows", "Highlights", "Saturation", "Warmth", "Tint", "Hue", "Fade", "Vignette", "Clarity")
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val labels = listOf("Brightness", "Exposure", "Contrast", "Shadows", "Highlights", "Saturation", "Warmth", "Tint", "Hue", "Fade", "Vignette", "Focus Blur", "Clarity")
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilterChip(
+                            selected = showHistogram,
+                            onClick = { StudioHaptics.tap(context); showHistogram = !showHistogram },
+                            label = { Text("Histogram", fontSize = 10.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = StudioColors.CyanSoftBg,
+                                selectedLabelColor = StudioColors.Cyan
+                            )
+                        )
                         labels.forEachIndexed { idx, lbl ->
                             FilterChip(
                                 selected = pIdx == idx,
@@ -358,6 +424,7 @@ fun StudioPhotoEditorScreen(
                         8 -> adjust.hueDeg
                         9 -> adjust.fade
                         10 -> adjust.vignette
+                        11 -> adjust.focusBlur
                         else -> adjust.clarity
                     }
                     val range = when {
@@ -380,6 +447,7 @@ fun StudioPhotoEditorScreen(
                                 8 -> adjust.copy(hueDeg = nv)
                                 9 -> adjust.copy(fade = nv)
                                 10 -> adjust.copy(vignette = nv)
+                                11 -> adjust.copy(focusBlur = nv)
                                 else -> adjust.copy(clarity = nv)
                             }
                         },
@@ -506,6 +574,52 @@ fun StudioPhotoEditorScreen(
                         }
                     }
                 }
+                PhotoTab.STICKERS -> {
+                    val sel = shapeLayers.firstOrNull { it.id == selectedShapeId }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PhotoShapeKind.values().forEach { kind ->
+                            FilterChip(
+                                selected = sel?.kind == kind,
+                                onClick = {
+                                    StudioHaptics.tap(context)
+                                    val layer = PhotoShapeLayer(kind = kind)
+                                    shapeLayers = shapeLayers + layer
+                                    selectedShapeId = layer.id
+                                },
+                                label = { Text(kind.label, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    if (sel != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            listOf(StudioColors.Cyan, StudioColors.Danger, StudioColors.Amber, Color.White, StudioColors.Violet, StudioColors.Emerald).forEach { col ->
+                                val argb = col.toArgb()
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(col)
+                                        .border(if (sel.colorArgb == argb) 2.dp else 1.dp, Color.White, CircleShape)
+                                        .clickable {
+                                            StudioHaptics.tap(context)
+                                            shapeLayers = shapeLayers.map { if (it.id == sel.id) it.copy(colorArgb = argb) else it }
+                                        }
+                                )
+                            }
+                            Slider(
+                                value = sel.sizeRatio,
+                                onValueChange = { sr -> shapeLayers = shapeLayers.map { if (it.id == sel.id) it.copy(sizeRatio = sr) else it } },
+                                valueRange = 0.08f..0.42f,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = {
+                                StudioHaptics.heavy(context)
+                                shapeLayers = shapeLayers.filterNot { it.id == sel.id }
+                                selectedShapeId = shapeLayers.lastOrNull()?.id
+                            }) { Text("Del", color = StudioColors.Danger, fontSize = 11.sp) }
+                        }
+                    }
+                }
                 PhotoTab.CUTOUT -> {
                     val strokeOpts = listOf(
                         Triple("None", 0, android.graphics.Color.TRANSPARENT),
@@ -629,6 +743,7 @@ fun StudioPhotoEditorScreen(
                 PhotoTab.CROP to Icons.Rounded.CropRotate,
                 PhotoTab.FRAME to Icons.Rounded.FilterFrames,
                 PhotoTab.TEXT to Icons.Rounded.TextFields,
+                PhotoTab.STICKERS to Icons.Rounded.Category,
                 PhotoTab.CUTOUT to Icons.Rounded.ContentCut,
                 PhotoTab.DRAW to Icons.Rounded.Brush,
                 PhotoTab.EXPORT to Icons.Rounded.SaveAlt
@@ -671,7 +786,8 @@ private fun renderPhotoComposite(
     lutIntensity: Float,
     adjust: PhotoAdjustState,
     frame: PhotoFrameConfig,
-    texts: List<PhotoTextLayer>
+    texts: List<PhotoTextLayer>,
+    shapes: List<PhotoShapeLayer>
 ): Bitmap {
     val src = if (kotlin.math.abs(adjust.straightenDeg) > 0.3f) {
         rotateBitmap(raw, StudioPhotoMath.clampStraighten(adjust.straightenDeg))
@@ -750,6 +866,28 @@ private fun renderPhotoComposite(
         out.setPixels(px, 0, w, 0, 0, w, h)
     }
 
+    // Real Selective Focus Blur (sharp center circle + soft downscaled background blur)
+    if (adjust.focusBlur > 0.04f) {
+        val factor = (4 + (adjust.focusBlur * 18f).toInt()).coerceIn(4, 24)
+        val sw = (out.width / factor).coerceAtLeast(8)
+        val sh = (out.height / factor).coerceAtLeast(8)
+        val small = Bitmap.createScaledBitmap(out, sw, sh, true)
+        val blurred = Bitmap.createScaledBitmap(small, out.width, out.height, true)
+        small.recycle()
+        val sharpCopy = out.copy(Bitmap.Config.ARGB_8888, false)
+        canvas.drawBitmap(blurred, 0f, 0f, null)
+        blurred.recycle()
+        val focusRadius = minSide * (0.48f - adjust.focusBlur * 0.16f).coerceIn(0.24f, 0.50f)
+        val clipCircle = AndroidPath().apply {
+            addCircle(out.width / 2f, out.height / 2f, focusRadius, AndroidPath.Direction.CW)
+        }
+        canvas.save()
+        canvas.clipPath(clipCircle)
+        canvas.drawBitmap(sharpCopy, 0f, 0f, null)
+        canvas.restore()
+        sharpCopy.recycle()
+    }
+
     // Real Radial Vignette
     if (adjust.vignette > 0.02f) {
         val vigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -766,6 +904,44 @@ private fun renderPhotoComposite(
     }
 
     if (cornerPx > 0.5f) canvas.restore()
+
+    // Vector Stickers / Shapes / Creator CTA Badges baked identically into preview & export
+    shapes.forEach { sh ->
+        val sz = (sh.sizeRatio * minSide).coerceAtLeast(24f)
+        val cx = sh.xNorm * out.width
+        val cy = sh.yNorm * out.height
+        val sPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = sh.colorArgb; style = Paint.Style.FILL }
+        when (sh.kind) {
+            PhotoShapeKind.CIRCLE -> canvas.drawCircle(cx, cy, sz / 2f, sPaint)
+            PhotoShapeKind.BOX -> canvas.drawRoundRect(RectF(cx - sz / 2f, cy - sz / 2f, cx + sz / 2f, cy + sz / 2f), sz * 0.18f, sz * 0.18f, sPaint)
+            PhotoShapeKind.STAR -> {
+                val starPath = AndroidPath()
+                val outer = sz / 2f
+                val inner = outer * 0.45f
+                for (i in 0 until 10) {
+                    val ang = Math.toRadians((i * 36.0) - 90.0)
+                    val rad = if (i % 2 == 0) outer else inner
+                    val px = cx + (kotlin.math.cos(ang) * rad).toFloat()
+                    val py = cy + (kotlin.math.sin(ang) * rad).toFloat()
+                    if (i == 0) starPath.moveTo(px, py) else starPath.lineTo(px, py)
+                }
+                starPath.close()
+                canvas.drawPath(starPath, sPaint)
+            }
+            PhotoShapeKind.BADGE_SUB, PhotoShapeKind.BADGE_NEW, PhotoShapeKind.BADGE_PRO -> {
+                val bw = sz * 1.45f
+                val bh = sz * 0.62f
+                canvas.drawRoundRect(RectF(cx - bw / 2f, cy - bh / 2f, cx + bw / 2f, cy + bh / 2f), bh * 0.35f, bh * 0.35f, sPaint)
+                val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = if (sh.colorArgb == android.graphics.Color.WHITE) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                    textSize = bh * 0.48f
+                    typeface = Typeface.DEFAULT_BOLD
+                    textAlign = Paint.Align.CENTER
+                }
+                canvas.drawText(sh.kind.label, cx, cy + bh * 0.17f, labelPaint)
+            }
+        }
+    }
 
     // Text Layers baked identically into preview & export (with optional Outline Stroke!)
     texts.forEach { t ->
