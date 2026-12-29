@@ -11,6 +11,7 @@
 
 # ML Kit Selfie Segmentation (v10.0.29 offline Remove BG)
 -keep class com.google.mlkit.vision.segmentation.selfie.** { *; }
+-keep class com.google.mlkit.vision.face.** { *; }
 -keep class com.google.mlkit.vision.segmentation.** { *; }
 -keep class com.google.mlkit.vision.common.** { *; }
 -keep class com.google.mlkit.common.** { *; }
