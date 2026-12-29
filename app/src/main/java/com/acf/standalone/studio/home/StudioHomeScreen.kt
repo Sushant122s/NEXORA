@@ -50,6 +50,7 @@ fun StudioHomeScreen(
     onOpenVideoPicker: () -> Unit,
     onOpenPhotoPicker: () -> Unit,
     onOpenCollage: () -> Unit = {},
+    onOpenTemplates: () -> Unit = {},
     onOpenDraft: (uri: String, label: String) -> Unit,
     onNavigate: (StudioDestination) -> Unit
 ) {
@@ -244,7 +245,17 @@ fun StudioHomeScreen(
                         onOpenCollage()
                     }
                 )
-                Spacer(modifier = Modifier.weight(1f))
+                StudioModuleTile(
+                    icon = Icons.Rounded.Dashboard,
+                    title = "Templates",
+                    subtitle = "YT Thumb, Reel, Poster",
+                    accent = StudioColors.Violet,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        StudioHaptics.tap(context)
+                        onOpenTemplates()
+                    }
+                )
             }
         }
 

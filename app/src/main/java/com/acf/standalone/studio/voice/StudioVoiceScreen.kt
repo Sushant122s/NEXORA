@@ -35,6 +35,10 @@ import androidx.core.content.FileProvider
 import com.acf.standalone.studio.core.StudioHaptics
 import com.acf.standalone.studio.core.StudioShare
 import com.acf.standalone.studio.theme.StudioColors
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
@@ -64,7 +68,7 @@ fun StudioVoiceScreen(context: Context) {
                 .border(1.dp, StudioColors.BorderHairline, RoundedCornerShape(14.dp))
                 .padding(4.dp)
         ) {
-            listOf(0 to "Text → Audio", 1 to "Audio → Text").forEach { (idx, label) ->
+            listOf(0 to "Text → Audio", 1 to "Audio → Text", 2 to "Extract M4A").forEach { (idx, label) ->
                 val sel = tab == idx
                 Box(
                     modifier = Modifier
@@ -81,17 +85,18 @@ fun StudioVoiceScreen(context: Context) {
                     Text(
                         label,
                         color = if (sel) StudioColors.BgObsidian else StudioColors.TextSecondary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                 }
             }
         }
 
-        if (tab == 0) {
-            TextToAudioPanel(context)
-        } else {
-            AudioToTextPanel(context)
+        when (tab) {
+            0 -> TextToAudioPanel(context)
+            1 -> AudioToTextPanel(context)
+            else -> ExtractAudioFromVideoPanel(context)
         }
     }
 }
@@ -390,5 +395,87 @@ private fun AudioToTextPanel(context: Context) {
             color = StudioColors.TextMuted,
             fontSize = 11.sp
         )
+    }
+}
+
+
+@Composable
+private fun ExtractAudioFromVideoPanel(context: Context) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var extractedFile by remember { mutableStateOf<File?>(null) }
+    var statusText by remember { mutableStateOf("Pick any video file to extract its lossless .m4a audio track.") }
+
+    val videoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            busy = true
+            statusText = "Extracting audio track..."
+            scope.launch {
+                val res = withContext(Dispatchers.IO) { StudioAudioExtractor.extractAudioToM4a(context, uri) }
+                busy = false
+                res.onSuccess { file ->
+                    extractedFile = file
+                    statusText = "Extracted: ${file.name} (${file.length() / 1024} KB)"
+                    StudioHaptics.heavy(context)
+                    Toast.makeText(context, "Audio extracted!", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    statusText = err.localizedMessage ?: "Extraction failed."
+                    Toast.makeText(context, statusText, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Button(
+            enabled = !busy,
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Cyan, contentColor = StudioColors.BgObsidian),
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            onClick = {
+                StudioHaptics.tap(context)
+                videoPicker.launch(arrayOf("video/*"))
+            }
+        ) {
+            Icon(Icons.Rounded.Audiotrack, null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(if (busy) "Extracting..." else "Select Video & Extract M4A", fontWeight = FontWeight.Bold)
+        }
+        Text(statusText, color = StudioColors.TextSecondary, fontSize = 12.sp)
+        extractedFile?.let { f ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(StudioColors.CyanSoftBg)
+                    .border(1.dp, StudioColors.Cyan.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(f.name, color = StudioColors.Cyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Row {
+                    IconButton(onClick = {
+                        runCatching {
+                            MediaPlayer().apply {
+                                setDataSource(f.absolutePath)
+                                prepare()
+                                start()
+                                setOnCompletionListener { release() }
+                            }
+                        }
+                    }) { Icon(Icons.Rounded.VolumeUp, null, tint = StudioColors.Cyan) }
+                    IconButton(onClick = {
+                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
+                        StudioShare.shareMedia(context, uri, "audio/mp4", "Share Extracted Audio")
+                    }) { Icon(Icons.Rounded.Share, null, tint = StudioColors.Cyan) }
+                }
+            }
+        }
     }
 }
