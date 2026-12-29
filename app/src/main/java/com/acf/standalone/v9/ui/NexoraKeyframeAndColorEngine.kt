@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import com.acf.standalone.v9.engine.NexoraV9KeyframeTrack
+import com.acf.standalone.v9.engine.V9EasingType
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -28,15 +30,18 @@ data class EvaluatedTransform(
 
 object NexoraKeyframeEngine {
 
-    private fun applyEasing(t: Float, easing: KeyframeEasing): Float {
-        val u = t.coerceIn(0f, 1f)
-        return when (easing) {
-            KeyframeEasing.LINEAR -> u
-            KeyframeEasing.EASE_IN -> u * u
-            KeyframeEasing.EASE_OUT -> 1f - (1f - u) * (1f - u)
-            KeyframeEasing.EASE_IN_OUT -> u * u * (3f - 2f * u)
-        }
+    /** Single source of truth: delegates all curve math to [NexoraV9KeyframeTrack]. */
+    fun toV9Easing(easing: KeyframeEasing): V9EasingType = when (easing) {
+        KeyframeEasing.LINEAR -> V9EasingType.LINEAR
+        KeyframeEasing.EASE_IN -> V9EasingType.EASE_IN
+        KeyframeEasing.EASE_OUT -> V9EasingType.EASE_OUT
+        KeyframeEasing.EASE_IN_OUT -> V9EasingType.EASE_IN_OUT
+        KeyframeEasing.BEZIER_SMOOTH -> V9EasingType.BEZIER_SMOOTH
+        KeyframeEasing.BOUNCE_OUT -> V9EasingType.BOUNCE_OUT
     }
+
+    fun applyEasing(t: Float, easing: KeyframeEasing): Float =
+        NexoraV9KeyframeTrack.applyEasing(t.coerceIn(0f, 1f), toV9Easing(easing))
 
     private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 

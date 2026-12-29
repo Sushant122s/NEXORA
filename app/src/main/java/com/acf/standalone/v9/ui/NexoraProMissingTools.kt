@@ -106,6 +106,7 @@ data class ClipProExtras(
 @Composable
 fun NexoraMaskPreviewOverlay(
     mask: ClipMaskConfig,
+    showGuide: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     if (mask.shape == NexoraMaskShape.NONE) return
@@ -138,8 +139,25 @@ fun NexoraMaskPreviewOverlay(
             }
         }
         val op = if (mask.invert) ClipOp.Intersect else ClipOp.Difference
+        val featherAlpha = (0.88f - (mask.feather.coerceIn(0f, 1f) * 0.25f)).coerceIn(0.55f, 0.92f)
         clipPath(path, clipOp = op) {
-            drawRect(Color.Black.copy(alpha = 0.88f))
+            drawRect(Color.Black.copy(alpha = featherAlpha))
+        }
+        if (showGuide) {
+            val dash = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+            drawPath(
+                path = path,
+                color = Color(0xFFFACC15),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f, pathEffect = dash)
+            )
+            // Visual feather softness halo when feather > 0
+            if (mask.feather > 0.02f) {
+                drawPath(
+                    path = path,
+                    color = Color(0xFFFACC15).copy(alpha = 0.28f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 4f + mask.feather * 26f)
+                )
+            }
         }
     }
 }
@@ -199,6 +217,10 @@ fun NexoraProToolsPanel(
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.clickable { onUpdate(extras.copy(mask = extras.mask.copy(invert = !extras.mask.invert))) }.padding(start = 6.dp)
                         )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Feather ${(extras.mask.feather * 100).toInt()}%", color = Color(0xFFCBD5E1), fontSize = 10.sp, modifier = Modifier.width(74.dp))
+                        Slider(value = extras.mask.feather, onValueChange = { onUpdate(extras.copy(mask = extras.mask.copy(feather = it))) }, valueRange = 0f..1f, modifier = Modifier.weight(1f))
                     }
                 }
             }

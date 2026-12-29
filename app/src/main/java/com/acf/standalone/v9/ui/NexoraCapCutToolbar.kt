@@ -77,6 +77,9 @@ fun NexoraCapCutToolbar(
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
             val items: List<Pair<String, String>> = when (mode) {
+                // CANONICAL SINGLE-HOME ARCHITECTURE:
+                // Every global add/look/canvas tool lives ONCE in ROOT.
+                // Selecting a clip/layer shows ONLY tools specific to that selected object.
                 CapCutToolbarTab.ROOT -> listOf(
                     "✂" to "Edit",
                     "♪" to "Audio",
@@ -88,7 +91,8 @@ fun NexoraCapCutToolbar(
                     "▣" to "Overlay",
                     "▤" to "Captions",
                     "▢" to "Ratio",
-                    "▨" to "Background"
+                    "▨" to "Background",
+                    "⚑" to "Markers"
                 )
                 CapCutToolbarTab.VIDEO -> listOf(
                     "][" to "Split",
@@ -97,24 +101,20 @@ fun NexoraCapCutToolbar(
                     "♪" to "Volume",
                     "◎" to "Speed",
                     "▣" to "Animations",
-                    "◌" to "Filters",
-                    "sliders" to "Adjust",
+                    "∿" to "Graphs",
                     "⌗" to "Crop",
-                    "❐" to "Duplicate",
-                    "☆" to "Effects",
-                    "◐" to "Opacity",
                     "⊞" to "Transform",
-                    "⇄" to "Replace",
-                    "⧉" to "Overlay",
+                    "◐" to "Opacity",
                     "◎" to "Mask",
                     "✦" to "Cutout BG",
+                    "◧" to "Chroma",
+                    "❐" to "Duplicate",
+                    "⇄" to "Replace",
                     "❚❚" to "Freeze",
                     "↺" to "Reverse",
                     "⇕" to "Stabilize",
                     "⚑" to "Beats",
                     "♫" to "Extract",
-                    "∿" to "Reduce noise",
-                    "◎" to "Enhance voice",
                     "≈" to "Audio fx",
                     "⎌" to "Unlink"
                 )
@@ -128,15 +128,16 @@ fun NexoraCapCutToolbar(
                     "❐" to "Duplicate",
                     "⚑" to "Beats",
                     "≈" to "Audio fx",
-                    "∿" to "Reduce noise",
                     "⇕" to "Tracks"
                 )
                 CapCutToolbarTab.TEXT -> listOf(
                     "A+" to "Add text",
-                    "☺" to "Stickers",
+                    "✎" to "Edit text",
+                    "Aa" to "Style",
+                    "▣" to "Text Anim",
+                    "🗑" to "Delete",
                     "✎" to "Draw",
                     "♪" to "Text to audio",
-                    "▤" to "Captions",
                     "✦" to "AI Helper"
                 )
                 CapCutToolbarTab.EFFECTS -> listOf(
@@ -149,18 +150,17 @@ fun NexoraCapCutToolbar(
                     "♪" to "Volume",
                     "◐" to "Opacity",
                     "⧉" to "Splice",
+                    "▤" to "Layer",
                     "🗑" to "Delete",
                     "▣" to "Animations",
-                    "◌" to "Filters",
-                    "sliders" to "Adjust",
                     "⌗" to "Crop",
                     "◎" to "Speed",
                     "❐" to "Duplicate",
                     "⇄" to "Replace",
                     "⇅" to "Maintrack",
-                    "▤" to "Layer",
                     "◎" to "Mask",
                     "✦" to "Cutout BG",
+                    "◧" to "Chroma",
                     "❚❚" to "Freeze",
                     "↺" to "Reverse",
                     "⇕" to "Stabilize"

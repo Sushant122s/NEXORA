@@ -1,5 +1,6 @@
 package com.acf.standalone.v9.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,8 +16,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -246,59 +250,113 @@ fun NexoraStep4SubSheets(
             val c = targetClip ?: return
             val sorted = c.keyframes.sortedBy { it.timeMs }
             val currentKf = sorted.minByOrNull { abs(it.timeMs - localClipMs) }?.takeIf { abs(it.timeMs - localClipMs) < 180L }
+                ?: sorted.lastOrNull { it.timeMs <= localClipMs }
+                ?: sorted.firstOrNull()
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Keyframes (${sorted.size}) · Pinch/drag video to animate", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            "Reset",
-                            color = Color(0xFFEF4444),
-                            fontSize = 11.sp,
-                            modifier = Modifier.clickable {
-                                onUpdateClip(c.copy(scale = 1f, offsetX = 0f, offsetY = 0f, rotationDeg = 0f, keyframes = emptyList()))
-                            }
-                        )
-                        Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onCloseSheet))
-                    }
-                }
-
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    // Prev / Next Keyframe jump
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        if (sorted.isEmpty()) "Graphs · Add keyframes (+◇) first" else "Graphs · Keyframes (${sorted.size})",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF1E2433))
                                 .clickable {
                                     sorted.lastOrNull { it.timeMs < localClipMs - 80L }?.let { onSeekLocalClipMs(it.timeMs) }
-                                }.padding(horizontal = 8.dp, vertical = 5.dp)
-                        ) { Text("◀ ◆", color = pink, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-
+                                }.padding(horizontal = 7.dp, vertical = 4.dp)
+                        ) { Text("◀ ◆", color = pink, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
                         Box(
                             modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF1E2433))
                                 .clickable {
                                     sorted.firstOrNull { it.timeMs > localClipMs + 80L }?.let { onSeekLocalClipMs(it.timeMs) }
-                                }.padding(horizontal = 8.dp, vertical = 5.dp)
-                        ) { Text("◆ ▶", color = pink, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                }.padding(horizontal = 7.dp, vertical = 4.dp)
+                        ) { Text("◆ ▶", color = pink, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                        if (sorted.isNotEmpty()) {
+                            Text(
+                                "Reset",
+                                color = Color(0xFFEF4444),
+                                fontSize = 11.sp,
+                                modifier = Modifier.clickable {
+                                    onUpdateClip(c.copy(scale = 1f, offsetX = 0f, offsetY = 0f, rotationDeg = 0f, keyframes = emptyList()))
+                                }
+                            )
+                        }
+                        Text("Done", color = cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onCloseSheet))
                     }
+                }
 
-                    // Easing curve selector for active keyframe
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        KeyframeEasing.values().forEach { ease ->
-                            val sel = currentKf?.easing == ease
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (sel) pink else Color(0xFF1E2433))
-                                    .clickable {
-                                        if (currentKf != null) {
-                                            val updated = c.keyframes.map { if (it.timeMs == currentKf.timeMs) it.copy(easing = ease) else it }
-                                            onUpdateClip(c.copy(keyframes = updated))
+                // Visual Bezier / Easing Curve Cards (driven by unified NexoraKeyframeEngine math)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    KeyframeEasing.values().forEach { ease ->
+                        val sel = currentKf?.easing == ease
+                        Column(
+                            modifier = Modifier
+                                .width(72.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (sel) Color(0xFF3B1D38) else Color(0xFF181E2B))
+                                .border(
+                                    width = if (sel) 1.5.dp else 0.75.dp,
+                                    color = if (sel) pink else Color(0xFF2E384D),
+                                    shape = RoundedCornerShape(8.dp)
+                                )
+                                .clickable {
+                                    if (currentKf != null) {
+                                        val updated = c.keyframes.map {
+                                            if (it.timeMs == currentKf.timeMs) it.copy(easing = ease) else it
                                         }
+                                        onUpdateClip(c.copy(keyframes = updated))
+                                    } else {
+                                        // Convenience: auto-create start + end keyframe if none exist so graph works right away
+                                        val ev = NexoraKeyframeEngine.evaluate(c, localClipMs)
+                                        val endMs = c.timelineDurationMs.coerceAtLeast(400L)
+                                        val kfs = listOf(
+                                            ClipKeyframe(0L, ev.scale, ev.offsetX, ev.offsetY, ev.rotationDeg, ev.opacity, ease),
+                                            ClipKeyframe(endMs, (ev.scale * 1.15f).coerceAtMost(2.5f), ev.offsetX, ev.offsetY, ev.rotationDeg, ev.opacity, ease)
+                                        )
+                                        onUpdateClip(c.copy(keyframes = kfs))
                                     }
-                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                                }
+                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color(0xFF0E131D))
                             ) {
-                                Text(ease.label, color = if (sel) Color.Black else Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                val pad = 5f
+                                val gw = (size.width - pad * 2f).coerceAtLeast(1f)
+                                val gh = (size.height - pad * 2f).coerceAtLeast(1f)
+                                drawLine(Color(0xFF273043), Offset(pad, size.height - pad), Offset(size.width - pad, pad), strokeWidth = 1f)
+                                val path = Path()
+                                val steps = 20
+                                for (i in 0..steps) {
+                                    val tx = i / steps.toFloat()
+                                    val ty = NexoraKeyframeEngine.applyEasing(tx, ease).coerceIn(0f, 1f)
+                                    val x = pad + tx * gw
+                                    val y = size.height - pad - ty * gh
+                                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                                }
+                                drawPath(path, color = if (sel) pink else cyan, style = Stroke(width = 2.5f))
+                                drawCircle(if (sel) pink else cyan, radius = 3f, center = Offset(pad, size.height - pad))
+                                drawCircle(if (sel) pink else cyan, radius = 3f, center = Offset(size.width - pad, pad))
                             }
+                            Text(
+                                text = ease.label,
+                                color = if (sel) Color.White else Color(0xFFCBD5E1),
+                                fontSize = 9.sp,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
                         }
                     }
                 }

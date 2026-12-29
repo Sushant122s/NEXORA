@@ -22,7 +22,9 @@ enum class KeyframeEasing(val label: String) {
     LINEAR("Linear"),
     EASE_IN("Ease In"),
     EASE_OUT("Ease Out"),
-    EASE_IN_OUT("Ease In-Out")
+    EASE_IN_OUT("Ease In-Out"),
+    BEZIER_SMOOTH("Smooth Bezier"),
+    BOUNCE_OUT("Bounce Out")
 }
 
 data class ClipKeyframe(
