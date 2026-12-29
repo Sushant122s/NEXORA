@@ -175,6 +175,7 @@ fun NexoraEditorScreen(
     var showExportDialog by remember { mutableStateOf(false) }
     var showGeminiChatDialog by remember { mutableStateOf(false) }
     var showProCatalogDialog by remember { mutableStateOf(false) }
+    var showCutoutStyleDialog by remember { mutableStateOf(false) }
     var exportPercent by remember { mutableIntStateOf(0) }
     var exportStatus by remember { mutableStateOf("") }
     var exportResult by remember { mutableStateOf<ExportResult?>(null) }
@@ -1457,47 +1458,7 @@ fun NexoraEditorScreen(
                             if (target == null || target.isGap) {
                                 Toast.makeText(context, "Select a video or photo clip first", Toast.LENGTH_SHORT).show()
                             } else {
-                                Toast.makeText(context, "Removing background offline (ML Kit)...", Toast.LENGTH_SHORT).show()
-                                val (_, srcPos) = clipAtTimelineMs(playheadMs)
-                                val startAt = playheadMs.coerceAtLeast(0L)
-                                scope.launch {
-                                    val frame = withContext(Dispatchers.IO) {
-                                        extractSingleFrame(context, target.uri, srcPos, target.isImage)
-                                    }
-                                    if (frame == null) {
-                                        Toast.makeText(context, "Could not decode frame for cutout", Toast.LENGTH_SHORT).show()
-                                        return@launch
-                                    }
-                                    val res = withContext(Dispatchers.IO) {
-                                        com.acf.standalone.v9.ai.NexoraOfflineBgRemover.removeBackground(
-                                            source = frame,
-                                            style = com.acf.standalone.v9.ai.BgCutoutStyle.TRANSPARENT
-                                        )
-                                    }
-                                    res.onSuccess { cutoutBmp ->
-                                        val saved = withContext(Dispatchers.IO) {
-                                            com.acf.standalone.v9.ai.NexoraOfflineBgRemover.saveCutoutPng(context, cutoutBmp)
-                                        }
-                                        saved.onSuccess { outFile ->
-                                            pushUndo()
-                                            val ov = EditorOverlayItem(
-                                                uri = Uri.fromFile(outFile),
-                                                label = "Cutout_${target.label.take(12)}",
-                                                isImage = true,
-                                                startTimelineMs = startAt,
-                                                durationMs = 3000L,
-                                                scale = 0.72f
-                                            )
-                                            overlayItems = overlayItems + ov
-                                            selectedOverlayId = ov.id
-                                            Toast.makeText(context, "Cutout PNG added as overlay & saved to Pictures/NEXORA", Toast.LENGTH_LONG).show()
-                                        }.onFailure { err ->
-                                            Toast.makeText(context, "Save failed: ${err.localizedMessage}", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }.onFailure { err ->
-                                        Toast.makeText(context, "BG removal failed: ${err.localizedMessage}", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
+                                showCutoutStyleDialog = true
                             }
                         }
                         "AI Helper", "AI emojis", "AI writer" -> {
@@ -1831,6 +1792,88 @@ fun NexoraEditorScreen(
                 }
             },
             onDismiss = { showGeminiChatDialog = false }
+        )
+    }
+
+    if (showCutoutStyleDialog) {
+        val target = selectedClip ?: activeClip
+        AlertDialog(
+            onDismissRequest = { showCutoutStyleDialog = false },
+            containerColor = Color(0xFF141923),
+            titleContentColor = Color.White,
+            title = { Text("Offline AI Background Removal", fontSize = 15.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Choose cutout style (runs 100% offline on-device with ML Kit):",
+                        color = Color(0xFF94A3B8),
+                        fontSize = 11.sp
+                    )
+                    com.acf.standalone.v9.ai.BgCutoutStyle.values().forEach { style ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF1E293B))
+                                .border(0.75.dp, cyan.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                .clickable {
+                                    showCutoutStyleDialog = false
+                                    if (target == null || target.isGap) return@clickable
+                                    Toast.makeText(context, "Removing BG (${style.label})...", Toast.LENGTH_SHORT).show()
+                                    val (_, srcPos) = clipAtTimelineMs(playheadMs)
+                                    val startAt = playheadMs.coerceAtLeast(0L)
+                                    scope.launch {
+                                        val frame = withContext(Dispatchers.IO) {
+                                            extractSingleFrame(context, target.uri, srcPos, target.isImage)
+                                        }
+                                        if (frame == null) {
+                                            Toast.makeText(context, "Could not decode frame for cutout", Toast.LENGTH_SHORT).show()
+                                            return@launch
+                                        }
+                                        val res = withContext(Dispatchers.IO) {
+                                            com.acf.standalone.v9.ai.NexoraOfflineBgRemover.removeBackground(
+                                                source = frame,
+                                                style = style
+                                            )
+                                        }
+                                        res.onSuccess { cutoutBmp ->
+                                            val saved = withContext(Dispatchers.IO) {
+                                                com.acf.standalone.v9.ai.NexoraOfflineBgRemover.saveCutoutPng(context, cutoutBmp)
+                                            }
+                                            saved.onSuccess { outFile ->
+                                                pushUndo()
+                                                val ov = EditorOverlayItem(
+                                                    uri = Uri.fromFile(outFile),
+                                                    label = "${style.label.take(8)}_${target.label.take(10)}",
+                                                    isImage = true,
+                                                    startTimelineMs = startAt,
+                                                    durationMs = 3000L,
+                                                    scale = 0.72f
+                                                )
+                                                overlayItems = overlayItems + ov
+                                                selectedOverlayId = ov.id
+                                                Toast.makeText(context, "${style.label} saved & added as overlay", Toast.LENGTH_LONG).show()
+                                            }.onFailure { err ->
+                                                Toast.makeText(context, "Save failed: ${err.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }.onFailure { err ->
+                                            Toast.makeText(context, "BG removal failed: ${err.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Text(style.label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showCutoutStyleDialog = false }) {
+                    Text("Cancel", color = Color(0xFF94A3B8))
+                }
+            }
         )
     }
 
@@ -2737,7 +2780,13 @@ private fun ColumnScope.NexoraPreviewSection(
                         }
                     }
                 }
-                if (activeAdj.vignette > 0.01f && activeClip?.isGap != true) {
+                val activeFxItems = if (hideFxTrack || activeClip?.isGap == true) emptyList()
+                else effectItems.filter { playheadMs in it.startTimelineMs..it.endTimelineMs }
+                val combinedVignette = maxOf(
+                    activeAdj.vignette,
+                    activeFxItems.firstOrNull { it.preset == EffectPreset.VIGNETTE }?.intensity ?: 0f
+                ).coerceIn(0f, 1f)
+                if (combinedVignette > 0.01f && activeClip?.isGap != true) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -2745,11 +2794,27 @@ private fun ColumnScope.NexoraPreviewSection(
                                 Brush.radialGradient(
                                     colors = listOf(
                                         Color.Transparent,
-                                        Color.Black.copy(alpha = (activeAdj.vignette * 0.85f).coerceIn(0f, 0.85f))
+                                        Color.Black.copy(alpha = (combinedVignette * 0.85f).coerceIn(0f, 0.85f))
                                     )
                                 )
                             )
                     )
+                }
+                activeFxItems.forEach { fx ->
+                    when (fx.preset) {
+                        EffectPreset.CINEMA_BARS -> {
+                            val barFrac = (0.12f * fx.intensity.coerceIn(0.3f, 1f))
+                            Box(Modifier.fillMaxWidth().fillMaxHeight(barFrac).align(Alignment.TopCenter).background(Color.Black))
+                            Box(Modifier.fillMaxWidth().fillMaxHeight(barFrac).align(Alignment.BottomCenter).background(Color.Black))
+                        }
+                        EffectPreset.SEPIA_FILM -> Box(Modifier.fillMaxSize().background(Color(0xFF704214).copy(alpha = 0.28f * fx.intensity)))
+                        EffectPreset.COOL_CYBER -> Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF06B6D4).copy(alpha = 0.20f * fx.intensity), Color(0xFF8B5CF6).copy(alpha = 0.22f * fx.intensity)))))
+                        EffectPreset.FLASH_PULSE -> Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.24f * fx.intensity)))
+                        EffectPreset.NEON_GLOW -> Box(Modifier.fillMaxSize().border((3f * fx.intensity).dp, Color(0xFF22D3EE).copy(alpha = 0.72f), RoundedCornerShape(4.dp)))
+                        EffectPreset.GLITCH -> Box(Modifier.fillMaxWidth().height(12.dp).align(Alignment.Center).offset(y = (-18).dp).background(Color(0xFF22D3EE).copy(alpha = 0.22f * fx.intensity)))
+                        EffectPreset.VHS_RETRO -> Box(Modifier.fillMaxSize().background(Color(0xFF1F2937).copy(alpha = 0.18f * fx.intensity)))
+                        else -> Unit
+                    }
                 }
                 if (playerErrorBanner != null) {
                     Box(
