@@ -36,6 +36,30 @@ data class ToolkitIdea(
 
 private const val TOOLKIT_PREFS = "nexora_v11_toolkit"
 private const val KEY_IDEAS = "ideas_json"
+private const val KEY_CHECKLIST = "checklist_json"
+
+private val DEFAULT_CHECKLIST_LABELS = listOf(
+    "Hook grabs attention in first 3 seconds",
+    "Audio clear & balanced (no clipping)",
+    "Captions readable in safe zone",
+    "1080P / 30fps or 60fps verified",
+    "Thumbnail / Cover frame selected"
+)
+
+private fun loadChecklistState(context: Context): List<Boolean> {
+    val raw = context.getSharedPreferences(TOOLKIT_PREFS, Context.MODE_PRIVATE).getString(KEY_CHECKLIST, "[]").orEmpty()
+    val parsed = runCatching {
+        val arr = JSONArray(raw)
+        List(DEFAULT_CHECKLIST_LABELS.size) { idx -> arr.optBoolean(idx, false) }
+    }.getOrNull()
+    return parsed ?: List(DEFAULT_CHECKLIST_LABELS.size) { false }
+}
+
+private fun saveChecklistState(context: Context, states: List<Boolean>) {
+    val arr = JSONArray()
+    states.forEach { arr.put(it) }
+    context.getSharedPreferences(TOOLKIT_PREFS, Context.MODE_PRIVATE).edit().putString(KEY_CHECKLIST, arr.toString()).apply()
+}
 
 private fun loadIdeas(context: Context): List<ToolkitIdea> {
     val raw = context.getSharedPreferences(TOOLKIT_PREFS, Context.MODE_PRIVATE).getString(KEY_IDEAS, "[]").orEmpty()
@@ -76,15 +100,15 @@ fun StudioCreatorToolkitScreen(
     var topic by remember { mutableStateOf("") }
     var generatedPack by remember { mutableStateOf("") }
     var showAddDialog by remember { mutableStateOf(false) }
+    var editingIdea by remember { mutableStateOf<ToolkitIdea?>(null) }
 
+    val initialChecks = remember { loadChecklistState(context) }
     val checklistItems = remember {
-        mutableStateListOf(
-            "Hook grabs attention in first 3 seconds" to false,
-            "Audio clear & balanced (no clipping)" to false,
-            "Captions readable in safe zone" to false,
-            "1080P / 30fps or 60fps verified" to false,
-            "Thumbnail / Cover frame selected" to false
-        )
+        mutableStateListOf<Pair<String, Boolean>>().apply {
+            DEFAULT_CHECKLIST_LABELS.forEachIndexed { idx, lbl ->
+                add(lbl to (initialChecks.getOrNull(idx) ?: false))
+            }
+        }
     }
 
     Column(
@@ -236,10 +260,18 @@ fun StudioCreatorToolkitScreen(
                         Text(idea.script, color = StudioColors.TextSecondary, fontSize = 12.sp, maxLines = 3)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Text("Edit", color = StudioColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
+                            StudioHaptics.tap(context)
+                            editingIdea = idea
+                        })
                         Text("Copy", color = StudioColors.Cyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             cm.setPrimaryClip(ClipData.newPlainText(idea.title, "${idea.title}\n\n${idea.script}"))
                             Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                        })
+                        Text("Share", color = StudioColors.Emerald, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
+                            StudioHaptics.tap(context)
+                            StudioShare.shareText(context, "${idea.title}\n\n${idea.script}")
                         })
                         Text("Delete", color = StudioColors.Danger, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
                             val updated = ideas.filterNot { it.id == idea.id }
@@ -253,7 +285,22 @@ fun StudioCreatorToolkitScreen(
         }
 
         // Pre-Publish Checklist
-        Text("Pre-Publish Checklist", style = MaterialTheme.typography.titleSmall, color = StudioColors.TextSecondary)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Pre-Publish Checklist", style = MaterialTheme.typography.titleSmall, color = StudioColors.TextSecondary)
+            if (checklistItems.any { it.second }) {
+                Text(
+                    "Reset",
+                    color = StudioColors.Cyan,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable {
+                        StudioHaptics.tap(context)
+                        DEFAULT_CHECKLIST_LABELS.forEachIndexed { idx, lbl -> checklistItems[idx] = lbl to false }
+                        saveChecklistState(context, checklistItems.map { it.second })
+                    }
+                )
+            }
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -269,15 +316,22 @@ fun StudioCreatorToolkitScreen(
                         .clickable {
                             StudioHaptics.tick(context)
                             checklistItems[idx] = label to !checked
+                            saveChecklistState(context, checklistItems.map { it.second })
                         }
                         .padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Checkbox(
                         checked = checked,
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = StudioColors.Cyan,
+                            checkmarkColor = StudioColors.BgObsidian,
+                            uncheckedColor = StudioColors.TextMuted
+                        ),
                         onCheckedChange = {
                             StudioHaptics.tick(context)
                             checklistItems[idx] = label to it
+                            saveChecklistState(context, checklistItems.map { it.second })
                         }
                     )
                     Text(label, color = if (checked) StudioColors.Emerald else StudioColors.TextSecondary, fontSize = 12.sp)
@@ -287,13 +341,14 @@ fun StudioCreatorToolkitScreen(
         Spacer(Modifier.height(12.dp))
     }
 
-    if (showAddDialog) {
-        var title by remember { mutableStateOf("") }
-        var script by remember { mutableStateOf("") }
+    if (showAddDialog || editingIdea != null) {
+        val editing = editingIdea
+        var title by remember(editing) { mutableStateOf(editing?.title.orEmpty()) }
+        var script by remember(editing) { mutableStateOf(editing?.script.orEmpty()) }
         AlertDialog(
-            onDismissRequest = { showAddDialog = false },
+            onDismissRequest = { showAddDialog = false; editingIdea = null },
             containerColor = StudioColors.SurfaceCard,
-            title = { Text("New Video Idea", color = StudioColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            title = { Text(if (editing != null) "Edit Video Idea" else "New Video Idea", color = StudioColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title / Hook") }, singleLine = true)
@@ -305,16 +360,21 @@ fun StudioCreatorToolkitScreen(
                     enabled = title.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Cyan, contentColor = StudioColors.BgObsidian),
                     onClick = {
-                        val updated = listOf(ToolkitIdea(java.util.UUID.randomUUID().toString(), title.trim(), script.trim())) + ideas
+                        val updated = if (editing != null) {
+                            ideas.map { if (it.id == editing.id) it.copy(title = title.trim(), script = script.trim()) else it }
+                        } else {
+                            listOf(ToolkitIdea(java.util.UUID.randomUUID().toString(), title.trim(), script.trim())) + ideas
+                        }
                         ideas = updated
                         saveIdeas(context, updated)
                         showAddDialog = false
+                        editingIdea = null
                         StudioHaptics.heavy(context)
                     }
                 ) { Text("Save", fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) { Text("Cancel", color = StudioColors.TextMuted) }
+                TextButton(onClick = { showAddDialog = false; editingIdea = null }) { Text("Cancel", color = StudioColors.TextMuted) }
             }
         )
     }

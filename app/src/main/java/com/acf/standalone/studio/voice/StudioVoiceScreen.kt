@@ -269,6 +269,7 @@ private fun TextToAudioPanel(context: Context) {
                 }
             }
         }
+        SavedAudioLibrarySection(context = context, subFolder = "NEXORA_Voice", mime = "audio/wav", refreshKey = savedFile?.absolutePath.orEmpty())
     }
 }
 
@@ -474,6 +475,59 @@ private fun ExtractAudioFromVideoPanel(context: Context) {
                         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
                         StudioShare.shareMedia(context, uri, "audio/mp4", "Share Extracted Audio")
                     }) { Icon(Icons.Rounded.Share, null, tint = StudioColors.Cyan) }
+                }
+            }
+        }
+        SavedAudioLibrarySection(context = context, subFolder = "NEXORA_Audio", mime = "audio/mp4", refreshKey = extractedFile?.absolutePath.orEmpty())
+    }
+}
+
+@Composable
+private fun SavedAudioLibrarySection(context: Context, subFolder: String, mime: String, refreshKey: String) {
+    var version by remember { mutableIntStateOf(0) }
+    val files = remember(refreshKey, version) {
+        val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC), subFolder)
+        dir.listFiles()?.filter { it.isFile && it.length() > 0L }?.sortedByDescending { it.lastModified() }?.take(8).orEmpty()
+    }
+    if (files.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Saved Files (${files.size})", color = StudioColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        files.forEach { f ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(StudioColors.SurfaceCard)
+                    .border(1.dp, StudioColors.BorderHairline, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(f.name, color = StudioColors.TextPrimary, fontSize = 11.sp, maxLines = 1)
+                    Text("${(f.length() / 1024).coerceAtLeast(1)} KB", color = StudioColors.TextMuted, fontSize = 10.sp)
+                }
+                Row {
+                    IconButton(onClick = {
+                        StudioHaptics.tap(context)
+                        runCatching {
+                            MediaPlayer().apply {
+                                setDataSource(f.absolutePath)
+                                prepare()
+                                start()
+                                setOnCompletionListener { release() }
+                            }
+                        }
+                    }) { Icon(Icons.Rounded.PlayArrow, "Play", tint = StudioColors.Cyan, modifier = Modifier.size(18.dp)) }
+                    IconButton(onClick = {
+                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
+                        StudioShare.shareMedia(context, uri, mime, "Share Audio")
+                    }) { Icon(Icons.Rounded.Share, "Share", tint = StudioColors.Emerald, modifier = Modifier.size(17.dp)) }
+                    IconButton(onClick = {
+                        StudioHaptics.heavy(context)
+                        runCatching { f.delete() }
+                        version++
+                    }) { Icon(Icons.Rounded.DeleteOutline, "Delete", tint = StudioColors.Danger, modifier = Modifier.size(17.dp)) }
                 }
             }
         }

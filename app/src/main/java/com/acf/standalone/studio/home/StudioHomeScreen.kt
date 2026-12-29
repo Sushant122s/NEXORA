@@ -170,7 +170,7 @@ fun StudioHomeScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        "Multi-track timeline, FX, captions, AI cutout & HD export",
+                        "Timeline, FX, captions, cutout & HD export",
                         color = StudioColors.TextSecondary,
                         fontSize = 12.sp
                     )

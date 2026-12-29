@@ -21,9 +21,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.acf.standalone.studio.core.StudioHaptics
+import com.acf.standalone.studio.core.StudioShare
 import com.acf.standalone.studio.theme.StudioColors
 import com.acf.standalone.v9.engine.NexoraV9AiConfig
 import kotlinx.coroutines.Dispatchers
@@ -36,19 +39,74 @@ import java.net.URL
 
 data class AiMessage(val isUser: Boolean, val text: String, val isError: Boolean = false)
 
+private const val AI_CHAT_PREFS = "nexora_v11_ai_chat"
+private const val KEY_CHAT_HISTORY = "messages_json"
+private const val MAX_PERSISTED_MESSAGES = 40
+private const val MAX_CONTEXT_TURNS = 12
+
+private fun loadAiHistory(context: Context): List<AiMessage> {
+    val raw = context.getSharedPreferences(AI_CHAT_PREFS, Context.MODE_PRIVATE).getString(KEY_CHAT_HISTORY, "[]").orEmpty()
+    return runCatching {
+        val arr = JSONArray(raw)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val txt = o.optString("text")
+                if (txt.isNotBlank()) add(AiMessage(o.optBoolean("isUser"), txt, o.optBoolean("isError")))
+            }
+        }
+    }.getOrDefault(emptyList())
+}
+
+private fun saveAiHistory(context: Context, list: List<AiMessage>) {
+    val arr = JSONArray()
+    list.takeLast(MAX_PERSISTED_MESSAGES).forEach {
+        arr.put(JSONObject().apply {
+            put("isUser", it.isUser)
+            put("text", it.text)
+            put("isError", it.isError)
+        })
+    }
+    context.getSharedPreferences(AI_CHAT_PREFS, Context.MODE_PRIVATE).edit().putString(KEY_CHAT_HISTORY, arr.toString()).apply()
+}
+
+internal fun buildGeminiContentsJson(history: List<AiMessage>, newUserPrompt: String): JSONArray {
+    val arr = JSONArray()
+    history.filterNot { it.isError }.takeLast(MAX_CONTEXT_TURNS).forEach { msg ->
+        arr.put(JSONObject().apply {
+            put("role", if (msg.isUser) "user" else "model")
+            put("parts", JSONArray().put(JSONObject().put("text", msg.text)))
+        })
+    }
+    arr.put(JSONObject().apply {
+        put("role", "user")
+        put("parts", JSONArray().put(JSONObject().put("text", newUserPrompt)))
+    })
+    return arr
+}
+
 /**
  * Clean full-screen AI SUSHANT chat powered by the existing KeyVault-encrypted Gemini backend.
- * Zero plaintext key storage, Hindi/English ready, Copy / Retry / Clear.
+ * Zero plaintext key storage, multi-turn memory, persistent history, Hindi/English ready, Copy / Share / Retry / Clear.
  */
 @Composable
 fun StudioAiSushantScreen(context: Context, initialPrompt: String = "") {
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
-    var messages by remember { mutableStateOf<List<AiMessage>>(emptyList()) }
+    var messages by remember { mutableStateOf(loadAiHistory(context)) }
     var input by remember { mutableStateOf(initialPrompt) }
     var busy by remember { mutableStateOf(false) }
     var showKeyDialog by remember { mutableStateOf(false) }
     var hasKey by remember { mutableStateOf(NexoraV9AiConfig.getApiKey(context).isNotEmpty()) }
+
+    LaunchedEffect(initialPrompt) {
+        if (initialPrompt.isNotBlank()) input = initialPrompt
+    }
+
+    fun updateMessages(next: List<AiMessage>) {
+        messages = next
+        saveAiHistory(context, next)
+    }
 
     fun sendMessage(promptText: String) {
         val clean = promptText.trim()
@@ -59,24 +117,27 @@ fun StudioAiSushantScreen(context: Context, initialPrompt: String = "") {
             return
         }
         StudioHaptics.tap(context)
-        messages = messages + AiMessage(isUser = true, text = clean)
+        val priorHistory = messages
+        updateMessages(messages + AiMessage(isUser = true, text = clean))
         input = ""
         busy = true
         val model = NexoraV9AiConfig.getModel(context)
         scope.launch {
             listState.animateScrollToItem((messages.size - 1).coerceAtLeast(0))
             val res = withContext(Dispatchers.IO) {
-                callGemini(apiKey, model, clean)
+                callGemini(apiKey, model, priorHistory, clean)
             }
             busy = false
             res.onSuccess { reply ->
                 StudioHaptics.tick(context)
-                messages = messages + AiMessage(isUser = false, text = reply)
+                updateMessages(messages + AiMessage(isUser = false, text = reply))
             }.onFailure { err ->
-                messages = messages + AiMessage(
-                    isUser = false,
-                    text = err.localizedMessage ?: "Gemini request failed. Check key & internet.",
-                    isError = true
+                updateMessages(
+                    messages + AiMessage(
+                        isUser = false,
+                        text = err.localizedMessage ?: "Gemini request failed. Check key & internet.",
+                        isError = true
+                    )
                 )
             }
             listState.animateScrollToItem((messages.size - 1).coerceAtLeast(0))
@@ -87,6 +148,7 @@ fun StudioAiSushantScreen(context: Context, initialPrompt: String = "") {
         modifier = Modifier
             .fillMaxSize()
             .background(StudioColors.BgObsidian)
+            .imePadding()
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         // Header
@@ -118,7 +180,7 @@ fun StudioAiSushantScreen(context: Context, initialPrompt: String = "") {
                 IconButton(onClick = { StudioHaptics.tap(context); showKeyDialog = true }) {
                     Icon(Icons.Rounded.Key, contentDescription = "API Key", tint = StudioColors.Cyan)
                 }
-                IconButton(onClick = { StudioHaptics.tap(context); messages = emptyList() }) {
+                IconButton(onClick = { StudioHaptics.tap(context); updateMessages(emptyList()) }) {
                     Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear", tint = StudioColors.TextMuted)
                 }
             }
@@ -211,6 +273,18 @@ fun StudioAiSushantScreen(context: Context, initialPrompt: String = "") {
                                             Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
                                         }
                                     )
+                                    if (!msg.isError) {
+                                        Text(
+                                            "Share",
+                                            color = StudioColors.Emerald,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.clickable {
+                                                StudioHaptics.tap(context)
+                                                StudioShare.shareText(context, msg.text)
+                                            }
+                                        )
+                                    }
                                     if (msg.isError && idx > 0) {
                                         Text(
                                             "Retry",
@@ -275,6 +349,7 @@ fun StudioAiSushantScreen(context: Context, initialPrompt: String = "") {
 
     if (showKeyDialog) {
         var keyDraft by remember { mutableStateOf("") }
+        var showKeyText by remember { mutableStateOf(false) }
         var modelDraft by remember { mutableStateOf(NexoraV9AiConfig.getModel(context)) }
         AlertDialog(
             onDismissRequest = { showKeyDialog = false },
@@ -292,6 +367,16 @@ fun StudioAiSushantScreen(context: Context, initialPrompt: String = "") {
                         onValueChange = { keyDraft = it },
                         label = { Text("New Gemini API Key") },
                         singleLine = true,
+                        visualTransformation = if (showKeyText) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showKeyText = !showKeyText }) {
+                                Icon(
+                                    if (showKeyText) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = if (showKeyText) "Hide key" else "Show key",
+                                    tint = StudioColors.TextMuted
+                                )
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
@@ -326,7 +411,7 @@ fun StudioAiSushantScreen(context: Context, initialPrompt: String = "") {
     }
 }
 
-private fun callGemini(apiKey: String, model: String, prompt: String): Result<String> = runCatching {
+private fun callGemini(apiKey: String, model: String, history: List<AiMessage>, prompt: String): Result<String> = runCatching {
     val cleanModel = model.ifBlank { NexoraV9AiConfig.DEFAULT_MODEL }
     val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent")
     val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -338,9 +423,19 @@ private fun callGemini(apiKey: String, model: String, prompt: String): Result<St
         setRequestProperty("x-goog-api-key", apiKey)
     }
     val payload = JSONObject().apply {
-        put("contents", JSONArray().put(JSONObject().apply {
-            put("parts", JSONArray().put(JSONObject().put("text", prompt)))
-        }))
+        put(
+            "systemInstruction",
+            JSONObject().put(
+                "parts",
+                JSONArray().put(
+                    JSONObject().put(
+                        "text",
+                        "You are SUSHANT AI, the built-in creator assistant inside NEXORA AI video & photo editor. Give concise, practical answers in Hindi or English matching the user's language."
+                    )
+                )
+            )
+        )
+        put("contents", buildGeminiContentsJson(history, prompt))
     }
     conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
     val code = conn.responseCode
