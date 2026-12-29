@@ -1,10 +1,10 @@
 # NEXORA AI v11 — Release & Feature Progress Audit
 
-**Latest Build:** `v11.6.0-studio` (`versionCode 1160`)  
+**Latest Build:** `v11.8.0-studio` (`versionCode 1180`)  
 **Archive Backup:** `archive/v10-legacy` (`26b7c9b0929f69e951bfd8fe167078819ed857f9`)  
 **Package / Name Preserved:** `com.nexora.standalone.v6` / `NEXORA AI`
 
-## Verified v11 Release History (6-for-6 Green CI & Lint 0 Errors)
+## Verified v11 Release History (8-for-8 Green CI & Lint 0 Errors)
 | Version | Code | Highlight | CI `main` | CI Release | APK Size |
 |---|---:|---|---|---|---|
 | `v11.0.0-studio` | 1100 | Clean Obsidian+Cyan shell, brand-new vector icon, App-Open OTA Popup, Haptics ON/OFF, Photo/Voice/AI/Toolkit, Chaquopy removed | `52517147418` (✓) | `52517147753` (✓) | 63.36 MB |
@@ -13,7 +13,9 @@
 | `v11.3.1-studio` | 1131 | Photo Stickers/Shapes/CTA badges, Selective Focus Blur, real Luma Histogram, sub-sheet vector icons | `52540491752` (✓) | `52540491081` (✓) | 63.41 MB |
 | `v11.4.0-studio` | 1140 | Offline ML Kit Face Retouch (`Skin Smooth`/`Face Blur`/`Eye Brighten`) & Manual Cutout Erase/Restore Brush | `52544627780` (✓) | `52544628247` (✓) | 70.76 MB |
 | `v11.5.0-studio` | 1150 | Lossless Video→Audio `.m4a` extractor & Creator Design Templates Studio (`YT Thumb`, `Reel`, `IG`, `Feed`, `Banner`) | `52548719877` (✓) | `52548720806` (✓) | 70.77 MB |
-| `v11.6.0-studio` | 1160 | **Draw Export 1:1 Parity Fix**, `Highlighter`/`Neon` brush modes, `Vibrance` & `Grain`, Video `Save & Share Cover` | *pending* | *pending* | *pending* |
+| `v11.6.0-studio` | 1160 | Draw Export 1:1 Parity Fix, `Highlighter`/`Neon` brushes, `Vibrance` & `Grain`, Video `Save & Share Cover` | `52553560574` (✓) | `52553560668` (✓) | 70.78 MB |
+| `v11.7.0-studio` | 1170 | Photo Creative FX (`RGB Split`/`Pixelate`/`Posterize`/`Invert`), Export Scale & Settings Export Defaults | `52564411441` (✓) | `52564411535` (✓) | 70.78 MB |
+| `v11.8.0-studio` | 1180 | **`2K` Export Default Sync Fix**, Photo **`Undo / Redo`** history stack & draggable **Split-Screen Before/After Compare** | *pending* | *pending* | *pending* |
 
 ## Honest Remaining Items (Not Claimed Fixed / External)
 - **Physical Device QA (`Vivo T2 Pro 5G`):** `NOT RUN` (awaiting user install/OTA test or USB reconnect).

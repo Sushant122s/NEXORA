@@ -77,6 +77,17 @@ private data class DrawStroke(
     val widthNorm: Float,         // relative to min image side
     val style: DrawBrushStyle = DrawBrushStyle.BRUSH
 )
+private data class PhotoSnapshot(
+    val filter: FilterPreset,
+    val filterIntensity: Float,
+    val creativeFx: PhotoCreativeFx,
+    val adjust: PhotoAdjustState,
+    val frameConfig: PhotoFrameConfig,
+    val textLayers: List<PhotoTextLayer>,
+    val shapeLayers: List<PhotoShapeLayer>,
+    val strokes: List<DrawStroke>
+)
+
 private enum class PhotoTab(val label: String) {
     FILTERS("Filters"), ADJUST("Adjust"), CROP("Crop"), FRAME("Frame"),
     TEXT("Text"), STICKERS("Stickers"), RETOUCH("Retouch"), CUTOUT("Cutout BG"), DRAW("Draw"), EXPORT("Export")
@@ -131,7 +142,38 @@ fun StudioPhotoEditorScreen(
     var selectedShapeId by remember { mutableStateOf<String?>(null) }
     var showHistogram by remember { mutableStateOf(false) }
     var showOriginal by remember { mutableStateOf(false) }
+    var splitCompareMode by remember { mutableStateOf(false) }
+    var splitFraction by remember { mutableFloatStateOf(0.5f) }
+    val photoHistory = remember { StudioHistoryStack<PhotoSnapshot>(maxSteps = 25) }
+    var historyTick by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
+
+    fun currentPhotoSnapshot() = PhotoSnapshot(
+        filter = filter,
+        filterIntensity = filterIntensity,
+        creativeFx = creativeFx,
+        adjust = adjust,
+        frameConfig = frameConfig,
+        textLayers = textLayers,
+        shapeLayers = shapeLayers,
+        strokes = strokes
+    )
+
+    fun pushPhotoUndo() {
+        photoHistory.push(currentPhotoSnapshot())
+        historyTick++
+    }
+
+    fun applyPhotoSnapshot(s: PhotoSnapshot) {
+        filter = s.filter
+        filterIntensity = s.filterIntensity
+        creativeFx = s.creativeFx
+        adjust = s.adjust
+        frameConfig = s.frameConfig
+        textLayers = s.textLayers
+        shapeLayers = s.shapeLayers
+        strokes = s.strokes
+    }
     var strokes by remember { mutableStateOf<List<DrawStroke>>(emptyList()) }
     var currentPoints by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var brushColor by remember { mutableIntStateOf(StudioColors.Cyan.toArgb()) }
@@ -180,39 +222,61 @@ fun StudioPhotoEditorScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
+        val canUndo = remember(historyTick) { photoHistory.canUndo }
+        val canRedo = remember(historyTick) { photoHistory.canRedo }
         // Top Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
                 .background(StudioColors.SurfaceCard)
-                .padding(horizontal = 10.dp),
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            IconButton(onClick = { StudioHaptics.tap(context); onBack() }) {
-                Icon(Icons.Rounded.ArrowBack, "Back", tint = StudioColors.TextPrimary)
-            }
-            Text("Photo Editor", color = StudioColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { StudioHaptics.tap(context); onOpenCollage() }) {
-                    Icon(Icons.Rounded.GridView, "Collage", tint = StudioColors.Cyan)
+                IconButton(onClick = { StudioHaptics.tap(context); onBack() }) {
+                    Icon(Icons.Rounded.ArrowBack, "Back", tint = StudioColors.TextPrimary)
+                }
+                Text("Photo", color = StudioColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    enabled = canUndo,
+                    onClick = {
+                        photoHistory.undo(currentPhotoSnapshot())?.let {
+                            applyPhotoSnapshot(it)
+                            historyTick++
+                            StudioHaptics.tick(context)
+                        }
+                    }
+                ) {
+                    Icon(Icons.Rounded.Undo, "Undo", tint = if (canUndo) StudioColors.TextPrimary else StudioColors.TextMuted.copy(alpha = 0.4f))
+                }
+                IconButton(
+                    enabled = canRedo,
+                    onClick = {
+                        photoHistory.redo(currentPhotoSnapshot())?.let {
+                            applyPhotoSnapshot(it)
+                            historyTick++
+                            StudioHaptics.tick(context)
+                        }
+                    }
+                ) {
+                    Icon(Icons.Rounded.Redo, "Redo", tint = if (canRedo) StudioColors.TextPrimary else StudioColors.TextMuted.copy(alpha = 0.4f))
                 }
                 IconButton(onClick = {
                     StudioHaptics.tap(context)
-                    workingBitmap = baseBitmap
-                    filter = FilterPreset.NONE
-                    creativeFx = PhotoCreativeFx.NONE
-                    activeLut = null
-                    adjust = PhotoAdjustState()
-                    frameConfig = PhotoFrameConfig()
-                    textLayers = emptyList()
-                    selectedTextId = null
-                    shapeLayers = emptyList()
-                    selectedShapeId = null
-                    strokes = emptyList()
+                    splitCompareMode = !splitCompareMode
                 }) {
-                    Icon(Icons.Rounded.RestartAlt, "Reset", tint = StudioColors.TextSecondary)
+                    Icon(
+                        Icons.Rounded.Compare,
+                        "Split Compare",
+                        tint = if (splitCompareMode) StudioColors.Cyan else StudioColors.TextSecondary
+                    )
+                }
+                IconButton(onClick = { StudioHaptics.tap(context); onOpenCollage() }) {
+                    Icon(Icons.Rounded.GridView, "Collage", tint = StudioColors.Cyan)
                 }
                 Box(
                     modifier = Modifier
@@ -236,8 +300,14 @@ fun StudioPhotoEditorScreen(
                 .fillMaxWidth()
                 .background(StudioColors.BgObsidian)
                 .onSizeChanged { previewBoxSize = it }
-                .pointerInput(activeTab, selectedTextId, selectedShapeId, maskBrushMode, maskBrushSize, workingBitmap) {
-                    if (activeTab == PhotoTab.CUTOUT && maskBrushMode != MaskBrushMode.OFF && workingBitmap != null) {
+                .pointerInput(activeTab, selectedTextId, selectedShapeId, maskBrushMode, maskBrushSize, splitCompareMode, workingBitmap) {
+                    if (splitCompareMode) {
+                        detectDragGestures { change, _ ->
+                            change.consume()
+                            val w = size.width.toFloat().coerceAtLeast(1f)
+                            splitFraction = (change.position.x / w).coerceIn(0.05f, 0.95f)
+                        }
+                    } else if (activeTab == PhotoTab.CUTOUT && maskBrushMode != MaskBrushMode.OFF && workingBitmap != null) {
                         detectDragGestures(
                             onDragStart = { p ->
                                 val src = workingBitmap ?: return@detectDragGestures
@@ -318,13 +388,30 @@ fun StudioPhotoEditorScreen(
             contentAlignment = Alignment.Center
         ) {
             val bmp = renderedPreview
+            val origBmp = baseBitmap
             if (bmp != null) {
-                Image(
-                    bitmap = bmp.asImageBitmap(),
-                    contentDescription = "Photo Preview",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize().padding(12.dp)
-                )
+                if (splitCompareMode && origBmp != null && !origBmp.isRecycled) {
+                    val splitBmp = remember(origBmp, bmp, splitFraction) {
+                        renderSplitCompareBitmap(origBmp, bmp, splitFraction)
+                    }
+                    Image(
+                        bitmap = splitBmp.asImageBitmap(),
+                        contentDescription = "Split Compare Preview",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().padding(12.dp)
+                    )
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val x = size.width * splitFraction
+                        drawLine(StudioColors.Cyan, Offset(x, 0f), Offset(x, size.height), strokeWidth = 3f)
+                    }
+                } else {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = "Photo Preview",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().padding(12.dp)
+                    )
+                }
             } else {
                 CircularProgressIndicator(color = StudioColors.Cyan)
             }
@@ -415,7 +502,7 @@ fun StudioPhotoEditorScreen(
                         FilterPreset.values().forEach { fp ->
                             FilterChip(
                                 selected = filter == fp,
-                                onClick = { StudioHaptics.tap(context); filter = fp },
+                                onClick = { pushPhotoUndo(); StudioHaptics.tap(context); filter = fp },
                                 label = { Text(fp.label, fontSize = 11.sp) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = StudioColors.Cyan,
@@ -437,7 +524,7 @@ fun StudioPhotoEditorScreen(
                         PhotoCreativeFx.values().forEach { fx ->
                             FilterChip(
                                 selected = creativeFx == fx,
-                                onClick = { StudioHaptics.tap(context); creativeFx = fx },
+                                onClick = { pushPhotoUndo(); StudioHaptics.tap(context); creativeFx = fx },
                                 label = { Text(fx.label, fontSize = 10.sp) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = StudioColors.Violet,
@@ -641,6 +728,7 @@ fun StudioPhotoEditorScreen(
                             FilterChip(
                                 selected = sel?.kind == kind,
                                 onClick = {
+                                    pushPhotoUndo()
                                     StudioHaptics.tap(context)
                                     val layer = PhotoShapeLayer(kind = kind)
                                     shapeLayers = shapeLayers + layer
@@ -1345,6 +1433,22 @@ private fun applyMaskBrushDab(
         MaskBrushMode.OFF -> Unit
     }
     return mutable
+}
+
+private fun renderSplitCompareBitmap(original: Bitmap, edited: Bitmap, fraction: Float): Bitmap {
+    val w = edited.width.coerceAtLeast(1)
+    val h = edited.height.coerceAtLeast(1)
+    val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val canvas = AndroidCanvas(out)
+    canvas.drawBitmap(edited, 0f, 0f, null)
+    val splitX = (w * fraction.coerceIn(0.05f, 0.95f))
+    val scaledOrig = if (original.width == w && original.height == h) original else Bitmap.createScaledBitmap(original, w, h, true)
+    canvas.save()
+    canvas.clipRect(0f, 0f, splitX, h.toFloat())
+    canvas.drawBitmap(scaledOrig, 0f, 0f, null)
+    canvas.restore()
+    if (scaledOrig !== original) scaledOrig.recycle()
+    return out
 }
 
 private fun savePhotoToGallery(context: Context, bmp: Bitmap, format: String, quality: Int): Result<Pair<Uri, String>> = runCatching {
