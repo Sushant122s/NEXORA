@@ -320,8 +320,13 @@ fun StudioHomeScreen(
                             ) {
                                 Icon(Icons.Rounded.VideoLibrary, null, tint = StudioColors.Cyan, modifier = Modifier.size(20.dp))
                             }
+                            val displayLabel = when {
+                                label.startsWith("video:") -> "Video #${label.removePrefix("video:").takeLast(4)}"
+                                label.startsWith("image:") -> "Photo #${label.removePrefix("image:").takeLast(4)}"
+                                else -> label
+                            }
                             Text(
-                                label,
+                                displayLabel,
                                 color = StudioColors.TextPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,

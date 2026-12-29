@@ -31,6 +31,7 @@ import com.acf.standalone.v9.engine.NexoraV9AppSettings
 fun StudioSettingsScreen(
     context: Context,
     session: SessionManager,
+    onBack: () -> Unit = {},
     onCheckUpdateNow: () -> Unit,
     onSignedOut: () -> Unit
 ) {
@@ -47,7 +48,12 @@ fun StudioSettingsScreen(
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("Settings & Account", style = MaterialTheme.typography.headlineSmall)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IconButton(onClick = { StudioHaptics.tap(context); onBack() }) {
+                Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = StudioColors.TextPrimary)
+            }
+            Text("Settings & Account", style = MaterialTheme.typography.headlineSmall)
+        }
 
         // Account Card
         Row(
@@ -135,7 +141,11 @@ fun StudioSettingsScreen(
                             prefs = prefs.copy(defaultExportHeight = h)
                             NexoraV9AppSettings.save(context, prefs)
                         },
-                        label = { Text(lbl, fontSize = 11.sp) }
+                        label = { Text(lbl, fontSize = 11.sp, fontWeight = if (prefs.defaultExportHeight == h) FontWeight.Bold else FontWeight.Normal) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = StudioColors.CyanSoftBg,
+                            selectedLabelColor = StudioColors.Cyan
+                        )
                     )
                 }
             }
@@ -148,7 +158,11 @@ fun StudioSettingsScreen(
                             prefs = prefs.copy(defaultExportFps = fps)
                             NexoraV9AppSettings.save(context, prefs)
                         },
-                        label = { Text("${fps} FPS", fontSize = 11.sp) }
+                        label = { Text("${fps} FPS", fontSize = 11.sp, fontWeight = if (prefs.defaultExportFps == fps) FontWeight.Bold else FontWeight.Normal) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = StudioColors.CyanSoftBg,
+                            selectedLabelColor = StudioColors.Cyan
+                        )
                     )
                 }
             }

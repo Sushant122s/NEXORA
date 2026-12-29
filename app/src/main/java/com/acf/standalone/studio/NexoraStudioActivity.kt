@@ -4,9 +4,11 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import android.provider.OpenableColumns
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -124,7 +126,7 @@ class NexoraStudioActivity : ComponentActivity() {
                         runCatching {
                             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
-                        val label = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "Video Project" } ?: "Video Project"
+                        val label = resolveFriendlyVideoName(this@NexoraStudioActivity, uri)
                         NexoraV9AiConfig.saveRecentDraft(this@NexoraStudioActivity, uri.toString(), label)
                         recentDrafts = NexoraV9AiConfig.getRecentDrafts(this@NexoraStudioActivity)
                         activeVideo = ActiveVideoProject(uri, label)
@@ -144,6 +146,28 @@ class NexoraStudioActivity : ComponentActivity() {
 
                 val currentVideo = activeVideo
                 val currentPhoto = activePhotoUri
+
+                // Android hardware/gesture Back returns cleanly to parent/Home instead of exiting the app
+                BackHandler(
+                    enabled = isAuthed && (
+                        currentVideo != null ||
+                            showTemplates ||
+                            showCollage ||
+                            currentPhoto != null ||
+                            destination != StudioDestination.HOME
+                        )
+                ) {
+                    when {
+                        currentVideo != null -> {
+                            activeVideo = null
+                            recentDrafts = NexoraV9AiConfig.getRecentDrafts(this@NexoraStudioActivity)
+                        }
+                        showTemplates -> showTemplates = false
+                        showCollage -> showCollage = false
+                        currentPhoto != null -> activePhotoUri = null
+                        destination != StudioDestination.HOME -> destination = StudioDestination.HOME
+                    }
+                }
 
                 when {
                     !isAuthed -> {
@@ -205,7 +229,12 @@ class NexoraStudioActivity : ComponentActivity() {
                                         onOpenCollage = { showCollage = true },
                                         onOpenTemplates = { showTemplates = true },
                                         onOpenDraft = { uriStr, label ->
-                                            activeVideo = ActiveVideoProject(Uri.parse(uriStr), label)
+                                            val clean = when {
+                                                label.startsWith("video:") -> "Video #${label.removePrefix("video:").takeLast(4)}"
+                                                label.startsWith("image:") -> "Photo #${label.removePrefix("image:").takeLast(4)}"
+                                                else -> label
+                                            }
+                                            activeVideo = ActiveVideoProject(Uri.parse(uriStr), clean)
                                         },
                                         onRenameDraft = { uriStr, newLabel ->
                                             NexoraV9AiConfig.saveRecentDraft(this@NexoraStudioActivity, uriStr, newLabel)
@@ -239,6 +268,7 @@ class NexoraStudioActivity : ComponentActivity() {
                                     StudioDestination.SETTINGS -> StudioSettingsScreen(
                                         context = this@NexoraStudioActivity,
                                         session = session,
+                                        onBack = { destination = StudioDestination.HOME },
                                         onCheckUpdateNow = { manualUpdateTrigger++ },
                                         onSignedOut = {
                                             destination = StudioDestination.HOME
@@ -270,6 +300,27 @@ class NexoraStudioActivity : ComponentActivity() {
                 }
             }
         }
+    }
+}
+
+private fun resolveFriendlyVideoName(context: android.content.Context, uri: Uri): String {
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) {
+                    val name = cursor.getString(idx)?.trim().orEmpty()
+                    if (name.isNotBlank()) return name.substringBeforeLast('.')
+                }
+            }
+        }
+    }
+    val raw = uri.lastPathSegment?.substringAfterLast('/')?.trim().orEmpty()
+    return when {
+        raw.startsWith("video:") -> "Video #${raw.removePrefix("video:").takeLast(4)}"
+        raw.startsWith("image:") -> "Photo #${raw.removePrefix("image:").takeLast(4)}"
+        raw.isBlank() -> "Video Project"
+        else -> raw
     }
 }
 

@@ -440,21 +440,22 @@ fun NexoraProTimelineWorkspace(
                                 String.format(java.util.Locale.US, "%02d:%02d", s / 60, s % 60),
                                 color = Color(0xFF94A3B8),
                                 fontSize = 9.sp,
+                                lineHeight = 11.sp,
                                 maxLines = 1,
                                 softWrap = false,
-                                modifier = Modifier.offset(x = xDp, y = 0.dp)
+                                modifier = Modifier.offset(x = xDp + 4.dp, y = 0.dp)
                             )
                             Box(
                                 modifier = Modifier
-                                    .offset(x = xDp, y = 14.dp)
+                                    .offset(x = xDp, y = 17.dp)
                                     .width(1.dp)
-                                    .height(8.dp)
+                                    .height(7.dp)
                                     .background(Color(0xFF64748B))
                             )
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .offset(x = xDp, y = 17.dp)
+                                    .offset(x = xDp, y = 19.dp)
                                     .width(1.dp)
                                     .height(5.dp)
                                     .background(NexoraTheme.BorderHairline)
@@ -463,10 +464,10 @@ fun NexoraProTimelineWorkspace(
                         if (s < totalSecs && showFrames) {
                             val halfF = projectFps / 2
                             val fx = (s * pxPerSec + pxPerSec * 0.5f).dp
-                            Text("${halfF}f", color = Color(0xFF475569), fontSize = 7.sp, modifier = Modifier.offset(x = fx, y = 2.dp))
-                            Box(modifier = Modifier.offset(x = fx, y = 15.dp).width(1.dp).height(5.dp).background(NexoraTheme.BorderHairline))
+                            Text("${halfF}f", color = Color(0xFF475569), fontSize = 7.sp, lineHeight = 9.sp, modifier = Modifier.offset(x = fx + 2.dp, y = 2.dp))
+                            Box(modifier = Modifier.offset(x = fx, y = 18.dp).width(1.dp).height(5.dp).background(NexoraTheme.BorderHairline))
                         } else if (s < totalSecs && showHalfTicks) {
-                            Box(modifier = Modifier.offset(x = (s * pxPerSec + pxPerSec * 0.5f).dp, y = 17.dp).width(1.dp).height(4.dp).background(NexoraTheme.BorderHairline))
+                            Box(modifier = Modifier.offset(x = (s * pxPerSec + pxPerSec * 0.5f).dp, y = 19.dp).width(1.dp).height(4.dp).background(NexoraTheme.BorderHairline))
                         }
                     }
                     audioClips.forEach { ac ->
@@ -644,7 +645,7 @@ fun NexoraProTimelineWorkspace(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier
                                                 .align(Alignment.TopStart)
-                                                .padding(3.dp)
+                                                .padding(start = if (isSelected && editMode == TimelineEditMode.SELECT && !clip.isFreezeFrame && !clip.locked) 18.dp else 4.dp, top = 3.dp, end = 3.dp)
                                                 .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(3.dp))
                                                 .padding(horizontal = 3.dp, vertical = 1.dp)
                                         )
