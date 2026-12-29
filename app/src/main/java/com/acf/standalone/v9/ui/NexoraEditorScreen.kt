@@ -1695,7 +1695,7 @@ fun NexoraEditorScreen(
                         "Beats" -> { activeProToolTab = null; activeBatchBTab = null; activeParitySheet = if (activeParitySheet == "ProBeats") null else "ProBeats" }
                         "Stabilize" -> { activeProToolTab = null; activeBatchBTab = null; activeParitySheet = if (activeParitySheet == "Stabilize") null else "Stabilize" }
                         "Splice" -> { pushUndo(); activeSheet = EditorSubSheet.OVERLAY_SPLICE }
-                        "Crop", "Mask", "Transform", "Remove BG", "Reduce noise", "Audio fx", "Enhance voice" -> {
+                        "Crop", "Mask", "Transform", "Layer", "Remove BG", "Reduce noise", "Audio fx", "Enhance voice" -> {
                             val mapped = when (label) {
                                 "Audio fx", "Reduce noise", "Enhance voice" -> "EQ & Voice"
                                 else -> label
@@ -2181,12 +2181,29 @@ private fun NexoraEditorInlineSheets(
         ) {
             when (activeSheet) {
                 EditorSubSheet.VOLUME -> selectedClip?.let { c ->
-                    Column {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Video Volume: ${(c.volume * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable { onActiveSheet(EditorSubSheet.NONE) })
+                    val volExtras = clipProExtrasMap[c.id] ?: ClipProExtras()
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Volume: ${(c.volume * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Reset", color = Color(0xFF94A3B8), fontSize = 11.sp, modifier = Modifier.clickable {
+                                    onPushUndo()
+                                    onClips(clips.map { if (it.id == c.id) it.copy(volume = 1f, muted = false) else it })
+                                })
+                                Text("Done", color = cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onActiveSheet(EditorSubSheet.NONE) })
+                            }
                         }
                         Slider(value = c.volume, onValueChange = { v -> onClips(clips.map { if (it.id == c.id) it.copy(volume = v, muted = v == 0f) else it }) }, valueRange = 0f..1f)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column {
+                                Text("Reduce noise", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                Text("Suppress background noise in this clip", color = Color(0xFF94A3B8), fontSize = 9.sp)
+                            }
+                            Switch(
+                                checked = volExtras.reduceNoise,
+                                onCheckedChange = { on -> clipProExtrasMap[c.id] = volExtras.copy(reduceNoise = on) }
+                            )
+                        }
                     }
                 }
                 EditorSubSheet.SPEED -> selectedClip?.let { c ->
@@ -2352,7 +2369,111 @@ private fun NexoraEditorInlineSheets(
 
     activeProToolTab?.let { tabName ->
         val target = selectedClip ?: activeClip
-        if (target != null) {
+        if (tabName == "Transform" && target != null) {
+            // Precision Transform Panel (Position X/Y, Zoom %, Rotate °, Flip H, Reset)
+            val cur = NexoraKeyframeEngine.evaluate(target, activeLocalClipMs)
+            fun updateTransform(
+                scale: Float = cur.scale,
+                ox: Float = cur.offsetX,
+                oy: Float = cur.offsetY,
+                rot: Float = cur.rotationDeg,
+                flipH: Boolean = target.flipH
+            ) {
+                val updated = if (target.keyframes.isNotEmpty()) {
+                    val kfs = NexoraKeyframeEngine.upsertKeyframe(target, activeLocalClipMs, scale, ox, oy, rot, cur.opacity)
+                    target.copy(scale = scale, offsetX = ox, offsetY = oy, rotationDeg = rot, flipH = flipH, keyframes = kfs)
+                } else {
+                    target.copy(scale = scale, offsetX = ox, offsetY = oy, rotationDeg = rot, flipH = flipH)
+                }
+                onClips(clips.map { if (it.id == target.id) updated else it })
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF141824))
+                    .border(0.5.dp, NexoraTheme.BorderHairline)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Transform (Exact Precision)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (target.flipH) "Flip H: ON" else "Flip H", color = if (target.flipH) cyan else Color(0xFF94A3B8), fontSize = 11.sp, modifier = Modifier.clickable { onPushUndo(); updateTransform(flipH = !target.flipH) })
+                        Text("Reset", color = Color(0xFF94A3B8), fontSize = 11.sp, modifier = Modifier.clickable { onPushUndo(); updateTransform(1f, 0f, 0f, 0f, false) })
+                        Text("✓ Done", color = cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onActiveProToolTab(null) })
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("X ${cur.offsetX.toInt()}", color = Color(0xFFCBD5E1), fontSize = 10.sp, modifier = Modifier.width(52.dp))
+                    Slider(value = cur.offsetX, onValueChange = { updateTransform(ox = it) }, valueRange = -400f..400f, modifier = Modifier.weight(1f))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Y ${cur.offsetY.toInt()}", color = Color(0xFFCBD5E1), fontSize = 10.sp, modifier = Modifier.width(52.dp))
+                    Slider(value = cur.offsetY, onValueChange = { updateTransform(oy = it) }, valueRange = -400f..400f, modifier = Modifier.weight(1f))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Zoom ${(cur.scale * 100).toInt()}%", color = Color(0xFFCBD5E1), fontSize = 10.sp, modifier = Modifier.width(68.dp))
+                    Slider(value = cur.scale, onValueChange = { updateTransform(scale = it) }, valueRange = 0.25f..3.5f, modifier = Modifier.weight(1f))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Rot ${cur.rotationDeg.toInt()}°", color = Color(0xFFCBD5E1), fontSize = 10.sp, modifier = Modifier.width(56.dp))
+                    Slider(value = cur.rotationDeg, onValueChange = { updateTransform(rot = it) }, valueRange = -180f..180f, modifier = Modifier.weight(1f))
+                }
+            }
+        } else if (tabName == "Layer") {
+            // Overlay Z-Order Layer Panel (Bring Forward / Send Backward / Hide / Delete)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF141824))
+                    .border(0.5.dp, NexoraTheme.BorderHairline)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Overlay Layers (Z-Order · Top = Front)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("✓ Done", color = cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onActiveProToolTab(null) })
+                }
+                if (overlayItems.isEmpty()) {
+                    Text("No overlays yet — add a photo/video overlay first.", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                } else {
+                    overlayItems.sortedByDescending { it.rowIndex }.forEach { ov ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF1E293B))
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "${if (ov.visible) "👁" else "🚫"}  L${ov.rowIndex} · ${ov.label}",
+                                color = if (ov.visible) Color.White else Color(0xFF64748B),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("▲", color = cyan, fontSize = 13.sp, modifier = Modifier.clickable {
+                                    onPushUndo()
+                                    onOverlayItems(overlayItems.map { if (it.id == ov.id) it.copy(rowIndex = (it.rowIndex + 1).coerceAtMost(20)) else it })
+                                })
+                                Text("▼", color = cyan, fontSize = 13.sp, modifier = Modifier.clickable {
+                                    onPushUndo()
+                                    onOverlayItems(overlayItems.map { if (it.id == ov.id) it.copy(rowIndex = (it.rowIndex - 1).coerceAtLeast(0)) else it })
+                                })
+                                Text(if (ov.visible) "Hide" else "Show", color = Color(0xFFCBD5E1), fontSize = 10.sp, modifier = Modifier.clickable {
+                                    onPushUndo()
+                                    onOverlayItems(overlayItems.map { if (it.id == ov.id) it.copy(visible = !it.visible) else it })
+                                })
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (target != null) {
             val curExtras = clipProExtrasMap[target.id] ?: ClipProExtras()
             NexoraProToolsPanel(
                 activeToolTab = tabName,
