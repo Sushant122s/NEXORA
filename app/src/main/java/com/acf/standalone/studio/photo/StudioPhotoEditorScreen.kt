@@ -4,12 +4,15 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path as AndroidPath
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
@@ -48,6 +51,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,8 +74,9 @@ import java.io.FileOutputStream
 private data class DrawStroke(val points: List<Offset>, val colorArgb: Int, val width: Float)
 private enum class PhotoTab(val label: String) {
     FILTERS("Filters"), ADJUST("Adjust"), CROP("Crop"), FRAME("Frame"),
-    TEXT("Text"), STICKERS("Stickers"), CUTOUT("Cutout BG"), DRAW("Draw"), EXPORT("Export")
+    TEXT("Text"), STICKERS("Stickers"), RETOUCH("Retouch"), CUTOUT("Cutout BG"), DRAW("Draw"), EXPORT("Export")
 }
+private enum class MaskBrushMode(val label: String) { OFF("Off"), ERASE("Erase"), RESTORE("Restore") }
 
 /**
  * NEXORA AI v11.1 Photo Editor Pro — Option A Obsidian + Cyan with REAL 1:1 preview & export:
@@ -125,6 +131,11 @@ fun StudioPhotoEditorScreen(
     var brushColor by remember { mutableIntStateOf(StudioColors.Cyan.toArgb()) }
     var brushWidth by remember { mutableFloatStateOf(10f) }
     var strokeIdx by remember { mutableIntStateOf(0) }
+    var maskBrushMode by remember { mutableStateOf(MaskBrushMode.OFF) }
+    var maskBrushSize by remember { mutableFloatStateOf(46f) }
+    var previousBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var retouchStrength by remember { mutableFloatStateOf(0.65f) }
+    var previewBoxSize by remember { mutableStateOf(IntSize.Zero) }
     var exportFormat by remember { mutableStateOf("PNG") }
     var exportQuality by remember { mutableIntStateOf(95) }
 
@@ -215,8 +226,23 @@ fun StudioPhotoEditorScreen(
                 .weight(1f)
                 .fillMaxWidth()
                 .background(StudioColors.BgObsidian)
-                .pointerInput(activeTab, selectedTextId, selectedShapeId) {
-                    if (activeTab == PhotoTab.TEXT && selectedTextId != null) {
+                .onSizeChanged { previewBoxSize = it }
+                .pointerInput(activeTab, selectedTextId, selectedShapeId, maskBrushMode, maskBrushSize, workingBitmap) {
+                    if (activeTab == PhotoTab.CUTOUT && maskBrushMode != MaskBrushMode.OFF && workingBitmap != null) {
+                        detectDragGestures(
+                            onDragStart = { p ->
+                                val src = workingBitmap ?: return@detectDragGestures
+                                previousBitmap = src.copy(Bitmap.Config.ARGB_8888, false)
+                                val updated = applyMaskBrushDab(src, baseBitmap, p, previewBoxSize, maskBrushMode, maskBrushSize)
+                                workingBitmap = updated
+                            },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                val src = workingBitmap ?: return@detectDragGestures
+                                workingBitmap = applyMaskBrushDab(src, baseBitmap, change.position, previewBoxSize, maskBrushMode, maskBrushSize)
+                            }
+                        )
+                    } else if (activeTab == PhotoTab.TEXT && selectedTextId != null) {
                         detectDragGestures { change, drag ->
                             change.consume()
                             val w = size.width.toFloat().coerceAtLeast(1f)
@@ -329,6 +355,7 @@ fun StudioPhotoEditorScreen(
                     showOriginal -> "ORIGINAL"
                     activeTab == PhotoTab.TEXT && selectedTextId != null -> "Drag preview to move text"
                     activeTab == PhotoTab.STICKERS && selectedShapeId != null -> "Drag preview to move sticker"
+                    activeTab == PhotoTab.CUTOUT && maskBrushMode != MaskBrushMode.OFF -> "${maskBrushMode.label} brush active — drag on photo"
                     else -> "Hold preview for Before/After"
                 },
                 color = StudioColors.TextMuted,
@@ -620,7 +647,82 @@ fun StudioPhotoEditorScreen(
                         }
                     }
                 }
+                PhotoTab.RETOUCH -> {
+                    Text(
+                        "Offline Portrait Retouch (Google ML Kit Face Detection)",
+                        color = StudioColors.TextMuted,
+                        fontSize = 10.sp
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Strength ${(retouchStrength * 100).toInt()}%", color = StudioColors.TextSecondary, fontSize = 10.sp, modifier = Modifier.width(84.dp))
+                        Slider(value = retouchStrength, onValueChange = { retouchStrength = it }, valueRange = 0.1f..1f, modifier = Modifier.weight(1f))
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RetouchMode.values().forEach { mode ->
+                            Button(
+                                enabled = !busy && workingBitmap != null,
+                                colors = ButtonDefaults.buttonColors(containerColor = StudioColors.SurfaceElevated, contentColor = StudioColors.TextPrimary),
+                                onClick = {
+                                    val src = workingBitmap ?: return@Button
+                                    previousBitmap = src.copy(Bitmap.Config.ARGB_8888, false)
+                                    busy = true
+                                    scope.launch {
+                                        val res = withContext(Dispatchers.IO) {
+                                            StudioFaceRetouch.applyRetouch(src, mode, retouchStrength)
+                                        }
+                                        busy = false
+                                        res.onSuccess { (bmp, faceCount) ->
+                                            if (faceCount == 0) {
+                                                Toast.makeText(context, "No face detected in photo.", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                workingBitmap = bmp
+                                                StudioHaptics.heavy(context)
+                                                Toast.makeText(context, "${mode.label} applied ($faceCount face${if (faceCount > 1) "s" else ""})", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }.onFailure { err ->
+                                            Toast.makeText(context, err.localizedMessage ?: "Retouch failed", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                }
+                            ) { Text(mode.label, fontSize = 11.sp) }
+                        }
+                        if (previousBitmap != null) {
+                            TextButton(onClick = {
+                                StudioHaptics.tap(context)
+                                workingBitmap = previousBitmap
+                                previousBitmap = null
+                            }) { Text("Undo", color = StudioColors.Cyan, fontSize = 11.sp) }
+                        }
+                    }
+                }
                 PhotoTab.CUTOUT -> {
+                    // Manual Mask Erase / Restore Brush right on top of ML Kit cutout
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        MaskBrushMode.values().forEach { bm ->
+                            FilterChip(
+                                selected = maskBrushMode == bm,
+                                onClick = { StudioHaptics.tap(context); maskBrushMode = bm },
+                                label = { Text("Brush: ${bm.label}", fontSize = 10.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = StudioColors.Cyan,
+                                    selectedLabelColor = StudioColors.BgObsidian
+                                )
+                            )
+                        }
+                        if (previousBitmap != null) {
+                            TextButton(onClick = {
+                                StudioHaptics.tap(context)
+                                workingBitmap = previousBitmap
+                                previousBitmap = null
+                            }) { Text("Undo", color = StudioColors.Cyan, fontSize = 10.sp) }
+                        }
+                    }
+                    if (maskBrushMode != MaskBrushMode.OFF) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Size ${maskBrushSize.toInt()}", color = StudioColors.TextSecondary, fontSize = 10.sp, modifier = Modifier.width(56.dp))
+                            Slider(value = maskBrushSize, onValueChange = { maskBrushSize = it }, valueRange = 18f..110f, modifier = Modifier.weight(1f))
+                        }
+                    }
                     val strokeOpts = listOf(
                         Triple("None", 0, android.graphics.Color.TRANSPARENT),
                         Triple("White", 12, android.graphics.Color.WHITE),
@@ -744,6 +846,7 @@ fun StudioPhotoEditorScreen(
                 PhotoTab.FRAME to Icons.Rounded.FilterFrames,
                 PhotoTab.TEXT to Icons.Rounded.TextFields,
                 PhotoTab.STICKERS to Icons.Rounded.Category,
+                PhotoTab.RETOUCH to Icons.Rounded.FaceRetouchingNatural,
                 PhotoTab.CUTOUT to Icons.Rounded.ContentCut,
                 PhotoTab.DRAW to Icons.Rounded.Brush,
                 PhotoTab.EXPORT to Icons.Rounded.SaveAlt
@@ -994,6 +1097,48 @@ private fun flipBitmap(src: Bitmap, horizontal: Boolean): Bitmap =
     Bitmap.createBitmap(src, 0, 0, src.width, src.height, Matrix().apply {
         postScale(if (horizontal) -1f else 1f, if (horizontal) 1f else -1f)
     }, true)
+
+/**
+ * Applies a pixel-accurate Erase (alpha clear) or Restore (shader copy from original)
+ * circular brush dab mapped cleanly from ContentScale.Fit preview coordinates.
+ */
+private fun applyMaskBrushDab(
+    current: Bitmap,
+    original: Bitmap?,
+    touchPos: Offset,
+    boxSize: IntSize,
+    mode: MaskBrushMode,
+    radiusPx: Float
+): Bitmap {
+    if (boxSize.width <= 0 || boxSize.height <= 0) return current
+    val scale = minOf(boxSize.width.toFloat() / current.width, boxSize.height.toFloat() / current.height)
+    val drawW = current.width * scale
+    val drawH = current.height * scale
+    val offX = (boxSize.width - drawW) / 2f
+    val offY = (boxSize.height - drawH) / 2f
+    val bx = ((touchPos.x - offX) / scale).coerceIn(0f, current.width.toFloat())
+    val by = ((touchPos.y - offY) / scale).coerceIn(0f, current.height.toFloat())
+
+    val mutable = current.copy(Bitmap.Config.ARGB_8888, true)
+    val canvas = AndroidCanvas(mutable)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    when (mode) {
+        MaskBrushMode.ERASE -> {
+            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+            canvas.drawCircle(bx, by, radiusPx, paint)
+        }
+        MaskBrushMode.RESTORE -> {
+            val orig = original ?: return current
+            val scaledOrig = if (orig.width == mutable.width && orig.height == mutable.height) orig
+            else Bitmap.createScaledBitmap(orig, mutable.width, mutable.height, true)
+            paint.shader = BitmapShader(scaledOrig, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            canvas.drawCircle(bx, by, radiusPx, paint)
+            if (scaledOrig !== orig) scaledOrig.recycle()
+        }
+        MaskBrushMode.OFF -> Unit
+    }
+    return mutable
+}
 
 private fun savePhotoToGallery(context: Context, bmp: Bitmap, format: String, quality: Int): Result<Pair<Uri, String>> = runCatching {
     val (ext, mime, comp) = when (format) {
