@@ -229,6 +229,10 @@ fun NexoraEditorScreen(
             if (savedExtras != null) {
                 clipProExtrasMap.clear()
                 clipProExtrasMap.putAll(savedExtras.clipExtras)
+                clipComboAnimMap.clear()
+                clipComboAnimMap.putAll(savedExtras.clipCombos)
+                clipStabilizeMap.clear()
+                clipStabilizeMap.putAll(savedExtras.clipStabilize)
                 trackMetas = savedExtras.tracks
                 stickerItems = savedExtras.stickers
                 drawStrokes = savedExtras.strokes
@@ -290,7 +294,7 @@ fun NexoraEditorScreen(
         historyTick++
     }
 
-    LaunchedEffect(clipProExtrasMap.toMap(), trackMetas, stickerItems, drawStrokes) {
+    LaunchedEffect(clipProExtrasMap.toMap(), clipComboAnimMap.toMap(), clipStabilizeMap.toMap(), trackMetas, stickerItems, drawStrokes) {
         delay(1200L)
         withContext(Dispatchers.IO) {
             NexoraExtrasPersistence.save(
@@ -300,7 +304,9 @@ fun NexoraEditorScreen(
                     clipExtras = clipProExtrasMap.toMap(),
                     tracks = trackMetas,
                     stickers = stickerItems,
-                    strokes = drawStrokes
+                    strokes = drawStrokes,
+                    clipCombos = clipComboAnimMap.toMap(),
+                    clipStabilize = clipStabilizeMap.toMap()
                 )
             )
         }
@@ -324,7 +330,9 @@ fun NexoraEditorScreen(
                         clipExtras = clipProExtrasMap.toMap(),
                         tracks = trackMetas,
                         stickers = stickerItems,
-                        strokes = drawStrokes
+                        strokes = drawStrokes,
+                        clipCombos = clipComboAnimMap.toMap(),
+                        clipStabilize = clipStabilizeMap.toMap()
                     )
                 )
             }
@@ -1117,16 +1125,34 @@ fun NexoraEditorScreen(
     }
 
     fun splitSelectedAudio() {
+        if (audioTrackLocked || lockAudioTrack) {
+            showInstantToast("Audio track locked")
+            return
+        }
         val a = selectedAudio ?: return
         val localMs = playheadMs - a.startTimelineMs
-        if (localMs < 250L || a.timelineDurationMs - localMs < 250L) return
+        if (localMs < 250L || a.timelineDurationMs - localMs < 250L) {
+            showInstantToast("Move playhead inside audio clip to split")
+            return
+        }
         val splitSrc = (a.trimStartMs + (localMs * a.speed).toLong()).coerceIn(a.trimStartMs + 200L, a.trimEndMs - 200L)
+        val leftBeats = a.beatMarkersMs.filter { it < localMs }
+        val rightBeats = a.beatMarkersMs.filter { it >= localMs }.map { it - localMs }
         pushUndo()
         val idx = audioClips.indexOfFirst { it.id == a.id }
         val m = audioClips.toMutableList()
-        m[idx] = a.copy(trimEndMs = splitSrc)
-        val right = a.copy(id = UUID.randomUUID().toString(), startTimelineMs = playheadMs, trimStartMs = splitSrc, beatMarkersMs = emptyList())
-        m.add(idx + 1, right); audioClips = m; selectedAudioClipId = right.id
+        m[idx] = a.copy(trimEndMs = splitSrc, beatMarkersMs = leftBeats)
+        val right = a.copy(
+            id = UUID.randomUUID().toString(),
+            startTimelineMs = playheadMs,
+            trimStartMs = splitSrc,
+            linkedVideoClipId = null,
+            beatMarkersMs = rightBeats
+        )
+        m.add(idx + 1, right)
+        audioClips = m
+        selectedAudioClipId = right.id
+        showInstantToast("Audio split")
     }
 
     fun jumpEditPoint(next: Boolean) {
@@ -1657,14 +1683,36 @@ fun NexoraEditorScreen(
                         }
                         "Maintrack" -> {
                             val ov = selectedOverlay
-                            if (ov != null) {
+                            if (ov == null) {
+                                showInstantToast("Select an overlay first")
+                            } else if (lockVideoTrack || lockOverlayTrack) {
+                                showInstantToast("Unlock Video & Overlay tracks first")
+                            } else {
                                 pushUndo()
                                 val ovMime = if (ov.isImage) NexoraMediaSourceRouter.resolveImageMimeType(ov.label, ov.uri.toString(), null)
                                 else NexoraMediaSourceRouter.resolveMimeType(context, ov.uri, ov.label)
+                                val srcDur = if (ov.isImage) {
+                                    ov.durationMs.coerceAtLeast(1000L)
+                                } else {
+                                    val probed = NexoraAudioTrackEngine.probeDurationMs(context, ov.uri)
+                                    maxOf(probed, ov.trimStartMs + ov.durationMs, 1000L)
+                                }
+                                val endTrim = if (ov.isImage) {
+                                    ov.durationMs.coerceAtLeast(1000L)
+                                } else {
+                                    val rawEnd = if (ov.trimEndMs > ov.trimStartMs) ov.trimEndMs else ov.trimStartMs + ov.durationMs
+                                    rawEnd.coerceIn(ov.trimStartMs + 200L, srcDur)
+                                }
                                 val newClip = EditorClip(
                                     uri = ov.uri,
                                     label = ov.label,
-                                    sourceDurationMs = ov.durationMs.coerceAtLeast(1000L),
+                                    sourceDurationMs = srcDur,
+                                    trimStartMs = if (ov.isImage) 0L else ov.trimStartMs.coerceIn(0L, (endTrim - 200L).coerceAtLeast(0L)),
+                                    trimEndMs = endTrim,
+                                    opacity = ov.opacity,
+                                    volume = ov.volume,
+                                    muted = ov.muted,
+                                    rotationDeg = ov.rotationDeg,
                                     isImage = ov.isImage,
                                     mimeType = ovMime
                                 )
@@ -1672,9 +1720,8 @@ fun NexoraEditorScreen(
                                 overlayItems = overlayItems.filterNot { it.id == ov.id }
                                 selectedOverlayId = null
                                 selectedClipId = newClip.id
-                                Toast.makeText(context, "Moved overlay to main track", Toast.LENGTH_SHORT).show()
-                            } else {
-                                Toast.makeText(context, "Select an overlay first", Toast.LENGTH_SHORT).show()
+                                activeSheet = EditorSubSheet.NONE
+                                showInstantToast("Moved overlay to main track")
                             }
                         }
                         "Text to audio" -> {
@@ -1736,7 +1783,7 @@ fun NexoraEditorScreen(
                                             }
                                         }
                                     })
-                                    engine.synthesizeToFile(selectedTxt, null, outWav, uttId)
+                                    engine.synthesizeToFile(selectedTxt, android.os.Bundle(), outWav, uttId)
                                 }
                             }
                         }
@@ -1754,21 +1801,41 @@ fun NexoraEditorScreen(
                         "Split" -> {
                             if (selectedAudioClipId != null) splitSelectedAudio()
                             else if (selectedOverlayId != null) {
-                                val ov = selectedOverlay
-                                if (ov != null) {
-                                    val local = playheadMs - ov.startTimelineMs
-                                    if (local > 300L && ov.durationMs - local > 300L) {
-                                        pushUndo()
-                                        val left = ov.copy(durationMs = local)
-                                        val right = ov.copy(
-                                            id = java.util.UUID.randomUUID().toString(),
-                                            startTimelineMs = playheadMs,
-                                            durationMs = ov.durationMs - local
-                                        )
-                                        overlayItems = overlayItems.flatMap { if (it.id == ov.id) listOf(left, right) else listOf(it) }
-                                        selectedOverlayId = right.id
-                                    } else {
-                                        Toast.makeText(context, "Move playhead inside overlay to split", Toast.LENGTH_SHORT).show()
+                                if (lockOverlayTrack) {
+                                    showInstantToast("Overlay track locked")
+                                } else {
+                                    val ov = selectedOverlay
+                                    if (ov != null) {
+                                        val local = playheadMs - ov.startTimelineMs
+                                        if (local > 300L && ov.durationMs - local > 300L) {
+                                            pushUndo()
+                                            val origEnd = if (ov.trimEndMs > ov.trimStartMs) ov.trimEndMs else ov.trimStartMs + ov.durationMs
+                                            val left = if (ov.isImage) {
+                                                ov.copy(durationMs = local)
+                                            } else {
+                                                ov.copy(durationMs = local, trimEndMs = ov.trimStartMs + local)
+                                            }
+                                            val right = if (ov.isImage) {
+                                                ov.copy(
+                                                    id = java.util.UUID.randomUUID().toString(),
+                                                    startTimelineMs = playheadMs,
+                                                    durationMs = ov.durationMs - local
+                                                )
+                                            } else {
+                                                ov.copy(
+                                                    id = java.util.UUID.randomUUID().toString(),
+                                                    startTimelineMs = playheadMs,
+                                                    durationMs = ov.durationMs - local,
+                                                    trimStartMs = ov.trimStartMs + local,
+                                                    trimEndMs = origEnd
+                                                )
+                                            }
+                                            overlayItems = overlayItems.flatMap { if (it.id == ov.id) listOf(left, right) else listOf(it) }
+                                            selectedOverlayId = right.id
+                                            showInstantToast("Overlay split")
+                                        } else {
+                                            showInstantToast("Move playhead inside overlay to split")
+                                        }
                                     }
                                 }
                             }
@@ -1780,10 +1847,10 @@ fun NexoraEditorScreen(
                         "Opacity" -> activeSheet = if (selectedOverlayId != null) EditorSubSheet.OVERLAY_OPACITY else EditorSubSheet.OPACITY
                         "Delete" -> {
                             when {
-                                selectedEffectId != null -> { pushUndo(); effectItems = effectItems.filterNot { it.id == selectedEffectId }; selectedEffectId = null }
-                                selectedOverlayId != null -> { pushUndo(); overlayItems = overlayItems.filterNot { it.id == selectedOverlayId }; selectedOverlayId = null }
-                                selectedAudioClipId != null -> { pushUndo(); audioClips = audioClips.filterNot { it.id == selectedAudioClipId }; selectedAudioClipId = null }
-                                selectedTextId != null -> { pushUndo(); textItems = textItems.filterNot { it.id == selectedTextId }; selectedTextId = null }
+                                selectedEffectId != null -> { pushUndo(); effectItems = effectItems.filterNot { it.id == selectedEffectId }; selectedEffectId = null; activeSheet = EditorSubSheet.NONE }
+                                selectedOverlayId != null -> { pushUndo(); overlayItems = overlayItems.filterNot { it.id == selectedOverlayId }; selectedOverlayId = null; activeSheet = EditorSubSheet.NONE }
+                                selectedAudioClipId != null -> { pushUndo(); audioClips = audioClips.filterNot { it.id == selectedAudioClipId }; selectedAudioClipId = null; activeSheet = EditorSubSheet.NONE }
+                                selectedTextId != null -> { pushUndo(); textItems = textItems.filterNot { it.id == selectedTextId }; selectedTextId = null; activeSheet = EditorSubSheet.NONE }
                                 else -> {
                                     if (selectedClipId != null) {
                                         val delId = selectedClipId!!
@@ -1822,16 +1889,35 @@ fun NexoraEditorScreen(
                                     val copy = fx.copy(id = java.util.UUID.randomUUID().toString(), startTimelineMs = fx.endTimelineMs)
                                     effectItems = effectItems + copy
                                     selectedEffectId = copy.id
+                                    showInstantToast("Effect duplicated")
                                 }
                                 selectedOverlayId != null -> selectedOverlay?.let { ov ->
                                     pushUndo()
                                     val copy = ov.copy(id = java.util.UUID.randomUUID().toString(), startTimelineMs = ov.endTimelineMs)
                                     overlayItems = overlayItems + copy
                                     selectedOverlayId = copy.id
+                                    showInstantToast("Overlay duplicated")
                                 }
                                 selectedAudioClipId != null -> selectedAudio?.let { ac ->
                                     pushUndo()
-                                    audioClips = audioClips + ac.copy(id = java.util.UUID.randomUUID().toString(), startTimelineMs = ac.startTimelineMs + ac.timelineDurationMs)
+                                    val copy = ac.copy(
+                                        id = java.util.UUID.randomUUID().toString(),
+                                        startTimelineMs = ac.startTimelineMs + ac.timelineDurationMs,
+                                        linkedVideoClipId = null
+                                    )
+                                    audioClips = audioClips + copy
+                                    selectedAudioClipId = copy.id
+                                    showInstantToast("Audio duplicated")
+                                }
+                                selectedTextId != null -> selectedText?.let { tx ->
+                                    pushUndo()
+                                    val copy = tx.copy(
+                                        id = java.util.UUID.randomUUID().toString(),
+                                        startTimelineMs = tx.endTimelineMs
+                                    )
+                                    textItems = textItems + copy
+                                    selectedTextId = copy.id
+                                    showInstantToast("Text duplicated")
                                 }
                                 else -> (selectedClip ?: activeClip)?.let { c ->
                                     pushUndo()
@@ -1877,7 +1963,7 @@ fun NexoraEditorScreen(
                         }
                         "Beats" -> { activeProToolTab = null; activeBatchBTab = null; activeParitySheet = if (activeParitySheet == "ProBeats") null else "ProBeats" }
                         "Stabilize" -> { activeProToolTab = null; activeBatchBTab = null; activeParitySheet = if (activeParitySheet == "Stabilize") null else "Stabilize" }
-                        "Splice" -> { pushUndo(); activeSheet = EditorSubSheet.OVERLAY_SPLICE }
+                        "Splice" -> { activeSheet = EditorSubSheet.OVERLAY_SPLICE }
                         "Crop", "Mask", "Transform", "Layer", "Chroma", "Audio fx" -> {
                             val mapped = when (label) {
                                 "Audio fx" -> "EQ & Voice"
@@ -2595,7 +2681,8 @@ private fun NexoraEditorInlineSheets(
                                 onMarkers((markers + newMarks).sortedBy { it.timeMs })
                             }
                             Toast.makeText(context, analysis.formatSummary(), Toast.LENGTH_SHORT).show()
-                        }
+                        },
+                        onDragStart = onPushUndo
                     )
                 else -> NexoraStep3SubSheets(
                     activeSheet = activeSheet,
@@ -2642,7 +2729,8 @@ private fun NexoraEditorInlineSheets(
                         if (applyAll) Toast.makeText(context, "Transition applied to all cuts", Toast.LENGTH_SHORT).show()
                     },
                     onApplyProFx = onApplyProFx,
-                    onOpenProCatalog = onOpenProCatalog
+                    onOpenProCatalog = onOpenProCatalog,
+                    onDragStart = onPushUndo
                 )
             }
         }

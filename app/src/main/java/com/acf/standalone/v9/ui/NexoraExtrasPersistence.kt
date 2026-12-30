@@ -13,11 +13,13 @@ data class SavedExtrasState(
     val clipExtras: Map<String, ClipProExtras> = emptyMap(),
     val tracks: List<NexoraTrackMeta> = defaultTrackMetas(),
     val stickers: List<NexoraStickerItem> = emptyList(),
-    val strokes: List<NexoraDrawStroke> = emptyList()
+    val strokes: List<NexoraDrawStroke> = emptyList(),
+    val clipCombos: Map<String, Pair<ComboAnimPreset, Long>> = emptyMap(),
+    val clipStabilize: Map<String, StabilizeLevel> = emptyMap()
 )
 
 object NexoraExtrasPersistence {
-    const val SCHEMA_VERSION = 1
+    const val SCHEMA_VERSION = 2
 
     internal fun safeExtrasFileName(projectKey: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -131,6 +133,28 @@ object NexoraExtrasPersistence {
             }
             root.put("strokes", drArr)
 
+            val combosObj = JSONObject()
+            state.clipCombos.forEach { (clipId, pair) ->
+                if (pair.first != ComboAnimPreset.NONE) {
+                    combosObj.put(
+                        clipId,
+                        JSONObject().apply {
+                            put("preset", pair.first.name)
+                            put("durationMs", pair.second.coerceIn(500L, 10000L))
+                        }
+                    )
+                }
+            }
+            root.put("clipCombos", combosObj)
+
+            val stabObj = JSONObject()
+            state.clipStabilize.forEach { (clipId, lvl) ->
+                if (lvl != StabilizeLevel.NONE) {
+                    stabObj.put(clipId, lvl.name)
+                }
+            }
+            root.put("clipStabilize", stabObj)
+
             NexoraAtomicFile.writeUtf8Atomic(extrasFile(context, projectKey), root.toString())
         } catch (_: Exception) {
             false
@@ -235,11 +259,33 @@ object NexoraExtrasPersistence {
                 }
             }
 
+            val clipCombos = mutableMapOf<String, Pair<ComboAnimPreset, Long>>()
+            val comboObj = root.optJSONObject("clipCombos")
+            comboObj?.keys()?.forEach { clipId ->
+                val co = comboObj.optJSONObject(clipId) ?: return@forEach
+                val preset = runCatching { ComboAnimPreset.valueOf(co.optString("preset")) }.getOrDefault(ComboAnimPreset.NONE)
+                val dur = co.optLong("durationMs", 2500L).coerceIn(500L, 10000L)
+                if (preset != ComboAnimPreset.NONE) {
+                    clipCombos[clipId] = preset to dur
+                }
+            }
+
+            val clipStabilize = mutableMapOf<String, StabilizeLevel>()
+            val stabObj = root.optJSONObject("clipStabilize")
+            stabObj?.keys()?.forEach { clipId ->
+                val lvl = runCatching { StabilizeLevel.valueOf(stabObj.optString(clipId)) }.getOrDefault(StabilizeLevel.NONE)
+                if (lvl != StabilizeLevel.NONE) {
+                    clipStabilize[clipId] = lvl
+                }
+            }
+
             SavedExtrasState(
                 clipExtras = clipExtras,
                 tracks = if (tracks.isNotEmpty()) tracks else defaultTrackMetas(),
                 stickers = stickers,
-                strokes = strokes
+                strokes = strokes,
+                clipCombos = clipCombos,
+                clipStabilize = clipStabilize
             )
         }
     }

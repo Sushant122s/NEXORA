@@ -151,6 +151,8 @@ object NexoraProjectPersistence {
                     put("speed", a.speed.toDouble())
                     put("muted", a.muted)
                     put("loop", a.loop)
+                    put("linkedVideoClipId", a.linkedVideoClipId ?: "")
+                    put("beatMarkersMs", JSONArray().apply { a.beatMarkersMs.forEach { put(it) } })
                 })
             }
             root.put("audioClips", audioArr)
@@ -351,7 +353,16 @@ object NexoraProjectPersistence {
                         fadeOutMs = o.optLong("fadeOutMs"),
                         speed = o.optDouble("speed", 1.0).toFloat(),
                         muted = o.optBoolean("muted", false),
-                        loop = o.optBoolean("loop", false)
+                        loop = o.optBoolean("loop", false),
+                        linkedVideoClipId = o.optString("linkedVideoClipId", "").takeIf { it.isNotBlank() },
+                        beatMarkersMs = buildList {
+                            val bArr = o.optJSONArray("beatMarkersMs")
+                            if (bArr != null) {
+                                for (b in 0 until bArr.length()) {
+                                    add(bArr.optLong(b))
+                                }
+                            }
+                        }
                     )
                 )
             }

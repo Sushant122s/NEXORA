@@ -599,7 +599,8 @@ fun NexoraStep3SubSheets(
     onUpdateOverlay: (EditorOverlayItem) -> Unit,
     onUpdateTransition: (ClipTransition, Boolean) -> Unit,
     onApplyProFx: (V9ProFxPreset50) -> Unit = {},
-    onOpenProCatalog: () -> Unit = {}
+    onOpenProCatalog: () -> Unit = {},
+    onDragStart: () -> Unit = {}
 ) {
     val cyan = Color(0xFF22D3EE)
     val purple = Color(0xFF8B5CF6)
@@ -632,31 +633,55 @@ fun NexoraStep3SubSheets(
             val t = selectedText ?: return
             val colors = listOf(0xFFFFFFFFL, 0xFFFACC15L, 0xFF22D3EEL, 0xFFF43F5EL, 0xFFA855F7L, 0xFF10B981L)
             val bgs = listOf(0x00000000L, 0x99000000L, 0xCC7C3AEDL, 0xCCDC2626L, 0xCC0284C7L)
+            var sizeUndo by remember(t.id) { mutableStateOf(false) }
+            var alphaUndo by remember(t.id) { mutableStateOf(false) }
+            var rotUndo by remember(t.id) { mutableStateOf(false) }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Style · Size ${t.fontSizeSp.toInt()}sp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("B", color = if (t.bold) orange else Color(0xFF94A3B8), fontWeight = FontWeight.ExtraBold, modifier = Modifier.clickable { onUpdateText(t.copy(bold = !t.bold)) })
-                        Text("I", color = if (t.italic) orange else Color(0xFF94A3B8), fontStyle = FontStyle.Italic, modifier = Modifier.clickable { onUpdateText(t.copy(italic = !t.italic)) })
+                        Text("B", color = if (t.bold) orange else Color(0xFF94A3B8), fontWeight = FontWeight.ExtraBold, modifier = Modifier.clickable { onDragStart(); onUpdateText(t.copy(bold = !t.bold)) })
+                        Text("I", color = if (t.italic) orange else Color(0xFF94A3B8), fontStyle = FontStyle.Italic, modifier = Modifier.clickable { onDragStart(); onUpdateText(t.copy(italic = !t.italic)) })
                         Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onCloseSheet))
                     }
                 }
-                Slider(value = t.fontSizeSp, onValueChange = { onUpdateText(t.copy(fontSizeSp = it)) }, valueRange = 12f..46f)
+                Slider(
+                    value = t.fontSizeSp,
+                    onValueChange = { if (!sizeUndo) { onDragStart(); sizeUndo = true }; onUpdateText(t.copy(fontSizeSp = it)) },
+                    onValueChangeFinished = { sizeUndo = false },
+                    valueRange = 12f..46f
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Alpha ${(t.opacity * 100).toInt()}%", color = Color(0xFF94A3B8), fontSize = 10.sp, modifier = Modifier.width(62.dp))
-                    Slider(value = t.opacity, onValueChange = { onUpdateText(t.copy(opacity = it)) }, valueRange = 0.1f..1f, modifier = Modifier.weight(1f))
+                    Slider(
+                        value = t.opacity,
+                        onValueChange = { if (!alphaUndo) { onDragStart(); alphaUndo = true }; onUpdateText(t.copy(opacity = it)) },
+                        onValueChangeFinished = { alphaUndo = false },
+                        valueRange = 0.1f..1f,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Rot ${t.rotationDeg.toInt()}°", color = Color(0xFF94A3B8), fontSize = 10.sp, modifier = Modifier.width(52.dp))
-                    Slider(value = t.rotationDeg, onValueChange = { onUpdateText(t.copy(rotationDeg = it)) }, valueRange = -180f..180f, modifier = Modifier.weight(1f))
+                    Slider(
+                        value = t.rotationDeg,
+                        onValueChange = { if (!rotUndo) { onDragStart(); rotUndo = true }; onUpdateText(t.copy(rotationDeg = it)) },
+                        onValueChangeFinished = { rotUndo = false },
+                        valueRange = -180f..180f,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text("Color:", color = Color(0xFF94A3B8), fontSize = 10.sp)
                     colors.forEach { argb ->
                         Box(
                             modifier = Modifier.size(22.dp).clip(CircleShape).background(Color(argb))
                                 .border(if (t.colorArgb == argb) 2.dp else 0.dp, cyan, CircleShape)
-                                .clickable { onUpdateText(t.copy(colorArgb = argb)) }
+                                .clickable { onDragStart(); onUpdateText(t.copy(colorArgb = argb)) }
                         )
                     }
                     Spacer(Modifier.width(6.dp))
@@ -666,7 +691,7 @@ fun NexoraStep3SubSheets(
                             modifier = Modifier.size(20.dp).clip(RoundedCornerShape(4.dp))
                                 .background(if (bg == 0L) Color(0xFF1E293B) else Color(bg))
                                 .border(1.dp, if (t.bgColorArgb == bg) orange else Color(0xFF475569), RoundedCornerShape(4.dp))
-                                .clickable { onUpdateText(t.copy(bgColorArgb = bg)) },
+                                .clickable { onDragStart(); onUpdateText(t.copy(bgColorArgb = bg)) },
                             contentAlignment = Alignment.Center
                         ) { if (bg == 0L) Icon(Icons.Rounded.Block, contentDescription = "None", tint = Color.White, modifier = Modifier.size(12.dp)) }
                     }
@@ -686,7 +711,7 @@ fun NexoraStep3SubSheets(
                         val sel = t.animation == anim
                         Box(
                             modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (sel) orange else Color(0xFF1E2433))
-                                .clickable { onUpdateText(t.copy(animation = anim)) }.padding(horizontal = 12.dp, vertical = 7.dp)
+                                .clickable { onDragStart(); onUpdateText(t.copy(animation = anim)) }.padding(horizontal = 12.dp, vertical = 7.dp)
                         ) { Text(anim.label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
                     }
                 }
@@ -866,6 +891,7 @@ fun NexoraStep3SubSheets(
 
         EditorSubSheet.EFFECT_ADJUST -> {
             val fx = selectedEffect ?: return
+            var intUndo by remember(fx.id) { mutableStateOf(false) }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("${fx.preset.label} Intensity: ${(fx.intensity * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -876,6 +902,7 @@ fun NexoraStep3SubSheets(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.clickable {
+                                onDragStart()
                                 val next = if (fx.targetObject == "Main video") "All" else "Main video"
                                 onUpdateEffect(fx.copy(targetObject = next))
                             }
@@ -883,7 +910,12 @@ fun NexoraStep3SubSheets(
                         Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onCloseSheet))
                     }
                 }
-                Slider(value = fx.intensity, onValueChange = { onUpdateEffect(fx.copy(intensity = it)) }, valueRange = 0.1f..1f)
+                Slider(
+                    value = fx.intensity,
+                    onValueChange = { if (!intUndo) { onDragStart(); intUndo = true }; onUpdateEffect(fx.copy(intensity = it)) },
+                    onValueChangeFinished = { intUndo = false },
+                    valueRange = 0.1f..1f
+                )
             }
         }
 
@@ -899,7 +931,7 @@ fun NexoraStep3SubSheets(
                         val sel = ov.blendMode == mode
                         Box(
                             modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (sel) cyan else Color(0xFF1E2433))
-                                .clickable { onUpdateOverlay(ov.copy(blendMode = mode)) }.padding(horizontal = 12.dp, vertical = 7.dp)
+                                .clickable { onDragStart(); onUpdateOverlay(ov.copy(blendMode = mode)) }.padding(horizontal = 12.dp, vertical = 7.dp)
                         ) { Text(mode.label, color = if (sel) Color.Black else Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
                     }
                 }
@@ -908,6 +940,11 @@ fun NexoraStep3SubSheets(
 
         EditorSubSheet.OVERLAY_OPACITY -> {
             val ov = selectedOverlay ?: return
+            var opUndo by remember(ov.id) { mutableStateOf(false) }
+            var scUndo by remember(ov.id) { mutableStateOf(false) }
+            var rotUndo by remember(ov.id) { mutableStateOf(false) }
+            var volUndo by remember(ov.id) { mutableStateOf(false) }
+            var trimUndo by remember(ov.id) { mutableStateOf(false) }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -923,7 +960,7 @@ fun NexoraStep3SubSheets(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (ov.visible) Color(0xFF0E7490) else Color(0xFF7F1D1D))
-                            .clickable { onUpdateOverlay(ov.copy(visible = !ov.visible)) }
+                            .clickable { onDragStart(); onUpdateOverlay(ov.copy(visible = !ov.visible)) }
                             .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
                         Text(if (ov.visible) "👁 Visible" else "🚫 Hidden", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
@@ -933,7 +970,7 @@ fun NexoraStep3SubSheets(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(if (ov.muted) Color(0xFF7F1D1D) else Color(0xFF1E293B))
-                                .clickable { onUpdateOverlay(ov.copy(muted = !ov.muted)) }
+                                .clickable { onDragStart(); onUpdateOverlay(ov.copy(muted = !ov.muted)) }
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
                             Text(if (ov.muted) "🔇 Muted" else "🔊 Vol ${(ov.volume * 100).toInt()}%", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
@@ -941,23 +978,45 @@ fun NexoraStep3SubSheets(
                     }
                 }
                 Text("Opacity / Scale / Rotation", color = Color(0xFF94A3B8), fontSize = 10.sp)
-                Slider(value = ov.opacity, onValueChange = { onUpdateOverlay(ov.copy(opacity = it)) }, valueRange = 0.1f..1f)
-                Slider(value = ov.scale, onValueChange = { onUpdateOverlay(ov.copy(scale = it)) }, valueRange = 0.2f..0.95f)
-                Slider(value = ov.rotationDeg, onValueChange = { onUpdateOverlay(ov.copy(rotationDeg = it)) }, valueRange = -180f..180f)
+                Slider(
+                    value = ov.opacity,
+                    onValueChange = { if (!opUndo) { onDragStart(); opUndo = true }; onUpdateOverlay(ov.copy(opacity = it)) },
+                    onValueChangeFinished = { opUndo = false },
+                    valueRange = 0.1f..1f
+                )
+                Slider(
+                    value = ov.scale,
+                    onValueChange = { if (!scUndo) { onDragStart(); scUndo = true }; onUpdateOverlay(ov.copy(scale = it)) },
+                    onValueChangeFinished = { scUndo = false },
+                    valueRange = 0.2f..0.95f
+                )
+                Slider(
+                    value = ov.rotationDeg,
+                    onValueChange = { if (!rotUndo) { onDragStart(); rotUndo = true }; onUpdateOverlay(ov.copy(rotationDeg = it)) },
+                    onValueChangeFinished = { rotUndo = false },
+                    valueRange = -180f..180f
+                )
                 if (!ov.isImage) {
                     if (!ov.muted) {
                         Text("PIP Volume: ${(ov.volume * 100).toInt()}%", color = Color(0xFF94A3B8), fontSize = 10.sp)
-                        Slider(value = ov.volume, onValueChange = { onUpdateOverlay(ov.copy(volume = it)) }, valueRange = 0f..1f)
+                        Slider(
+                            value = ov.volume,
+                            onValueChange = { if (!volUndo) { onDragStart(); volUndo = true }; onUpdateOverlay(ov.copy(volume = it)) },
+                            onValueChangeFinished = { volUndo = false },
+                            valueRange = 0f..1f
+                        )
                     }
-                    val maxTrim = ov.durationMs.coerceAtLeast(1000L).toFloat()
-                    Text("PIP Trim In: ${formatTimecode(ov.trimStartMs)} / Out: ${formatTimecode(if (ov.trimEndMs > 0L) ov.trimEndMs else ov.durationMs)}", color = Color(0xFF94A3B8), fontSize = 10.sp)
+                    val curEnd = if (ov.trimEndMs > ov.trimStartMs) ov.trimEndMs else ov.trimStartMs + ov.durationMs
+                    val maxTrim = curEnd.coerceAtLeast(1000L).toFloat()
+                    Text("PIP Trim In: ${formatTimecode(ov.trimStartMs)} / Out: ${formatTimecode(curEnd)}", color = Color(0xFF94A3B8), fontSize = 10.sp)
                     Slider(
                         value = ov.trimStartMs.toFloat().coerceIn(0f, (maxTrim - 300f).coerceAtLeast(0f)),
                         onValueChange = { v ->
-                            val curEnd = if (ov.trimEndMs > 0L) ov.trimEndMs else ov.durationMs
+                            if (!trimUndo) { onDragStart(); trimUndo = true }
                             val clamped = v.toLong().coerceIn(0L, (curEnd - 300L).coerceAtLeast(0L))
                             onUpdateOverlay(ov.copy(trimStartMs = clamped))
                         },
+                        onValueChangeFinished = { trimUndo = false },
                         valueRange = 0f..maxTrim
                     )
                 }
