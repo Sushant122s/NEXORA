@@ -182,6 +182,13 @@ fun NexoraEditorScreen(
     var showExportDialog by remember { mutableStateOf(false) }
     var showGeminiChatDialog by remember { mutableStateOf(false) }
     var showProCatalogDialog by remember { mutableStateOf(false) }
+    var activeToast by remember { mutableStateOf<Toast?>(null) }
+    fun showInstantToast(msg: String) {
+        activeToast?.cancel()
+        val t = Toast.makeText(context, msg, Toast.LENGTH_SHORT)
+        activeToast = t
+        t.show()
+    }
     var showCutoutStyleDialog by remember { mutableStateOf(false) }
     var cutoutStrokeIdx by remember { mutableIntStateOf(0) } // 0=None, 1=White, 2=Cyan, 3=Yellow, 4=Black
     var exportPercent by remember { mutableIntStateOf(0) }
@@ -657,7 +664,7 @@ fun NexoraEditorScreen(
                 } else {
                     if (!exoPlayer.isPlaying) exoPlayer.play()
                     val srcPos = exoPlayer.currentPosition
-                    if (srcPos >= c.trimEndMs - 35L) {
+                    if (srcPos >= c.trimEndMs - 35L && srcPos > 200L) {
                         val nextIdx = curIdx + 1
                         if (nextIdx < curClips.size) {
                             val nextStart = curClips.take(nextIdx).sumOf { it.timelineDurationMs }
@@ -673,11 +680,14 @@ fun NexoraEditorScreen(
                                 seekTimelineTo(nextStart)
                                 if (NexoraMediaSourceRouter.shouldRouteToExoPlayer(nextClip.isImage, nextClip.isFreezeFrame)) exoPlayer.play()
                             }
-                        } else if (latestLoopPlay) {
-                            seekTimelineTo(0L)
-                            if (NexoraMediaSourceRouter.shouldRouteToExoPlayer(curClips.first().isImage, curClips.first().isFreezeFrame)) exoPlayer.play()
-                        } else {
-                            exoPlayer.pause(); audioPlayer.pause(); isPlaying = false; seekTimelineTo(0L)
+                        } else if (curPlayhead >= curTotal - 250L) {
+                            // Only wrap/stop at TRUE end-of-timeline (never spuriously jump to 00:00 mid-playback!)
+                            if (latestLoopPlay) {
+                                seekTimelineTo(0L)
+                                if (NexoraMediaSourceRouter.shouldRouteToExoPlayer(curClips.first().isImage, curClips.first().isFreezeFrame)) exoPlayer.play()
+                            } else {
+                                exoPlayer.pause(); audioPlayer.pause(); isPlaying = false; seekTimelineTo(0L)
+                            }
                         }
                     } else {
                         val clipStart = curClips.take(curIdx).sumOf { it.timelineDurationMs }
@@ -1453,15 +1463,23 @@ fun NexoraEditorScreen(
                     if (target != null) {
                         pushUndo()
                         val cur = clipProExtrasMap[target.id] ?: ClipProExtras()
-                        if (fx.id == "fx_reset") {
+                        // Mutual exclusion: clear timeline FX selection so only ONE effect is highlighted/active at a time
+                        if (fx.id == "fx_clear_silent") {
                             clipProExtrasMap[target.id] = cur.copy(proFxId = "")
-                            Toast.makeText(context, "FX reset", Toast.LENGTH_SHORT).show()
+                        } else if (fx.id == "fx_reset") {
+                            selectedEffectId = null
+                            clipProExtrasMap[target.id] = cur.copy(proFxId = "")
+                            effectItems = effectItems.filterNot { playheadMs in it.startTimelineMs..it.endTimelineMs }
+                            clips = clips.map { if (it.id == target.id) it.copy(scale = 1f, offsetX = 0f, offsetY = 0f, rotationDeg = 0f) else it }
+                            showInstantToast("FX & Transform reset")
                         } else {
+                            selectedEffectId = null
                             clipProExtrasMap[target.id] = cur.copy(proFxId = fx.id)
-                            Toast.makeText(context, "FX: ${fx.label}", Toast.LENGTH_SHORT).show()
+                            effectItems = effectItems.filterNot { playheadMs in it.startTimelineMs..it.endTimelineMs }
+                            showInstantToast("FX: ${fx.label}")
                         }
                     } else {
-                        Toast.makeText(context, "Select a clip first", Toast.LENGTH_SHORT).show()
+                        showInstantToast("Select a clip first")
                     }
                 },
                 onOpenProCatalog = { showProCatalogDialog = true }
@@ -1469,6 +1487,7 @@ fun NexoraEditorScreen(
 
             // === 6. CAPCUT-EXACT CONTEXT-SWITCHING TOOLBAR ===
             val toolbarMode = when {
+                activeSheet == EditorSubSheet.EFFECT_PICKER -> CapCutToolbarTab.ROOT
                 selectedEffectId != null -> CapCutToolbarTab.EFFECT_SELECTED
                 selectedOverlayId != null -> CapCutToolbarTab.OVERLAY
                 selectedAudioClipId != null -> CapCutToolbarTab.AUDIO
@@ -2468,9 +2487,17 @@ private fun NexoraEditorInlineSheets(
                     onUpdateText = { u -> onTextItems(textItems.map { if (it.id == u.id) u else it }) },
                     onAddOrReplaceEffect = { preset ->
                         onPushUndo()
-                        val cur = selectedEffect
-                        if (cur != null) onEffectItems(effectItems.map { if (it.id == cur.id) it.copy(preset = preset) else it })
-                        else {
+                        // Mutual exclusion: clear any 150 Pro FX when selecting a timeline EffectPreset
+                        val target = selectedClip ?: activeClip
+                        if (target != null) {
+                            onApplyProFx(com.acf.standalone.v9.engine.V9ProFxPreset50(id = "fx_clear_silent", label = "", category = ""))
+                        }
+                        val existingAtPlayhead = effectItems.firstOrNull { playheadMs in it.startTimelineMs..it.endTimelineMs }
+                        val cur = selectedEffect ?: existingAtPlayhead
+                        if (cur != null) {
+                            onEffectItems(effectItems.map { if (it.id == cur.id) it.copy(preset = preset) else it })
+                            onSelectedEffectId(cur.id)
+                        } else {
                             val added = EditorEffectItem(preset = preset, startTimelineMs = playheadMs, durationMs = 3000L)
                             onEffectItems(effectItems + added); onSelectedEffectId(added.id)
                         }
@@ -2868,7 +2895,7 @@ private fun ColumnScope.NexoraPreviewSection(
                             val panChange = event.calculatePan()
                             val rotChange = event.calculateRotation()
                             if (zoomChange != 1f || panChange.x != 0f || panChange.y != 0f || rotChange != 0f) {
-                                // Only hijack single-finger pan when already zoomed in or multi-touching
+                                // Only hijack gesture when multi-touching or panning while already zoomed in
                                 val pointerCount = event.changes.count { it.pressed }
                                 val allowDrag = pointerCount >= 2 || ((baseEval?.scale ?: 1f) * accZoom) > 1.03f
                                 if (allowDrag) {
@@ -2877,12 +2904,15 @@ private fun ColumnScope.NexoraPreviewSection(
                                     accZoom = (accZoom * zoomChange).coerceIn(0.3f, 4.0f)
                                     accPanX = (accPanX + panChange.x).coerceIn(-600f, 600f)
                                     accPanY = (accPanY + panChange.y).coerceIn(-600f, 600f)
-                                    accRot += rotChange
+                                    // Require intentional 2-finger twist (> 5 deg) so pinch-zoom never accidentally tilts the video!
+                                    if (pointerCount >= 2 && (kotlin.math.abs(rotChange) >= 1.5f || kotlin.math.abs(accRot) >= 5f)) {
+                                        accRot += rotChange
+                                    }
                                     liveScaleMul = accZoom
                                     livePanX = accPanX
                                     livePanY = accPanY
-                                    liveRotDelta = accRot
-                                    var nr = (((baseEval?.rotationDeg ?: 0f) + accRot) % 360f)
+                                    liveRotDelta = if (kotlin.math.abs(accRot) >= 5f) accRot else 0f
+                                    var nr = (((baseEval?.rotationDeg ?: 0f) + liveRotDelta) % 360f)
                                     if (nr > 180f) nr -= 360f
                                     if (nr < -180f) nr += 360f
                                     liveRotationLabel = "${nr.toInt()}°"
@@ -2904,10 +2934,11 @@ private fun ColumnScope.NexoraPreviewSection(
                                     val rawY = (cur.offsetY + accPanY).coerceIn(-450f, 450f)
                                     val nx = if (kotlin.math.abs(rawX) < 10f) 0f else rawX
                                     val ny = if (kotlin.math.abs(rawY) < 10f) 0f else rawY
-                                    var nr = (cur.rotationDeg + accRot) % 360f
+                                    val rawRot = if (kotlin.math.abs(accRot) >= 5f) accRot else 0f
+                                    var nr = (cur.rotationDeg + rawRot) % 360f
                                     if (nr > 180f) nr -= 360f
                                     if (nr < -180f) nr += 360f
-                                    val snappedR = listOf(-180f, -90f, 0f, 90f, 180f).firstOrNull { kotlin.math.abs(nr - it) < 2.5f } ?: nr
+                                    val snappedR = listOf(-180f, -90f, 0f, 90f, 180f).firstOrNull { kotlin.math.abs(nr - it) < 4f } ?: nr
                                     if (c.keyframes.isNotEmpty()) {
                                         val updatedKfs = NexoraKeyframeEngine.upsertKeyframe(
                                             c, curLocalMs, ns, nx, ny, snappedR, cur.opacity

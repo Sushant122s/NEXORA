@@ -695,14 +695,26 @@ fun NexoraStep3SubSheets(
                         (q.isEmpty() || fx.label.lowercase().contains(q) || fx.category.lowercase().contains(q))
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Video Effects (${allProFx.size + EffectPreset.values().size})", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xFF281922))
+                                .border(0.75.dp, Color(0xFFEF4444).copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                                .clickable {
+                                    onApplyProFx(V9ProFxPreset50(id = "fx_reset", label = "Reset", category = "All"))
+                                }
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text("Reset FX", color = Color(0xFFFCA5A5), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        }
                         Icon(
                             imageVector = if (showSearch) Icons.Rounded.Close else Icons.Rounded.Search,
                             contentDescription = "Search effects",
@@ -730,65 +742,68 @@ fun NexoraStep3SubSheets(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                // Live Timeline FX Track Presets
+                // Live Timeline FX Track Presets (mutually exclusive highlight with Pro FX)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()).padding(end = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     EffectPreset.values().forEach { preset ->
-                        val sel = selectedEffect?.preset == preset
+                        val sel = activeProFxId.isBlank() && selectedEffect?.preset == preset
                         Column(
-                            modifier = Modifier.width(62.dp).clip(RoundedCornerShape(9.dp))
+                            modifier = Modifier.width(68.dp).clip(RoundedCornerShape(10.dp))
                                 .background(if (sel) purple else Color(0xFF1E2433))
-                                .border(0.75.dp, if (sel) Color.White else Color(0xFF334155), RoundedCornerShape(9.dp))
+                                .border(if (sel) 1.5.dp else 0.75.dp, if (sel) Color.White else Color(0xFF334155), RoundedCornerShape(10.dp))
                                 .clickable { onAddOrReplaceEffect(preset) }
-                                .padding(vertical = 6.dp, horizontal = 3.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                                .padding(vertical = 7.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(preset.icon, fontSize = 14.sp)
-                            Text(preset.label, color = Color.White, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(preset.label, color = Color.White, fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
-                // Merged 150 Pro FX Category Pills
+                // Merged 150 Pro FX Category Pills (generous spacing & padding)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()).padding(end = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     categories.forEach { cat ->
                         val active = selectedCat == cat
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(9.dp))
                                 .background(if (active) cyan else Color(0xFF1A202E))
                                 .clickable { selectedCat = cat }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
-                            Text(cat, color = if (active) Color.Black else Color(0xFFCBD5E1), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Text(cat, color = if (active) Color.Black else Color(0xFFCBD5E1), fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
-                // Merged 150 Pro FX Unified Strip (1-tap apply to active clip!)
+                // Merged 150 Pro FX Unified Strip (1-tap apply, single active highlight!)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()).padding(end = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     filteredProFx.forEach { fx ->
                         val isActive = activeProFxId == fx.id
                         Column(
                             modifier = Modifier
-                                .widthIn(min = 66.dp, max = 96.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .widthIn(min = 74.dp, max = 108.dp)
+                                .clip(RoundedCornerShape(9.dp))
                                 .background(if (isActive) Color(0xFF0E3A47) else Color(0xFF192030))
-                                .border(if (isActive) 1.5.dp else 0.75.dp, if (isActive) cyan else Color(0xFF334155), RoundedCornerShape(8.dp))
+                                .border(if (isActive) 1.5.dp else 0.75.dp, if (isActive) cyan else Color(0xFF334155), RoundedCornerShape(9.dp))
                                 .clickable { onApplyProFx(fx) }
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
                                 fx.label,
                                 color = if (isActive) cyan else Color.White,
-                                fontSize = 9.sp,
+                                fontSize = 9.5.sp,
+                                lineHeight = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -796,7 +811,8 @@ fun NexoraStep3SubSheets(
                             Text(
                                 fx.category,
                                 color = Color(0xFF94A3B8),
-                                fontSize = 7.sp,
+                                fontSize = 8.sp,
+                                lineHeight = 10.sp,
                                 maxLines = 1
                             )
                         }
