@@ -78,6 +78,7 @@ fun StudioAuthScreen(
             .background(StudioColors.BgObsidian)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally

@@ -124,6 +124,8 @@ object NexoraUpdateManager {
             if (info.versionCode > currentCode) {
                 UpdateCheckResult.Available(info)
             } else {
+                // Clean up leftover ~70 MB downloaded APK once user is already on this version or newer
+                runCatching { File(context.cacheDir, "updates/NEXORA-update.apk").delete() }
                 UpdateCheckResult.UpToDate(getInstalledVersionName(context), currentCode)
             }
         } catch (e: Exception) {

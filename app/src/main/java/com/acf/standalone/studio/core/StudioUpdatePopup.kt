@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.sp
 import com.acf.standalone.studio.theme.StudioColors
 import com.acf.standalone.v9.engine.NexoraUpdateInfo
 import com.acf.standalone.v9.engine.NexoraUpdateManager
+import com.acf.standalone.v9.engine.NexoraV9AppSettings
 import com.acf.standalone.v9.engine.UpdateCheckResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -41,12 +42,13 @@ fun StudioAutoUpdatePopup(
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var lastManualKey by remember { mutableIntStateOf(0) }
 
-    // Runs automatically on app open AND whenever user taps "Check for Update" in Settings
+    // Runs automatically on app open (when autoUpdateCheck is ON) AND whenever user taps "Check for Update" in Settings
     LaunchedEffect(manualTriggerKey) {
         val isManual = manualTriggerKey > 0 && manualTriggerKey != lastManualKey
         if (isManual) lastManualKey = manualTriggerKey
+        if (!isManual && !NexoraV9AppSettings.load(context).autoUpdateCheck) return@LaunchedEffect
         val result = withContext(Dispatchers.IO) {
-            // Force check on app open (bypass 24h throttle so user immediately sees update popup!)
+            // Bypass 24h throttle when autoUpdateCheck is ON so user immediately sees update popup on app open
             NexoraUpdateManager.checkForUpdate(context, isManual = true)
         }
         when (result) {
