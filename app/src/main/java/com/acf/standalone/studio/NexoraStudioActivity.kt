@@ -48,6 +48,8 @@ import com.acf.standalone.studio.voice.StudioVoiceScreen
 import com.acf.standalone.v9.engine.NexoraCrashReporter
 import com.acf.standalone.v9.engine.NexoraV9AiConfig
 import com.acf.standalone.v9.ui.NexoraEditorScreen
+import com.acf.standalone.v9.ui.NexoraExtrasPersistence
+import com.acf.standalone.v9.ui.NexoraProjectPersistence
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -126,8 +128,18 @@ class NexoraStudioActivity : ComponentActivity() {
                         runCatching {
                             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
+                        val uriStr = uri.toString()
                         val label = resolveFriendlyVideoName(this@NexoraStudioActivity, uri)
-                        NexoraV9AiConfig.saveRecentDraft(this@NexoraStudioActivity, uri.toString(), label)
+                        val alreadyInRecents = recentDrafts.any { it.first == uriStr }
+                        if (!alreadyInRecents) {
+                            // Clear any orphaned draft left over from an older version's Delete action
+                            val rawSeg = uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+                            listOf(uriStr, label, rawSeg).filter { it.isNotBlank() }.distinct().forEach { key ->
+                                runCatching { NexoraProjectPersistence.delete(this@NexoraStudioActivity, key) }
+                                runCatching { NexoraExtrasPersistence.delete(this@NexoraStudioActivity, key) }
+                            }
+                        }
+                        NexoraV9AiConfig.saveRecentDraft(this@NexoraStudioActivity, uriStr, label)
                         recentDrafts = NexoraV9AiConfig.getRecentDrafts(this@NexoraStudioActivity)
                         activeVideo = ActiveVideoProject(uri, label)
                     }
@@ -241,7 +253,13 @@ class NexoraStudioActivity : ComponentActivity() {
                                             recentDrafts = NexoraV9AiConfig.getRecentDrafts(this@NexoraStudioActivity)
                                         },
                                         onDeleteDraft = { uriStr ->
+                                            val savedLabel = recentDrafts.firstOrNull { it.first == uriStr }?.second.orEmpty()
+                                            val rawSeg = runCatching { Uri.parse(uriStr).lastPathSegment?.substringAfterLast('/').orEmpty() }.getOrDefault("")
                                             NexoraV9AiConfig.deleteRecentDraft(this@NexoraStudioActivity, uriStr)
+                                            listOf(uriStr, savedLabel, rawSeg).filter { it.isNotBlank() }.distinct().forEach { key ->
+                                                runCatching { NexoraProjectPersistence.delete(this@NexoraStudioActivity, key) }
+                                                runCatching { NexoraExtrasPersistence.delete(this@NexoraStudioActivity, key) }
+                                            }
                                             recentDrafts = NexoraV9AiConfig.getRecentDrafts(this@NexoraStudioActivity)
                                         },
                                         onNavigate = { target ->

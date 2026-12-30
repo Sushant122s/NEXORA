@@ -369,7 +369,7 @@ fun StudioHomeScreen(
                     }) {
                         Icon(Icons.Rounded.DeleteOutline, null, tint = StudioColors.Danger, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Remove from Recents", color = StudioColors.Danger, fontSize = 12.sp)
+                        Text("Delete Project Draft", color = StudioColors.Danger, fontSize = 12.sp)
                     }
                 }
             },
