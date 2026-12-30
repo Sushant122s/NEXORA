@@ -1,10 +1,10 @@
 # NEXORA AI v11 — Release & Feature Progress Audit
 
-**Latest Build:** `v12.7.0-studio` (`versionCode 1270`)  
+**Latest Build:** `v12.8.0-studio` (`versionCode 1280`)  
 **Archive Backup:** `archive/v10-legacy` (`26b7c9b0929f69e951bfd8fe167078819ed857f9`)  
 **Package / Name Preserved:** `com.nexora.standalone.v6` / `NEXORA AI`
 
-## Verified Release History (17-for-17 Green CI & Lint 0 Errors)
+## Verified Release History (18-for-18 Green CI & Lint 0 Errors)
 | Version | Code | Highlight | CI `main` | CI Release | APK Size |
 |---|---:|---|---|---|---|
 | `v11.0.0-studio` | 1100 | Clean Obsidian+Cyan shell, brand-new vector icon, App-Open OTA Popup, Haptics ON/OFF, Photo/Voice/AI/Toolkit, Chaquopy removed | `52517147418` (✓) | `52517147753` (✓) | 63.36 MB |
@@ -24,7 +24,8 @@
 | `v12.4.0-studio` | 1240 | Photo Custom Image BG Replacement, Saved Custom Color Recipes (`+ Save Look`), 3-Channel RGB Histogram, `StudioV12PhotoProTest` | `52655554272` (✓) | `52655555090` (✓) | 70.81 MB |
 | `v12.5.0-studio` | 1250 | Portrait `Blur BG`, Text `BG Pill` & `Rotate` slider, `Rotate -90°` & `Flip V`, Collage Aspect Ratios (`1:1/4:5/9:16/16:9`) & Slot `Swap` | `52670440363` (✓) | `52670440361` (✓) | 70.81 MB |
 | `v12.6.0-studio` | 1260 | Fix Deleted Recent Project Ghost-Restore Bug (wipe `NexoraProjectPersistence` + `NexoraExtrasPersistence` on delete & clear stale orphaned drafts on fresh import) | `52702894958` (✓) | `52702894703` (✓) | 70.81 MB |
-| `v12.7.0-studio` | 1270 | **Video Preview FX Fix** (GPU `RenderEffect` blur, real `SHAKE`, animated `GLITCH`/`VHS`/`FLASH`/`NEON`), **120fps Pinch-Zoom Gesture Fix**, **Seamless `Split` Playback Fix**, **Merged 150 FX inside `Video effects`** | *pending* | *pending* | *pending* |
+| `v12.7.0-studio` | 1270 | Video Preview FX Fix (GPU `RenderEffect` blur, real `SHAKE`, animated `GLITCH`/`VHS`/`FLASH`/`NEON`), 120fps Pinch-Zoom, Seamless `Split` Playback, Merged 150 FX inside `Video effects` | `52710209837` (✓) | `52710210094` (✓) | 70.82 MB |
+| `v12.8.0-studio` | 1280 | **6-Bug Effects & Timeline Fix:** Rotation/FX reset + `Reset FX` button, Cancelable instant Toast (zero queue lag), Single active FX highlight (mutual exclusion), Playhead `00:00` reset guard, Stable bottom toolbar while FX picker open, Effects panel spacing polish | *pending* | *pending* | *pending* |
 
 ## Honest Remaining Items (Not Claimed Fixed / External)
 - **Physical Device QA (`Vivo T2 Pro 5G`):** `VERIFIED` on `v12.0.0-studio` (Android 15 / API 35, `V2321`, PID `3065`, 0 crashes, `TOTAL PSS: 125.8 MB`; 4 visual/navigation bugs found & fixed in `v12.1.0-studio` — re-verify after OTA install).
