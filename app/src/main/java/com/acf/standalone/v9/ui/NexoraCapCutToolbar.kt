@@ -156,8 +156,7 @@ fun NexoraCapCutToolbar(
                         Icons.Rounded.AutoAwesome to "AI Helper"
                     )
                     CapCutToolbarTab.EFFECTS -> listOf(
-                        Icons.Rounded.Flare to "Video effects",
-                        Icons.Rounded.GridView to "Browse 150 FX"
+                        Icons.Rounded.Flare to "Video effects"
                     )
                     CapCutToolbarTab.OVERLAY -> listOf(
                         Icons.Rounded.AddPhotoAlternate to "Add overlay",
