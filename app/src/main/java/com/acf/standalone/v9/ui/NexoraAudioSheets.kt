@@ -5,12 +5,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -264,12 +270,14 @@ fun NexoraAudioAndMarkerSubSheets(
     onAddMarker: () -> Unit,
     onJumpToMarker: (Long) -> Unit,
     onDeleteMarker: (String) -> Unit,
-    onDetectSilence: (() -> Unit)? = null
+    onDetectSilence: (() -> Unit)? = null,
+    onDragStart: () -> Unit = {}
 ) {
     val cyan = Color(0xFF22D3EE)
     when (activeSheet) {
         EditorSubSheet.AUDIO_VOLUME -> {
             val a = selectedAudio ?: return
+            var undoPushed by remember(a.id) { mutableStateOf(false) }
             Column {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Audio Gain: ${(a.volume * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -277,7 +285,11 @@ fun NexoraAudioAndMarkerSubSheets(
                 }
                 Slider(
                     value = a.volume,
-                    onValueChange = { onUpdateAudio(a.copy(volume = it, muted = it == 0f)) },
+                    onValueChange = {
+                        if (!undoPushed) { onDragStart(); undoPushed = true }
+                        onUpdateAudio(a.copy(volume = it, muted = it == 0f))
+                    },
+                    onValueChangeFinished = { undoPushed = false },
                     valueRange = 0f..2f
                 )
             }
@@ -285,7 +297,9 @@ fun NexoraAudioAndMarkerSubSheets(
 
         EditorSubSheet.AUDIO_FADE -> {
             val a = selectedAudio ?: return
-            val maxFade = (a.timelineDurationMs / 2L).coerceIn(500L, 5000L).toFloat()
+            val maxFade = (a.timelineDurationMs / 2L).coerceIn(100L, 5000L).toFloat()
+            var fadeInUndo by remember(a.id) { mutableStateOf(false) }
+            var fadeOutUndo by remember(a.id) { mutableStateOf(false) }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
@@ -298,12 +312,20 @@ fun NexoraAudioAndMarkerSubSheets(
                 }
                 Slider(
                     value = a.fadeInMs.toFloat().coerceIn(0f, maxFade),
-                    onValueChange = { onUpdateAudio(a.copy(fadeInMs = it.toLong())) },
+                    onValueChange = {
+                        if (!fadeInUndo) { onDragStart(); fadeInUndo = true }
+                        onUpdateAudio(a.copy(fadeInMs = it.toLong()))
+                    },
+                    onValueChangeFinished = { fadeInUndo = false },
                     valueRange = 0f..maxFade
                 )
                 Slider(
                     value = a.fadeOutMs.toFloat().coerceIn(0f, maxFade),
-                    onValueChange = { onUpdateAudio(a.copy(fadeOutMs = it.toLong())) },
+                    onValueChange = {
+                        if (!fadeOutUndo) { onDragStart(); fadeOutUndo = true }
+                        onUpdateAudio(a.copy(fadeOutMs = it.toLong()))
+                    },
+                    onValueChangeFinished = { fadeOutUndo = false },
                     valueRange = 0f..maxFade
                 )
             }
@@ -311,6 +333,7 @@ fun NexoraAudioAndMarkerSubSheets(
 
         EditorSubSheet.AUDIO_SPEED -> {
             val a = selectedAudio ?: return
+            var undoPushed by remember(a.id) { mutableStateOf(false) }
             Column {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Audio Speed: ${String.format(java.util.Locale.US, "%.2f", a.speed)}x", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -318,7 +341,11 @@ fun NexoraAudioAndMarkerSubSheets(
                 }
                 Slider(
                     value = a.speed,
-                    onValueChange = { onUpdateAudio(a.copy(speed = it)) },
+                    onValueChange = {
+                        if (!undoPushed) { onDragStart(); undoPushed = true }
+                        onUpdateAudio(a.copy(speed = it))
+                    },
+                    onValueChangeFinished = { undoPushed = false },
                     valueRange = 0.5f..2f
                 )
             }
@@ -326,13 +353,20 @@ fun NexoraAudioAndMarkerSubSheets(
 
         EditorSubSheet.AUDIO_BEATS -> {
             val a = selectedAudio ?: return
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Beats (${a.beatMarkersMs.size})", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Beats (${a.beatMarkersMs.size})", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onCloseSheet).padding(horizontal = 4.dp))
+                }
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
@@ -362,7 +396,6 @@ fun NexoraAudioAndMarkerSubSheets(
                     ) {
                         Text("+ Beat Here", color = Color(0xFFFACC15), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onCloseSheet).padding(6.dp))
                 }
             }
         }
@@ -411,8 +444,11 @@ fun NexoraAudioAndMarkerSubSheets(
                 if (markers.isEmpty()) {
                     Text("Koi marker nahi hai. Playhead rakh kar '+ Add' dabao.", color = Color(0xFF94A3B8), fontSize = 11.sp)
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        markers.take(6).forEach { m ->
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        markers.forEach { m ->
                             Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
