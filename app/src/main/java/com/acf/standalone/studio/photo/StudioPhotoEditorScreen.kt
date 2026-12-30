@@ -789,12 +789,20 @@ fun StudioPhotoEditorScreen(
                         }
                         OutlinedButton(onClick = {
                             StudioHaptics.tap(context)
+                            workingBitmap?.let { workingBitmap = StudioPhotoRenderer.rotateBitmap(it, -90f) }
+                        }) { Text("Rotate -90°", fontSize = 11.sp) }
+                        OutlinedButton(onClick = {
+                            StudioHaptics.tap(context)
                             workingBitmap?.let { workingBitmap = StudioPhotoRenderer.rotateBitmap(it, 90f) }
                         }) { Text("Rotate 90°", fontSize = 11.sp) }
                         OutlinedButton(onClick = {
                             StudioHaptics.tap(context)
                             workingBitmap?.let { workingBitmap = StudioPhotoRenderer.flipBitmap(it, horizontal = true) }
                         }) { Text("Flip H", fontSize = 11.sp) }
+                        OutlinedButton(onClick = {
+                            StudioHaptics.tap(context)
+                            workingBitmap?.let { workingBitmap = StudioPhotoRenderer.flipBitmap(it, horizontal = false) }
+                        }) { Text("Flip V", fontSize = 11.sp) }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Straighten ${adjust.straightenDeg.toInt()}°", color = StudioColors.TextSecondary, fontSize = 10.sp, modifier = Modifier.width(86.dp))
@@ -845,7 +853,7 @@ fun StudioPhotoEditorScreen(
                 }
                 PhotoTab.TEXT -> {
                     val sel = textLayers.firstOrNull { it.id == selectedTextId }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Button(
                             colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Cyan, contentColor = StudioColors.BgObsidian),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -871,6 +879,13 @@ fun StudioPhotoEditorScreen(
                                     textLayers = textLayers.map { if (it.id == sel.id) it.copy(strokeEnabled = !it.strokeEnabled) else it }
                                 }
                             ) { Text(if (sel.strokeEnabled) "Stroke ON" else "Stroke", fontSize = 11.sp) }
+                            OutlinedButton(
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                onClick = {
+                                    StudioHaptics.tap(context)
+                                    textLayers = textLayers.map { if (it.id == sel.id) it.copy(bgEnabled = !it.bgEnabled) else it }
+                                }
+                            ) { Text(if (sel.bgEnabled) "BG ON" else "BG Pill", fontSize = 11.sp) }
                             TextButton(onClick = {
                                 pushPhotoUndo()
                                 StudioHaptics.tap(context)
@@ -919,6 +934,25 @@ fun StudioPhotoEditorScreen(
                                 onValueChange = { sr -> textLayers = textLayers.map { if (it.id == sel.id) it.copy(sizeRatio = sr) else it } },
                                 valueRange = 0.03f..0.18f,
                                 modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Rotate ${sel.rotationDeg.toInt()}°", color = StudioColors.TextSecondary, fontSize = 10.sp, modifier = Modifier.width(68.dp))
+                            Slider(
+                                value = sel.rotationDeg,
+                                onValueChange = { deg -> textLayers = textLayers.map { if (it.id == sel.id) it.copy(rotationDeg = deg) else it } },
+                                valueRange = -180f..180f,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                "0°",
+                                color = StudioColors.Cyan,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable {
+                                    StudioHaptics.tick(context)
+                                    textLayers = textLayers.map { if (it.id == sel.id) it.copy(rotationDeg = 0f) else it }
+                                }.padding(horizontal = 6.dp, vertical = 4.dp)
                             )
                         }
                     }
@@ -1079,6 +1113,43 @@ fun StudioPhotoEditorScreen(
                             Icon(Icons.Rounded.Image, null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Photo BG", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            enabled = !busy && workingBitmap != null,
+                            colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Violet, contentColor = Color.White),
+                            onClick = {
+                                val src = workingBitmap ?: return@Button
+                                val (_, sPx, sCol) = cutoutStrokeOpts[strokeIdx.coerceIn(0, cutoutStrokeOpts.lastIndex)]
+                                previousBitmap = src.copy(Bitmap.Config.ARGB_8888, false)
+                                busy = true
+                                scope.launch {
+                                    val res = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val bgBlur = StudioPhotoRenderer.blurBitmapForBg(src, 18)
+                                            val cutout = NexoraOfflineBgRemover.removeBackground(
+                                                src,
+                                                BgCutoutStyle.TRANSPARENT,
+                                                strokeWidthPx = sPx,
+                                                strokeColor = sCol
+                                            ).getOrThrow()
+                                            val merged = StudioPhotoRenderer.compositeCutoutOnBackground(cutout, bgBlur)
+                                            if (cutout !== src) cutout.recycle()
+                                            bgBlur.recycle()
+                                            merged
+                                        }
+                                    }
+                                    busy = false
+                                    res.onSuccess {
+                                        workingBitmap = it
+                                        StudioHaptics.heavy(context)
+                                        Toast.makeText(context, "Portrait Blur BG applied!", Toast.LENGTH_SHORT).show()
+                                    }.onFailure { err ->
+                                        Toast.makeText(context, err.localizedMessage ?: "Blur BG failed", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }
+                        ) {
+                            Text("Blur BG", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                         BgCutoutStyle.values().forEach { style ->
                             Button(

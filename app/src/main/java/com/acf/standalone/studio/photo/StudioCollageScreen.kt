@@ -60,6 +60,7 @@ fun StudioCollageScreen(
 ) {
     val scope = rememberCoroutineScope()
     var layout by remember { mutableStateOf(CollageLayout.GRID_4) }
+    var aspect by remember { mutableStateOf(CollageAspect.SQUARE) }
     var gapNorm by remember { mutableFloatStateOf(0.018f) }
     var cornerNorm by remember { mutableFloatStateOf(0.03f) }
     var bgColorArgb by remember { mutableIntStateOf(0xFF090C11.toInt()) }
@@ -80,9 +81,9 @@ fun StudioCollageScreen(
         }
     }
 
-    val previewBitmap by remember(layout, gapNorm, cornerNorm, bgColorArgb, slotBitmaps) {
+    val previewBitmap by remember(layout, aspect, gapNorm, cornerNorm, bgColorArgb, slotBitmaps) {
         derivedStateOf {
-            renderCollage(layout, slotBitmaps, gapNorm, cornerNorm, bgColorArgb, 1080, 1080)
+            renderCollage(layout, slotBitmaps, gapNorm, cornerNorm, bgColorArgb, (aspect.outW * 0.65f).toInt(), (aspect.outH * 0.65f).toInt())
         }
     }
 
@@ -116,8 +117,8 @@ fun StudioCollageScreen(
                         busy = true
                         scope.launch {
                             val hiRes = withContext(Dispatchers.IO) {
-                                val full = pickedUris.map { loadCollageBitmap(context, it, 1200) }
-                                renderCollage(layout, full, gapNorm, cornerNorm, bgColorArgb, 1600, 1600)
+                                val full = pickedUris.map { loadCollageBitmap(context, it, 1400) }
+                                renderCollage(layout, full, gapNorm, cornerNorm, bgColorArgb, aspect.outW, aspect.outH)
                             }
                             val saved = withContext(Dispatchers.IO) { saveCollagePng(context, hiRes) }
                             busy = false
@@ -153,7 +154,7 @@ fun StudioCollageScreen(
                 contentDescription = "Collage Preview",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
-                    .fillMaxSize()
+                    .aspectRatio(aspect.outW.toFloat() / aspect.outH.toFloat())
                     .clip(RoundedCornerShape(12.dp))
                     .border(1.dp, StudioColors.BorderHairline, RoundedCornerShape(12.dp))
             )
@@ -196,8 +197,32 @@ fun StudioCollageScreen(
                         )
                     }
                 }
-                IconButton(onClick = { StudioHaptics.tap(context); multiPicker.launch("image/*") }) {
-                    Icon(Icons.Rounded.AddPhotoAlternate, "Change photos", tint = StudioColors.Cyan)
+                Row {
+                    if (pickedUris.size >= 2) {
+                        IconButton(onClick = {
+                            StudioHaptics.tap(context)
+                            pickedUris = pickedUris.drop(1) + pickedUris.first()
+                            slotBitmaps = slotBitmaps.drop(1) + slotBitmaps.first()
+                        }) {
+                            Icon(Icons.Rounded.SwapHoriz, "Swap slots", tint = StudioColors.TextPrimary)
+                        }
+                    }
+                    IconButton(onClick = { StudioHaptics.tap(context); multiPicker.launch("image/*") }) {
+                        Icon(Icons.Rounded.AddPhotoAlternate, "Change photos", tint = StudioColors.Cyan)
+                    }
+                }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CollageAspect.values().forEach { asp ->
+                    FilterChip(
+                        selected = aspect == asp,
+                        onClick = { StudioHaptics.tap(context); aspect = asp },
+                        label = { Text(asp.label, fontSize = 10.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = StudioColors.CyanSoftBg,
+                            selectedLabelColor = StudioColors.Cyan
+                        )
+                    )
                 }
             }
 
