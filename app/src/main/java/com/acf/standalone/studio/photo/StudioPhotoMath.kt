@@ -92,6 +92,17 @@ enum class CollageLayout(val label: String, val slotCount: Int) {
 
 data class NormalizedRect(val left: Float, val top: Float, val right: Float, val bottom: Float)
 
+data class RgbHistogram(val red: FloatArray, val green: FloatArray, val blue: FloatArray)
+
+data class PhotoRecipe(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val filterName: String,
+    val filterIntensity: Float,
+    val creativeFxName: String,
+    val adjust: PhotoAdjustState
+)
+
 object StudioPhotoMath {
 
     fun clampStraighten(deg: Float): Float = deg.coerceIn(-45f, 45f)
@@ -174,6 +185,35 @@ object StudioPhotoMath {
             i += step
         }
         return FloatArray(bins) { idx -> counts[idx].toFloat() / maxCount.toFloat() }
+    }
+
+    /** Computes normalized 3-channel RGB histograms (0..1) from raw ARGB pixels. */
+    fun computeRgbHistogram(pixelsArgb: IntArray, binCount: Int = 32): RgbHistogram {
+        val bins = binCount.coerceIn(8, 64)
+        val rCnt = IntArray(bins)
+        val gCnt = IntArray(bins)
+        val bCnt = IntArray(bins)
+        if (pixelsArgb.isEmpty()) return RgbHistogram(FloatArray(bins), FloatArray(bins), FloatArray(bins))
+        var maxCount = 1
+        val step = (pixelsArgb.size / 4096).coerceAtLeast(1)
+        var i = 0
+        while (i < pixelsArgb.size) {
+            val c = pixelsArgb[i]
+            val ri = (((c ushr 16) and 0xFF) / 255f * (bins - 1)).toInt().coerceIn(0, bins - 1)
+            val gi = (((c ushr 8) and 0xFF) / 255f * (bins - 1)).toInt().coerceIn(0, bins - 1)
+            val bi = ((c and 0xFF) / 255f * (bins - 1)).toInt().coerceIn(0, bins - 1)
+            rCnt[ri]++; gCnt[gi]++; bCnt[bi]++
+            if (rCnt[ri] > maxCount) maxCount = rCnt[ri]
+            if (gCnt[gi] > maxCount) maxCount = gCnt[gi]
+            if (bCnt[bi] > maxCount) maxCount = bCnt[bi]
+            i += step
+        }
+        val denom = maxCount.toFloat()
+        return RgbHistogram(
+            red = FloatArray(bins) { rCnt[it] / denom },
+            green = FloatArray(bins) { gCnt[it] / denom },
+            blue = FloatArray(bins) { bCnt[it] / denom }
+        )
     }
 
     /** Deterministic pseudo-random film grain offset in [-amount, +amount] (0..1 space). */
