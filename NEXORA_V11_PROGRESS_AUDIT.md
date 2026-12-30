@@ -1,6 +1,6 @@
 # NEXORA AI v11 — Release & Feature Progress Audit
 
-**Latest Build:** `v12.9.0-studio` (`versionCode 1290`)  
+**Latest Build:** `v12.9.1-studio` (`versionCode 1291`)  
 **Archive Backup:** `archive/v10-legacy` (`26b7c9b0929f69e951bfd8fe167078819ed857f9`)  
 **Package / Name Preserved:** `com.nexora.standalone.v6` / `NEXORA AI`
 
@@ -26,7 +26,7 @@
 | `v12.6.0-studio` | 1260 | Fix Deleted Recent Project Ghost-Restore Bug (wipe `NexoraProjectPersistence` + `NexoraExtrasPersistence` on delete & clear stale orphaned drafts on fresh import) | `52702894958` (✓) | `52702894703` (✓) | 70.81 MB |
 | `v12.7.0-studio` | 1270 | Video Preview FX Fix (GPU `RenderEffect` blur, real `SHAKE`, animated `GLITCH`/`VHS`/`FLASH`/`NEON`), 120fps Pinch-Zoom, Seamless `Split` Playback, Merged 150 FX inside `Video effects` | `52710209837` (✓) | `52710210094` (✓) | 70.82 MB |
 | `v12.8.0-studio` | 1280 | 6-Bug Effects & Timeline Fix: Rotation/FX reset + `Reset FX`, Cancelable instant Toast, Single FX highlight, Playhead `00:00` guard, Stable bottom toolbar, Effects spacing polish | `52720863975` (✓) | `52720864328` (✓) | 70.82 MB |
-| `v12.9.0-studio` | 1290 | **6-Bug Draft/Duration/Zoom/Combo/Toolbar Fix:** Clean upright draft restore, Stable `totalDurationMs`, Cap `Shake+Stabilize+Combo` auto-zoom at `1.18x`, Fixed track pill padding, `Combo` default `2.5s` + clean reset, Scrollable Advanced timeline strip padding | *pending* | *pending* | *pending* |
+| `v12.9.1-studio` | 1291 | **6-Bug Draft/Duration/Zoom/Combo/Toolbar Fix** (fix forward `playheadMs` decl order from `v12.9.0`): Clean upright draft restore, Stable `totalDurationMs`, Cap `Shake+Stabilize+Combo` auto-zoom at `1.18x`, Fixed track pill padding, `Combo` default `2.5s`, Scrollable Advanced timeline strip padding | *pending* | *pending* | *pending* |
 
 ## Honest Remaining Items (Not Claimed Fixed / External)
 - **Physical Device QA (`Vivo T2 Pro 5G`):** `VERIFIED` on `v12.0.0-studio` (Android 15 / API 35, `V2321`, PID `3065`, 0 crashes, `TOTAL PSS: 125.8 MB`; 4 visual/navigation bugs found & fixed in `v12.1.0-studio` — re-verify after OTA install).

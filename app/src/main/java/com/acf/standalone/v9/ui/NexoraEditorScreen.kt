@@ -211,7 +211,6 @@ fun NexoraEditorScreen(
                     else c
                 }
                 clipComboAnimMap.clear()
-                playheadMs = 0L
                 selectedClipId = null
                 selectedEffectId = null
                 audioClips = saved.audioClips
