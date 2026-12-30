@@ -76,8 +76,8 @@ object NexoraVideoParityMath {
             else -> 1.0
         }
         val optFactor = if (opticalFlow) 1.08 else 1.0
-        // Mbps / 8 = MB/sec + ~0.04 MB/sec audio overhead
-        val videoMb = ((bitrateMbps.coerceIn(5, 100) / 8.0) * durSec * fpsFactor * optFactor)
+        // Mbps / 8 = MB/sec + ~0.04 MB/sec audio overhead (UI slider clamped to encoder 4–40 Mbps range)
+        val videoMb = ((bitrateMbps.coerceIn(4, 100) / 8.0) * durSec * fpsFactor * optFactor)
         val audioMb = durSec * 0.04
         return (videoMb + audioMb).toInt().coerceAtLeast(1)
     }
@@ -231,13 +231,13 @@ fun NexoraProExportSettingsSheet(
             }
         }
 
-        // Bitrate Slider
+        // Bitrate Slider (matches encoder clamp 4–40 Mbps honestly)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Bitrate ${bitrateMbps} Mbps", color = Color(0xFFCBD5E1), fontSize = 10.sp, modifier = Modifier.width(88.dp))
+            Text("Bitrate ${bitrateMbps.coerceIn(4, 40)} Mbps", color = Color(0xFFCBD5E1), fontSize = 10.sp, modifier = Modifier.width(88.dp))
             Slider(
-                value = bitrateMbps.toFloat(),
-                onValueChange = { onBitrateChange(it.toInt().coerceIn(5, 100)) },
-                valueRange = 5f..100f,
+                value = bitrateMbps.toFloat().coerceIn(4f, 40f),
+                onValueChange = { onBitrateChange(it.toInt().coerceIn(4, 40)) },
+                valueRange = 4f..40f,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -455,7 +455,14 @@ fun NexoraStabilizeSheet(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Stabilize · ${current.label}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Column {
+                Text("Stabilize · ${current.label}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    if (current == StabilizeLevel.NONE) "No framing crop" else "Preview framing zoom (${current.cropPct}% crop)",
+                    color = Color(0xFF94A3B8),
+                    fontSize = 9.5.sp
+                )
+            }
             Text("Done", color = cyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onClose))
         }
         Slider(

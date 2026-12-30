@@ -6,8 +6,9 @@ object NexoraSrtHelper {
         val normalized = raw.replace("\r\n", "\n").replace("\r", "\n").trim()
         if (normalized.isEmpty()) return emptyList()
 
-        val blocks = normalized.split(Regex("\n\\s*\n"))
+        val blocks = normalized.removePrefix("\uFEFF").split(Regex("\n\\s*\n"))
         val result = mutableListOf<EditorTextItem>()
+        val htmlTagRegex = Regex("</?[a-zA-Z][^>]*>")
         for (block in blocks) {
             val lines = block.lines().map { it.trim() }.filter { it.isNotEmpty() }
             if (lines.size < 2) continue
@@ -18,9 +19,14 @@ object NexoraSrtHelper {
             if (parts.size != 2) continue
             val startMs = parseTimestampMs(parts[0]) ?: continue
             val endMs = parseTimestampMs(parts[1]) ?: continue
+            if (endMs <= startMs) continue
             val durMs = (endMs - startMs).coerceAtLeast(300L)
 
-            val textBody = lines.drop(timeLineIdx + 1).joinToString(" ").trim()
+            val textBody = lines.drop(timeLineIdx + 1)
+                .joinToString(" ")
+                .replace(htmlTagRegex, "")
+                .replace(Regex("\\s+"), " ")
+                .trim()
             if (textBody.isEmpty()) continue
 
             result.add(
@@ -39,7 +45,8 @@ object NexoraSrtHelper {
     }
 
     fun formatSrt(items: List<EditorTextItem>): String {
-        val sorted = items.sortedBy { it.startTimelineMs }
+        val sorted = items.filter { it.text.isNotBlank() }.sortedBy { it.startTimelineMs }
+        if (sorted.isEmpty()) return ""
         val sb = StringBuilder()
         sorted.forEachIndexed { idx, item ->
             sb.append(idx + 1).append("\n")

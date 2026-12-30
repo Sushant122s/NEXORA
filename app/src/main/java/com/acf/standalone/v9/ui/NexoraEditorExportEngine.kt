@@ -321,7 +321,7 @@ object NexoraEditorExportEngine {
             } else null
         }
         val imagePipBitmap = timedImageOverlays.firstOrNull()?.bitmap
-        val primaryPip = videoOverlay ?: overlayItems.firstOrNull { it.isImage }
+        val primaryPip = videoOverlay ?: visibleOverlays.firstOrNull { it.isImage }
 
         val targetHeight = when (exportRes.uppercase()) {
             "480P" -> 480
