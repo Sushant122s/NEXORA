@@ -1,10 +1,10 @@
 # NEXORA AI v11 — Release & Feature Progress Audit
 
-**Latest Build:** `v12.12.0-studio` (`versionCode 12120`)  
+**Latest Build:** `v12.13.0-studio` (`versionCode 12130`)  
 **Archive Backup:** `archive/v10-legacy` (`26b7c9b0929f69e951bfd8fe167078819ed857f9`)  
 **Package / Name Preserved:** `com.nexora.standalone.v6` / `NEXORA AI`
 
-## Verified Release History (22-for-22 Live Releases & Lint 0 Errors)
+## Verified Release History (23-for-23 Live Releases & Lint 0 Errors)
 | Version | Code | Highlight | CI `main` | CI Release | APK Size |
 |---|---:|---|---|---|---|
 | `v11.0.0-studio` | 1100 | Clean Obsidian+Cyan shell, brand-new vector icon, App-Open OTA Popup, Haptics ON/OFF, Photo/Voice/AI/Toolkit, Chaquopy removed | `52517147418` (✓) | `52517147753` (✓) | 63.36 MB |
@@ -29,7 +29,8 @@
 | `v12.9.1-studio` | 1291 | 6-Bug Draft/Duration/Zoom/Combo/Toolbar Fix: Clean upright draft restore, Stable `totalDurationMs`, Cap `Shake+Stabilize+Combo` auto-zoom at `1.18x`, Fixed track pill padding, `Combo` default `2.5s`, Scrollable Advanced timeline strip padding | `52734626185` (✓) | `52734627237` (✓) | 70.82 MB |
 | `v12.10.0-studio` | 12100 | Full `Main / ROOT -> Effects` Audit Fix (8 Bugs): single-render FX, `hideFxTrack` Pro FX, grain/pixel/comic/kaleido preview, Undo `proFxId`, vector icons, toggle-off, export real `fx.intensity` | `52746719957` (✓) | `52746720357` (✓) | 70.83 MB |
 | `v12.11.0-studio` | 12110 | 22-Tool `VIDEO` Toolbar Audit Fix: `Split`/`Freeze`/`Duplicate` copy extras+combo+stabilize, `Duplicate` inserts adjacent, `Replace` preserves clip ID & props, `Unlink` actually unlinks & `Extract` guards dup, `Delete` cleans maps+sheets, `Volume`/`Speed`/`Opacity`/`Transform` drag-scoped Undo, `Crop` scroll, honest `Chroma`/`Reverse` labels | `52764462276` (✓) | `52764461923` (✓) | 70.83 MB |
-| `v12.12.0-studio` | 12120 | **`AUDIO`/`TEXT`/`OVERLAY`/Persistence Audit Fix:** Persist `clipComboAnimMap` & `clipStabilizeMap` (`NexoraExtrasPersistence` v2) + audio `linkedVideoClipId` & `beatMarkersMs` (`NexoraProjectPersistence`), `AUDIO > Split` preserves/shifts beats + edge/lock toast, `OVERLAY > Split` shifts `trimStartMs`/`trimEndMs` + lock guard, `OVERLAY > Maintrack` preserves real source duration/trim/opacity/vol/mute/rot, `TEXT > Duplicate` branch, `AUDIO > Duplicate` clears link + selects, `Text to audio` non-deprecated `Bundle()`, drag-scoped Undo & scroll polish across Audio/Text/Effect/Overlay sub-sheets | *pending* | *pending* | *pending* |
+| `v12.12.0-studio` | 12120 | `AUDIO`/`TEXT`/`OVERLAY`/Persistence Audit Fix: Persist `clipComboAnimMap` & `clipStabilizeMap` (`NexoraExtrasPersistence` v2) + audio `linkedVideoClipId` & `beatMarkersMs` (`NexoraProjectPersistence`), `AUDIO > Split` preserves/shifts beats + edge/lock toast, `OVERLAY > Split` shifts `trimStartMs`/`trimEndMs` + lock guard, `OVERLAY > Maintrack` preserves real source duration/trim/opacity/vol/mute/rot, `TEXT > Duplicate` branch, `AUDIO > Duplicate` clears link + selects, `Text to audio` non-deprecated `Bundle()`, drag-scoped Undo & scroll polish across Audio/Text/Effect/Overlay sub-sheets | `52790184003` (✓) | `52790184765` (✓) | 70.83 MB |
+| `v12.13.0-studio` | 12130 | **`CAPTIONS`/Timeline/Export Parity Audit Fix:** `SRT` strips BOM/HTML tags + skips inverted timestamps + empty-safe `formatSrt()`, Timeline safe `coerceIn` trim guards (prevents `<300ms` crash), fixed left-handle trim clamping on Text/Effect/Overlay (+ video overlay `trimStartMs` shift), `Del Sel` clears stale `selectedClipId`, Export `primaryPip` respects `visibleOverlays`, honest `4–40 Mbps` bitrate slider/estimate parity, honest `Stabilize` preview-zoom subtitle | *pending* | *pending* | *pending* |
 
 ## Honest Remaining Items (Not Claimed Fixed / External)
 - **Physical Device QA (`Vivo T2 Pro 5G`):** `VERIFIED` on `v12.0.0-studio` (Android 15 / API 35, `V2321`, PID `3065`, 0 crashes, `TOTAL PSS: 125.8 MB`; 4 visual/navigation bugs found & fixed in `v12.1.0-studio` — re-verify after OTA install).

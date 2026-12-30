@@ -322,7 +322,11 @@ fun NexoraProTimelineWorkspace(
                 }
                 TimelineProChip("Del Sel", accent = Color(0xFFEF4444)) {
                     onPushUndo()
-                    onClips(NexoraCanonicalTimelineBridge.batchDeleteSelected(latestClips, multiSelectedIds))
+                    val next = NexoraCanonicalTimelineBridge.batchDeleteSelected(latestClips, multiSelectedIds)
+                    onClips(next)
+                    if (selectedClipId in multiSelectedIds || next.none { it.id == selectedClipId }) {
+                        onSelectedClipId(next.firstOrNull()?.id)
+                    }
                     multiSelectedIds = emptySet()
                 }
             }
@@ -692,7 +696,10 @@ fun NexoraProTimelineWorkspace(
                                                     detectHorizontalDragGestures(onDragStart = { onPushUndo() }) { _, drag ->
                                                         val d = ((drag / density.density) / pxPerSec * 1000f * clip.speed).toLong()
                                                         onClips(latestClips.map { c ->
-                                                            if (c.id == clip.id) c.copy(trimStartMs = (c.trimStartMs + d).coerceIn(0L, c.trimEndMs - 300L)) else c
+                                                            if (c.id == clip.id) {
+                                                                val maxStart = (c.trimEndMs - 300L).coerceAtLeast(0L)
+                                                                c.copy(trimStartMs = (c.trimStartMs + d).coerceIn(0L, maxStart))
+                                                            } else c
                                                         })
                                                     }
                                                 },
@@ -717,7 +724,10 @@ fun NexoraProTimelineWorkspace(
                                                     detectHorizontalDragGestures(onDragStart = { onPushUndo() }) { _, drag ->
                                                         val d = ((drag / density.density) / pxPerSec * 1000f * clip.speed).toLong()
                                                         onClips(latestClips.map { c ->
-                                                            if (c.id == clip.id) c.copy(trimEndMs = (c.trimEndMs + d).coerceIn(c.trimStartMs + 300L, c.sourceDurationMs)) else c
+                                                            if (c.id == clip.id) {
+                                                                val minEnd = (c.trimStartMs + 300L).coerceAtMost(c.sourceDurationMs)
+                                                                c.copy(trimEndMs = (c.trimEndMs + d).coerceIn(minEnd, c.sourceDurationMs))
+                                                            } else c
                                                         })
                                                     }
                                                 },
@@ -809,8 +819,22 @@ fun NexoraProTimelineWorkspace(
                     onSelectAudioClip = { id -> onClearAllSelection(); onSelectedAudioClipId(id) },
                     onDragStart = onPushUndo,
                     onMoveAudioClip = { id, d -> onAudioClips(latestAudioClips.map { a -> if (a.id == id) a.copy(startTimelineMs = (a.startTimelineMs + d).coerceAtLeast(0L)) else a }) },
-                    onTrimAudioStart = { id, d -> onAudioClips(latestAudioClips.map { a -> if (a.id == id) a.copy(trimStartMs = (a.trimStartMs + d).coerceIn(0L, a.trimEndMs - 300L)) else a }) },
-                    onTrimAudioEnd = { id, d -> onAudioClips(latestAudioClips.map { a -> if (a.id == id) a.copy(trimEndMs = (a.trimEndMs + d).coerceIn(a.trimStartMs + 300L, a.sourceDurationMs)) else a }) }
+                    onTrimAudioStart = { id, d ->
+                        onAudioClips(latestAudioClips.map { a ->
+                            if (a.id == id) {
+                                val maxStart = (a.trimEndMs - 300L).coerceAtLeast(0L)
+                                a.copy(trimStartMs = (a.trimStartMs + d).coerceIn(0L, maxStart))
+                            } else a
+                        })
+                    },
+                    onTrimAudioEnd = { id, d ->
+                        onAudioClips(latestAudioClips.map { a ->
+                            if (a.id == id) {
+                                val minEnd = (a.trimStartMs + 300L).coerceAtMost(a.sourceDurationMs)
+                                a.copy(trimEndMs = (a.trimEndMs + d).coerceIn(minEnd, a.sourceDurationMs))
+                            } else a
+                        })
+                    }
                 )
 
                 // === TEXT, EFFECT & OVERLAY TRACKS ===
@@ -820,7 +844,15 @@ fun NexoraProTimelineWorkspace(
                     selectedId = selectedTextId, pxPerSec = pxPerSec, totalTimelineDp = totalTimelineDp,
                     onAddClick = onAddText, onSelect = { id -> onClearAllSelection(); onSelectedTextId(id) }, onDragStart = onPushUndo,
                     onMove = { id, d -> onTextItems(latestTextItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L)) else it }) },
-                    onTrimStart = { id, d -> onTextItems(latestTextItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L), durationMs = (it.durationMs - d).coerceAtLeast(400L)) else it }) },
+                    onTrimStart = { id, d ->
+                        onTextItems(latestTextItems.map {
+                            if (it.id == id) {
+                                val origEnd = it.startTimelineMs + it.durationMs
+                                val newStart = (it.startTimelineMs + d).coerceIn(0L, (origEnd - 400L).coerceAtLeast(0L))
+                                it.copy(startTimelineMs = newStart, durationMs = (origEnd - newStart).coerceAtLeast(400L))
+                            } else it
+                        })
+                    },
                     onTrimEnd = { id, d -> onTextItems(latestTextItems.map { if (it.id == id) it.copy(durationMs = (it.durationMs + d).coerceAtLeast(400L)) else it }) }
                 )
 
@@ -830,7 +862,15 @@ fun NexoraProTimelineWorkspace(
                     selectedId = selectedEffectId, pxPerSec = pxPerSec, totalTimelineDp = totalTimelineDp,
                     onAddClick = onAddEffect, onSelect = { id -> onClearAllSelection(); onSelectedEffectId(id) }, onDragStart = onPushUndo,
                     onMove = { id, d -> onEffectItems(latestEffectItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L)) else it }) },
-                    onTrimStart = { id, d -> onEffectItems(latestEffectItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L), durationMs = (it.durationMs - d).coerceAtLeast(400L)) else it }) },
+                    onTrimStart = { id, d ->
+                        onEffectItems(latestEffectItems.map {
+                            if (it.id == id) {
+                                val origEnd = it.startTimelineMs + it.durationMs
+                                val newStart = (it.startTimelineMs + d).coerceIn(0L, (origEnd - 400L).coerceAtLeast(0L))
+                                it.copy(startTimelineMs = newStart, durationMs = (origEnd - newStart).coerceAtLeast(400L))
+                            } else it
+                        })
+                    },
                     onTrimEnd = { id, d -> onEffectItems(latestEffectItems.map { if (it.id == id) it.copy(durationMs = (it.durationMs + d).coerceAtLeast(400L)) else it }) }
                 )
 
@@ -840,7 +880,21 @@ fun NexoraProTimelineWorkspace(
                     selectedId = selectedOverlayId, pxPerSec = pxPerSec, totalTimelineDp = totalTimelineDp,
                     onAddClick = onAddOverlay, onSelect = { id -> onClearAllSelection(); onSelectedOverlayId(id) }, onDragStart = onPushUndo,
                     onMove = { id, d -> onOverlayItems(latestOverlayItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L)) else it }) },
-                    onTrimStart = { id, d -> onOverlayItems(latestOverlayItems.map { if (it.id == id) it.copy(startTimelineMs = (it.startTimelineMs + d).coerceAtLeast(0L), durationMs = (it.durationMs - d).coerceAtLeast(400L)) else it }) },
+                    onTrimStart = { id, d ->
+                        onOverlayItems(latestOverlayItems.map {
+                            if (it.id == id) {
+                                val origEnd = it.startTimelineMs + it.durationMs
+                                val newStart = (it.startTimelineMs + d).coerceIn(0L, (origEnd - 400L).coerceAtLeast(0L))
+                                val actualDelta = newStart - it.startTimelineMs
+                                val nextTrimStart = if (it.isImage) 0L else (it.trimStartMs + actualDelta).coerceAtLeast(0L)
+                                it.copy(
+                                    startTimelineMs = newStart,
+                                    durationMs = (origEnd - newStart).coerceAtLeast(400L),
+                                    trimStartMs = nextTrimStart
+                                )
+                            } else it
+                        })
+                    },
                     onTrimEnd = { id, d -> onOverlayItems(latestOverlayItems.map { if (it.id == id) it.copy(durationMs = (it.durationMs + d).coerceAtLeast(400L)) else it }) }
                 )
             }
