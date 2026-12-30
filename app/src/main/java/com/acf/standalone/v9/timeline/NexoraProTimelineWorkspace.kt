@@ -203,14 +203,14 @@ fun NexoraProTimelineWorkspace(
         if (showAdvancedTools) Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(34.dp)
+                .height(38.dp)
                 .background(Color(0xFF101521))
                 .border(0.5.dp, NexoraTheme.BorderHairline)
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp),
+                .horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
+            Spacer(Modifier.width(6.dp))
             // FPS & Frame Timecode Badge
             Box(
                 modifier = Modifier
@@ -371,6 +371,7 @@ fun NexoraProTimelineWorkspace(
                 val targetZoom = (320f / ((totalDurationMs.coerceAtLeast(1000L) / 1000f) * 56f)).coerceIn(0.35f, 4.0f)
                 onTimelineZoom(targetZoom)
             }
+            Spacer(Modifier.width(6.dp))
         }
 
         // === MULTI-TRACK TIMELINE CANVAS ===
@@ -884,14 +885,15 @@ private fun TimelineProChip(
                 shape = RoundedCornerShape(5.dp)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 7.dp, vertical = 3.dp)
+            .padding(horizontal = 9.dp, vertical = 4.dp)
     ) {
         Text(
             label,
             color = if (highlighted) accent else Color(0xFFCBD5E1),
-            fontSize = 9.sp,
+            fontSize = 9.5.sp,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

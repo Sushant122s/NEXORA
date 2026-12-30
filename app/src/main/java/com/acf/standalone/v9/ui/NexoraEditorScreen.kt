@@ -203,7 +203,17 @@ fun NexoraEditorScreen(
             restoredOnce = true
             val saved = withContext(Dispatchers.IO) { NexoraProjectPersistence.load(context, projectKey) }
             if (saved != null && saved.clips.isNotEmpty()) {
-                clips = saved.clips
+                // Sanitize any leftover accidental tilt from interrupted gestures/Combo spins (preserve exact 0/90/-90/180°)
+                clips = saved.clips.map { c ->
+                    val r = c.rotationDeg
+                    val isRightAngle = listOf(-180f, -90f, 0f, 90f, 180f).any { kotlin.math.abs(r - it) < 0.8f }
+                    if (c.keyframes.isEmpty() && (!r.isFinite() || !isRightAngle)) c.copy(rotationDeg = 0f, offsetX = 0f, offsetY = 0f, scale = c.scale.coerceIn(0.8f, 1.5f))
+                    else c
+                }
+                clipComboAnimMap.clear()
+                playheadMs = 0L
+                selectedClipId = null
+                selectedEffectId = null
                 audioClips = saved.audioClips
                 textItems = saved.textItems
                 effectItems = saved.effectItems
@@ -310,12 +320,15 @@ fun NexoraEditorScreen(
         }
     }
 
-    val totalVideoMs = remember(clips) { clips.sumOf { it.timelineDurationMs }.coerceAtLeast(500L) }
+    val clipTimingKey = remember(clips) {
+        clips.map { listOf(it.id, it.trimStartMs, it.trimEndMs, it.speed, it.isFreezeFrame, it.freezeDurationMs) }
+    }
+    val totalVideoMs = remember(clipTimingKey) { clips.sumOf { it.timelineDurationMs }.coerceAtLeast(500L) }
     val totalAudioMs = remember(audioClips) { audioClips.maxOfOrNull { it.endTimelineMs } ?: 0L }
     val totalTextMs = remember(textItems) { textItems.maxOfOrNull { it.endTimelineMs } ?: 0L }
-    val totalFxMs = remember(effectItems) { effectItems.maxOfOrNull { it.endTimelineMs } ?: 0L }
     val totalOvMs = remember(overlayItems) { overlayItems.maxOfOrNull { it.endTimelineMs } ?: 0L }
-    val totalDurationMs = maxOf(totalVideoMs, totalAudioMs, totalTextMs, totalFxMs, totalOvMs, 500L)
+    // Keep total duration stable across filter/FX switches (effects never inflate timeline past actual media)
+    val totalDurationMs = maxOf(totalVideoMs, totalAudioMs, totalTextMs, totalOvMs, 500L)
 
     var playheadMs by remember { mutableLongStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -2728,14 +2741,30 @@ private fun NexoraEditorInlineSheets(
             )
             "ProAnim" -> if (target != null) {
                 val curExtras = clipProExtrasMap[target.id] ?: ClipProExtras()
-                val (combo, dur) = clipComboAnimMap[target.id] ?: (ComboAnimPreset.NONE to target.timelineDurationMs)
+                val defaultComboDur = 2500L.coerceIn(300L, target.timelineDurationMs.coerceAtLeast(500L))
+                val (combo, dur) = clipComboAnimMap[target.id] ?: (ComboAnimPreset.NONE to defaultComboDur)
                 NexoraCapCutAnimSheet(
                     clipDurationMs = target.timelineDurationMs,
                     extras = curExtras,
                     comboPreset = combo,
                     comboDurationMs = dur,
                     onUpdateExtras = { clipProExtrasMap[target.id] = it },
-                    onComboChange = { pr, d -> clipComboAnimMap[target.id] = pr to d },
+                    onComboChange = { pr, d ->
+                        val prevCombo = clipComboAnimMap[target.id]?.first ?: ComboAnimPreset.NONE
+                        clipComboAnimMap[target.id] = pr to d
+                        // Clear competing catalog anim IDs & reset accidental residual tilt when switching Combo presets
+                        if (pr != prevCombo) {
+                            clipProExtrasMap[target.id] = (clipProExtrasMap[target.id] ?: ClipProExtras()).copy(
+                                proComboAnimId = "",
+                                proInAnimId = ""
+                            )
+                            val r = target.rotationDeg
+                            val isRightAngle = listOf(-180f, -90f, 0f, 90f, 180f).any { kotlin.math.abs(r - it) < 0.8f }
+                            if (!isRightAngle) {
+                                onClips(clips.map { if (it.id == target.id) it.copy(rotationDeg = 0f) else it })
+                            }
+                        }
+                    },
                     onClose = { onActiveParitySheet(null) }
                 )
             }
@@ -2962,7 +2991,8 @@ private fun ColumnScope.NexoraPreviewSection(
 
             val liveAnim = activeClip?.let { ac ->
                 val ex = clipProExtrasMap[ac.id] ?: ClipProExtras()
-                val (comboPr, comboDur) = clipComboAnimMap[ac.id] ?: (ComboAnimPreset.NONE to ac.timelineDurationMs)
+                val defaultComboDur = 2500L.coerceIn(300L, ac.timelineDurationMs.coerceAtLeast(500L))
+                val (comboPr, comboDur) = clipComboAnimMap[ac.id] ?: (ComboAnimPreset.NONE to defaultComboDur)
                 evaluateClipAnimCombined(ex.anim, comboPr, comboDur, activeLocalClipMs, ac.timelineDurationMs)
             } ?: LiveAnimDelta()
 
@@ -3026,9 +3056,11 @@ private fun ColumnScope.NexoraPreviewSection(
                     val tAlpha = proTransitionFrame?.alpha ?: 1f
                     val tFlipX = if (proTransitionFrame?.flipX == true) -1f else 1f
                     val tFlipY = if (proTransitionFrame?.flipY == true) -1f else 1f
-                    val finalScale = (evaluatedTransform.scale * liveScaleMul).coerceIn(0.3f, 4.0f)
-                    scaleX = finalScale * liveAnim.scaleMul * pZoom * tScale * stabZoom * shakeZoom * (if (activeClip?.flipH == true) -1f else 1f) * tFlipX
-                    scaleY = finalScale * liveAnim.scaleMul * pZoom * tScale * stabZoom * shakeZoom * tFlipY
+                    val finalScale = (evaluatedTransform.scale * liveScaleMul).coerceIn(0.3f, 3.5f)
+                    // Cap combined auto zoom (Shake + Stabilize + Combo + Transition) to avoid extreme over-zoom & cropped lyrics
+                    val autoZoom = (liveAnim.scaleMul * pZoom * tScale * stabZoom * shakeZoom).coerceIn(0.85f, 1.18f)
+                    scaleX = finalScale * autoZoom * (if (activeClip?.flipH == true) -1f else 1f) * tFlipX
+                    scaleY = finalScale * autoZoom * tFlipY
                     translationX = evaluatedTransform.offsetX + livePanX + liveAnim.offsetXPx + pTx + tShiftPx + shakeOffsetX
                     translationY = evaluatedTransform.offsetY + livePanY + pTy + shakeOffsetY
                     rotationZ = evaluatedTransform.rotationDeg + liveRotDelta + liveAnim.rotationDeg + pRot + tRot
@@ -3445,7 +3477,14 @@ private fun NexoraEditorTransportBar(
                     .clickable { StudioHaptics.tap(context); onFullscreen() }
                     .padding(2.dp)
             )
-            Text("${formatTimecode(playheadMs)} / ${formatTimecode(totalDurationMs)}", color = StudioColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            Text(
+                "${formatTimecode(playheadMs)} / ${formatTimecode(totalDurationMs)}",
+                color = StudioColors.TextSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false
+            )
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(

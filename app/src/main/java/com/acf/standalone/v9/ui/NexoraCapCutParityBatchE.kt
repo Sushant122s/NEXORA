@@ -305,7 +305,14 @@ fun NexoraCapCutAnimSheet(
                                 shape = RoundedCornerShape(8.dp)
                             )
                             .clickable {
-                                val nextDur = if (preset == ComboAnimPreset.NONE) maxDur else comboDurationMs.coerceIn(300L, maxDur)
+                                // Sensible 2.5s default when enabling a Combo preset instead of maxing out to full clip (e.g. 51.5s)
+                                val defaultShortDur = 2500L.coerceIn(300L, maxDur)
+                                val nextDur = when {
+                                    preset == ComboAnimPreset.NONE -> defaultShortDur
+                                    comboPreset == ComboAnimPreset.NONE -> defaultShortDur
+                                    comboDurationMs >= maxDur - 200L -> defaultShortDur
+                                    else -> comboDurationMs.coerceIn(300L, maxDur)
+                                }
                                 onComboChange(preset, nextDur)
                             }
                             .padding(horizontal = 12.dp, vertical = 7.dp)
