@@ -520,8 +520,9 @@ fun NexoraGenericLayerTrackRow(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = if (isSel) 18.dp else 10.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp)
                         )
                         if (isSel) {
                             Box(
