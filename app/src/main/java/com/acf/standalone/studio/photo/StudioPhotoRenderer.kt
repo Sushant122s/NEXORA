@@ -292,6 +292,28 @@ internal object StudioPhotoRenderer {
             val txtSize = (t.sizeRatio * minSide).coerceAtLeast(18f)
             val cx = t.xNorm * out.width; val cy = t.yNorm * out.height
             canvas.save(); canvas.rotate(t.rotationDeg, cx, cy)
+            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = t.colorArgb; textSize = txtSize; textAlign = Paint.Align.CENTER
+                typeface = if (t.bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setShadowLayer(6f, 0f, 2f, Color.argb(140, 0, 0, 0))
+            }
+            if (t.bgEnabled && t.text.isNotBlank()) {
+                val tw = textPaint.measureText(t.text)
+                val padX = txtSize * 0.42f
+                val fm = textPaint.fontMetrics
+                val pillRect = RectF(
+                    cx - tw / 2f - padX,
+                    cy + fm.ascent - txtSize * 0.16f,
+                    cx + tw / 2f + padX,
+                    cy + fm.descent + txtSize * 0.16f
+                )
+                canvas.drawRoundRect(
+                    pillRect,
+                    txtSize * 0.28f,
+                    txtSize * 0.28f,
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply { color = t.bgColorArgb }
+                )
+            }
             if (t.strokeEnabled) {
                 canvas.drawText(t.text, cx, cy, Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = t.strokeColorArgb; textSize = txtSize; textAlign = Paint.Align.CENTER
@@ -299,11 +321,7 @@ internal object StudioPhotoRenderer {
                     style = Paint.Style.STROKE; strokeWidth = (txtSize * 0.14f).coerceAtLeast(3f); strokeJoin = Paint.Join.ROUND
                 })
             }
-            canvas.drawText(t.text, cx, cy, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = t.colorArgb; textSize = txtSize; textAlign = Paint.Align.CENTER
-                typeface = if (t.bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                setShadowLayer(6f, 0f, 2f, Color.argb(140, 0, 0, 0))
-            })
+            canvas.drawText(t.text, cx, cy, textPaint)
             canvas.restore()
         }
         return out
@@ -383,6 +401,17 @@ internal object StudioPhotoRenderer {
         canvas.drawBitmap(background, srcRect, RectF(0f, 0f, w.toFloat(), h.toFloat()), paint)
         canvas.drawBitmap(foreground, 0f, 0f, paint)
         return out
+    }
+
+    /** Creates a smooth portrait-bokeh blurred copy of [src] using fast bilinear down/upscaling. */
+    fun blurBitmapForBg(src: Bitmap, factor: Int = 18): Bitmap {
+        val f = factor.coerceIn(6, 36)
+        val sw = (src.width / f).coerceAtLeast(8)
+        val sh = (src.height / f).coerceAtLeast(8)
+        val tiny = Bitmap.createScaledBitmap(src, sw, sh, true)
+        val blurred = Bitmap.createScaledBitmap(tiny, src.width, src.height, true)
+        tiny.recycle()
+        return blurred
     }
 
     fun savePhotoToGallery(context: Context, bmp: Bitmap, format: String, quality: Int): Result<Pair<Uri, String>> = runCatching {

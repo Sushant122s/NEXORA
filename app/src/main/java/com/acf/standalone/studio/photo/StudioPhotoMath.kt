@@ -80,8 +80,17 @@ data class PhotoTextLayer(
     val strokeEnabled: Boolean = false,
     val strokeColorArgb: Int = 0xFF000000.toInt(),
     val bold: Boolean = true,
+    val bgEnabled: Boolean = false,
+    val bgColorArgb: Int = 0xCC090C11.toInt(),
     val rotationDeg: Float = 0f
 )
+
+enum class CollageAspect(val label: String, val outW: Int, val outH: Int) {
+    SQUARE("1:1", 1080, 1080),
+    FEED_4_5("4:5", 1080, 1350),
+    REEL_9_16("9:16", 1080, 1920),
+    YT_16_9("16:9", 1920, 1080)
+}
 
 enum class CollageLayout(val label: String, val slotCount: Int) {
     SPLIT_2_H("2 Side", 2),

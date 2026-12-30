@@ -50,4 +50,19 @@ class StudioV12PhotoProTest {
         assertEquals(0.25f, r.adjust.contrast, 0.001f)
         assertTrue(r.id.isNotBlank())
     }
+
+    @Test
+    fun collageAspect_dimensionsAndRatiosAreValid() {
+        assertEquals(1f, CollageAspect.SQUARE.outW.toFloat() / CollageAspect.SQUARE.outH, 0.001f)
+        assertEquals(0.8f, CollageAspect.FEED_4_5.outW.toFloat() / CollageAspect.FEED_4_5.outH, 0.001f)
+        assertEquals(9f / 16f, CollageAspect.REEL_9_16.outW.toFloat() / CollageAspect.REEL_9_16.outH, 0.001f)
+        assertEquals(16f / 9f, CollageAspect.YT_16_9.outW.toFloat() / CollageAspect.YT_16_9.outH, 0.001f)
+    }
+
+    @Test
+    fun photoTextLayer_defaultsSupportBgPill() {
+        val layer = PhotoTextLayer(text = "Title", bgEnabled = true, rotationDeg = 12f)
+        assertTrue(layer.bgEnabled)
+        assertEquals(12f, layer.rotationDeg, 0.001f)
+    }
 }
