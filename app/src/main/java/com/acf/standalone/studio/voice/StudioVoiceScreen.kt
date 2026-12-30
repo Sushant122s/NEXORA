@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -115,8 +116,9 @@ private fun TextToAudioPanel(context: Context) {
 
     DisposableEffect(Unit) {
         var engine: TextToSpeech? = null
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
         engine = TextToSpeech(context.applicationContext) { status ->
-            ttsReady = status == TextToSpeech.SUCCESS
+            mainHandler.post { ttsReady = status == TextToSpeech.SUCCESS }
         }
         ttsHolder.value = engine
         onDispose {
@@ -147,7 +149,7 @@ private fun TextToAudioPanel(context: Context) {
         )
 
         // Language chips
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("hi-IN" to "Hindi", "en-IN" to "English (IN)", "en-US" to "English (US)").forEach { (code, name) ->
                 val sel = langCode == code
                 FilterChip(
@@ -219,8 +221,13 @@ private fun TextToAudioPanel(context: Context) {
                         override fun onDone(utteranceId: String?) {
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
                                 busy = false
-                                savedFile = outFile
-                                Toast.makeText(context, "Saved: ${outFile.name}", Toast.LENGTH_SHORT).show()
+                                if (outFile.exists() && outFile.length() > 44L) {
+                                    savedFile = outFile
+                                    Toast.makeText(context, "Saved: ${outFile.name}", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    runCatching { outFile.delete() }
+                                    Toast.makeText(context, "TTS output was empty.", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                         override fun onError(utteranceId: String?) {
@@ -253,14 +260,7 @@ private fun TextToAudioPanel(context: Context) {
                 Text(f.name, color = StudioColors.Cyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Row {
                     IconButton(onClick = {
-                        runCatching {
-                            MediaPlayer().apply {
-                                setDataSource(f.absolutePath)
-                                prepare()
-                                start()
-                                setOnCompletionListener { release() }
-                            }
-                        }
+                        playAudioFileSafe(context, f)
                     }) { Icon(Icons.Rounded.VolumeUp, null, tint = StudioColors.Cyan) }
                     IconButton(onClick = {
                         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
@@ -294,7 +294,7 @@ private fun AudioToTextPanel(context: Context) {
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("hi-IN" to "Hindi", "en-IN" to "English (IN)", "en-US" to "English (US)").forEach { (code, name) ->
                 FilterChip(
                     selected = langTag == code,
@@ -377,7 +377,9 @@ private fun AudioToTextPanel(context: Context) {
                         lines.forEachIndexed { idx, line ->
                             val start = idx * 3
                             val end = start + 3
-                            append("${idx + 1}\n00:${"%02d".format(start / 60)}:${"%02d".format(start % 60)},000 --> 00:${"%02d".format(end / 60)}:${"%02d".format(end % 60)},000\n$line\n\n")
+                            val sTs = String.format(Locale.US, "%02d:%02d:%02d,000", start / 3600, (start % 3600) / 60, start % 60)
+                            val eTs = String.format(Locale.US, "%02d:%02d:%02d,000", end / 3600, (end % 3600) / 60, end % 60)
+                            append("${idx + 1}\n$sTs --> $eTs\n$line\n\n")
                         }
                     }
                     val dir = File(context.cacheDir, "srt").apply { mkdirs() }
@@ -462,14 +464,7 @@ private fun ExtractAudioFromVideoPanel(context: Context) {
                 Text(f.name, color = StudioColors.Cyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Row {
                     IconButton(onClick = {
-                        runCatching {
-                            MediaPlayer().apply {
-                                setDataSource(f.absolutePath)
-                                prepare()
-                                start()
-                                setOnCompletionListener { release() }
-                            }
-                        }
+                        playAudioFileSafe(context, f)
                     }) { Icon(Icons.Rounded.VolumeUp, null, tint = StudioColors.Cyan) }
                     IconButton(onClick = {
                         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
@@ -482,12 +477,34 @@ private fun ExtractAudioFromVideoPanel(context: Context) {
     }
 }
 
+private fun playAudioFileSafe(context: Context, file: File) {
+    if (!file.exists() || file.length() == 0L) {
+        Toast.makeText(context, "Audio file missing.", Toast.LENGTH_SHORT).show()
+        return
+    }
+    runCatching {
+        MediaPlayer().apply {
+            setDataSource(file.absolutePath)
+            setOnCompletionListener { runCatching { it.release() } }
+            setOnErrorListener { mp, _, _ ->
+                runCatching { mp.release() }
+                Toast.makeText(context, "Unable to play audio.", Toast.LENGTH_SHORT).show()
+                true
+            }
+            prepare()
+            start()
+        }
+    }.onFailure {
+        Toast.makeText(context, "Unable to play audio.", Toast.LENGTH_SHORT).show()
+    }
+}
+
 @Composable
 private fun SavedAudioLibrarySection(context: Context, subFolder: String, mime: String, refreshKey: String) {
     var version by remember { mutableIntStateOf(0) }
     val files = remember(refreshKey, version) {
         val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC), subFolder)
-        dir.listFiles()?.filter { it.isFile && it.length() > 0L }?.sortedByDescending { it.lastModified() }?.take(8).orEmpty()
+        dir.listFiles()?.filter { it.isFile && it.length() > 0L }?.sortedByDescending { it.lastModified() }?.take(20).orEmpty()
     }
     if (files.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -510,14 +527,7 @@ private fun SavedAudioLibrarySection(context: Context, subFolder: String, mime: 
                 Row {
                     IconButton(onClick = {
                         StudioHaptics.tap(context)
-                        runCatching {
-                            MediaPlayer().apply {
-                                setDataSource(f.absolutePath)
-                                prepare()
-                                start()
-                                setOnCompletionListener { release() }
-                            }
-                        }
+                        playAudioFileSafe(context, f)
                     }) { Icon(Icons.Rounded.PlayArrow, "Play", tint = StudioColors.Cyan, modifier = Modifier.size(18.dp)) }
                     IconButton(onClick = {
                         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
@@ -525,7 +535,9 @@ private fun SavedAudioLibrarySection(context: Context, subFolder: String, mime: 
                     }) { Icon(Icons.Rounded.Share, "Share", tint = StudioColors.Emerald, modifier = Modifier.size(17.dp)) }
                     IconButton(onClick = {
                         StudioHaptics.heavy(context)
-                        runCatching { f.delete() }
+                        if (runCatching { f.delete() }.getOrDefault(false)) {
+                            Toast.makeText(context, "Deleted ${f.name}", Toast.LENGTH_SHORT).show()
+                        }
                         version++
                     }) { Icon(Icons.Rounded.DeleteOutline, "Delete", tint = StudioColors.Danger, modifier = Modifier.size(17.dp)) }
                 }

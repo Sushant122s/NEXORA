@@ -116,11 +116,16 @@ fun StudioCollageScreen(
                         StudioHaptics.heavy(context)
                         busy = true
                         scope.launch {
-                            val hiRes = withContext(Dispatchers.IO) {
+                            val saved = withContext(Dispatchers.IO) {
                                 val full = pickedUris.map { loadCollageBitmap(context, it, 1400) }
-                                renderCollage(layout, full, gapNorm, cornerNorm, bgColorArgb, aspect.outW, aspect.outH)
+                                val hiRes = renderCollage(layout, full, gapNorm, cornerNorm, bgColorArgb, aspect.outW, aspect.outH)
+                                try {
+                                    saveCollagePng(context, hiRes)
+                                } finally {
+                                    full.forEach { if (it != null && !it.isRecycled) runCatching { it.recycle() } }
+                                    if (!hiRes.isRecycled) runCatching { hiRes.recycle() }
+                                }
                             }
-                            val saved = withContext(Dispatchers.IO) { saveCollagePng(context, hiRes) }
                             busy = false
                             saved.onSuccess { uri ->
                                 Toast.makeText(context, "Collage saved to Pictures/NEXORA!", Toast.LENGTH_SHORT).show()
@@ -323,10 +328,17 @@ private fun saveCollagePng(context: Context, bmp: Bitmap): Result<Uri> = runCatc
         }
         val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
             ?: error("Unable to save collage")
-        context.contentResolver.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        values.clear()
-        values.put(MediaStore.Images.Media.IS_PENDING, 0)
-        context.contentResolver.update(uri, values, null, null)
+        try {
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                if (!bmp.compress(Bitmap.CompressFormat.PNG, 100, out)) error("PNG compression failed")
+            } ?: error("OutputStream null")
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            context.contentResolver.update(uri, values, null, null)
+        } catch (t: Throwable) {
+            runCatching { context.contentResolver.delete(uri, null, null) }
+            throw t
+        }
         uri
     } else {
         val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "NEXORA").apply { mkdirs() }

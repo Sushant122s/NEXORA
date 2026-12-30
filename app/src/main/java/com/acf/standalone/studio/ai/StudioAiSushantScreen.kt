@@ -97,6 +97,7 @@ fun StudioAiSushantScreen(context: Context, initialPrompt: String = "") {
     var input by remember { mutableStateOf(initialPrompt) }
     var busy by remember { mutableStateOf(false) }
     var showKeyDialog by remember { mutableStateOf(false) }
+    var showClearDialog by remember { mutableStateOf(false) }
     var hasKey by remember { mutableStateOf(NexoraV9AiConfig.getApiKey(context).isNotEmpty()) }
 
     LaunchedEffect(initialPrompt) {
@@ -180,8 +181,11 @@ fun StudioAiSushantScreen(context: Context, initialPrompt: String = "") {
                 IconButton(onClick = { StudioHaptics.tap(context); showKeyDialog = true }) {
                     Icon(Icons.Rounded.Key, contentDescription = "API Key", tint = StudioColors.Cyan)
                 }
-                IconButton(onClick = { StudioHaptics.tap(context); updateMessages(emptyList()) }) {
-                    Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear", tint = StudioColors.TextMuted)
+                IconButton(
+                    enabled = messages.isNotEmpty(),
+                    onClick = { StudioHaptics.tap(context); showClearDialog = true }
+                ) {
+                    Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear", tint = if (messages.isNotEmpty()) StudioColors.TextMuted else StudioColors.TextMuted.copy(alpha = 0.35f))
                 }
             }
         }
@@ -291,7 +295,11 @@ fun StudioAiSushantScreen(context: Context, initialPrompt: String = "") {
                                             color = StudioColors.Amber,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.clickable { sendMessage(messages[idx - 1].text) }
+                                            modifier = Modifier.clickable {
+                                                val retryPrompt = messages[idx - 1].text
+                                                updateMessages(messages.filterIndexed { i, _ -> i != idx && i != idx - 1 })
+                                                sendMessage(retryPrompt)
+                                            }
                                         )
                                     }
                                 }
@@ -347,6 +355,28 @@ fun StudioAiSushantScreen(context: Context, initialPrompt: String = "") {
         }
     }
 
+    if (showClearDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDialog = false },
+            containerColor = StudioColors.SurfaceCard,
+            title = { Text("Clear Chat History?", color = StudioColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            text = { Text("All saved messages in AI SUSHANT will be removed.", color = StudioColors.TextSecondary, fontSize = 13.sp) },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Danger, contentColor = StudioColors.TextPrimary),
+                    onClick = {
+                        updateMessages(emptyList())
+                        showClearDialog = false
+                        StudioHaptics.heavy(context)
+                    }
+                ) { Text("Clear", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDialog = false }) { Text("Cancel", color = StudioColors.TextMuted) }
+            }
+        )
+    }
+
     if (showKeyDialog) {
         var keyDraft by remember { mutableStateOf("") }
         var showKeyText by remember { mutableStateOf(false) }
@@ -394,7 +424,8 @@ fun StudioAiSushantScreen(context: Context, initialPrompt: String = "") {
                     onClick = {
                         runCatching {
                             if (keyDraft.isNotBlank()) NexoraV9AiConfig.setApiKey(context, keyDraft.trim())
-                            NexoraV9AiConfig.setModel(context, modelDraft.trim())
+                            val cleanModel = modelDraft.trim().removePrefix("models/").ifBlank { NexoraV9AiConfig.DEFAULT_MODEL }
+                            NexoraV9AiConfig.setModel(context, cleanModel)
                             hasKey = NexoraV9AiConfig.getApiKey(context).isNotEmpty()
                             showKeyDialog = false
                             Toast.makeText(context, "Saved securely", Toast.LENGTH_SHORT).show()
@@ -412,7 +443,7 @@ fun StudioAiSushantScreen(context: Context, initialPrompt: String = "") {
 }
 
 private fun callGemini(apiKey: String, model: String, history: List<AiMessage>, prompt: String): Result<String> = runCatching {
-    val cleanModel = model.ifBlank { NexoraV9AiConfig.DEFAULT_MODEL }
+    val cleanModel = model.trim().removePrefix("models/").ifBlank { NexoraV9AiConfig.DEFAULT_MODEL }
     val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent")
     val conn = (url.openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
@@ -422,39 +453,42 @@ private fun callGemini(apiKey: String, model: String, history: List<AiMessage>, 
         setRequestProperty("Content-Type", "application/json")
         setRequestProperty("x-goog-api-key", apiKey)
     }
-    val payload = JSONObject().apply {
-        put(
-            "systemInstruction",
-            JSONObject().put(
-                "parts",
-                JSONArray().put(
-                    JSONObject().put(
-                        "text",
-                        "You are SUSHANT AI, the built-in creator assistant inside NEXORA AI video & photo editor. Give concise, practical answers in Hindi or English matching the user's language."
+    try {
+        val payload = JSONObject().apply {
+            put(
+                "systemInstruction",
+                JSONObject().put(
+                    "parts",
+                    JSONArray().put(
+                        JSONObject().put(
+                            "text",
+                            "You are SUSHANT AI, the built-in creator assistant inside NEXORA AI video & photo editor. Give concise, practical answers in Hindi or English matching the user's language."
+                        )
                     )
                 )
             )
-        )
-        put("contents", buildGeminiContentsJson(history, prompt))
+            put("contents", buildGeminiContentsJson(history, prompt))
+        }
+        conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        if (code !in 200..299) {
+            val msg = runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull()
+            error(msg?.takeIf { it.isNotBlank() } ?: "HTTP $code")
+        }
+        val root = JSONObject(body)
+        val reply = root.optJSONArray("candidates")
+            ?.optJSONObject(0)
+            ?.optJSONObject("content")
+            ?.optJSONArray("parts")
+            ?.optJSONObject(0)
+            ?.optString("text")
+            .orEmpty()
+            .trim()
+        if (reply.isEmpty()) error("Empty response from Gemini.")
+        reply
+    } finally {
+        conn.disconnect()
     }
-    conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-    val code = conn.responseCode
-    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-    val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-    conn.disconnect()
-    if (code !in 200..299) {
-        val msg = runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull()
-        error(msg?.takeIf { it.isNotBlank() } ?: "HTTP $code")
-    }
-    val root = JSONObject(body)
-    val reply = root.optJSONArray("candidates")
-        ?.optJSONObject(0)
-        ?.optJSONObject("content")
-        ?.optJSONArray("parts")
-        ?.optJSONObject(0)
-        ?.optString("text")
-        .orEmpty()
-        .trim()
-    if (reply.isEmpty()) error("Empty response from Gemini.")
-    reply
 }
