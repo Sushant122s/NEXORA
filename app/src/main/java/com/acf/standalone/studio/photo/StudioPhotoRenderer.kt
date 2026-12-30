@@ -363,6 +363,28 @@ internal object StudioPhotoRenderer {
         return out
     }
 
+    /** Composites a transparent-background cutout subject cleanly over a center-cropped background photo. */
+    fun compositeCutoutOnBackground(foreground: Bitmap, background: Bitmap): Bitmap {
+        val w = foreground.width.coerceAtLeast(1)
+        val h = foreground.height.coerceAtLeast(1)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val targetRatio = w.toFloat() / h.toFloat()
+        val bgRatio = background.width.toFloat() / background.height.coerceAtLeast(1)
+        val (sw, sh) = if (bgRatio > targetRatio) {
+            (background.height * targetRatio).toInt().coerceIn(1, background.width) to background.height
+        } else {
+            background.width to (background.width / targetRatio).toInt().coerceIn(1, background.height)
+        }
+        val sx = ((background.width - sw) / 2).coerceAtLeast(0)
+        val sy = ((background.height - sh) / 2).coerceAtLeast(0)
+        val srcRect = android.graphics.Rect(sx, sy, (sx + sw).coerceAtMost(background.width), (sy + sh).coerceAtMost(background.height))
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(background, srcRect, RectF(0f, 0f, w.toFloat(), h.toFloat()), paint)
+        canvas.drawBitmap(foreground, 0f, 0f, paint)
+        return out
+    }
+
     fun savePhotoToGallery(context: Context, bmp: Bitmap, format: String, quality: Int): Result<Pair<Uri, String>> = runCatching {
         val (ext, mime, comp) = when (format) {
             "JPEG" -> Triple("jpg", "image/jpeg", Bitmap.CompressFormat.JPEG)

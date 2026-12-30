@@ -1,10 +1,10 @@
 # NEXORA AI v11 — Release & Feature Progress Audit
 
-**Latest Build:** `v12.3.0-studio` (`versionCode 1230`)  
+**Latest Build:** `v12.4.0-studio` (`versionCode 1240`)  
 **Archive Backup:** `archive/v10-legacy` (`26b7c9b0929f69e951bfd8fe167078819ed857f9`)  
 **Package / Name Preserved:** `com.nexora.standalone.v6` / `NEXORA AI`
 
-## Verified Release History (13-for-13 Green CI & Lint 0 Errors)
+## Verified Release History (14-for-14 Green CI & Lint 0 Errors)
 | Version | Code | Highlight | CI `main` | CI Release | APK Size |
 |---|---:|---|---|---|---|
 | `v11.0.0-studio` | 1100 | Clean Obsidian+Cyan shell, brand-new vector icon, App-Open OTA Popup, Haptics ON/OFF, Photo/Voice/AI/Toolkit, Chaquopy removed | `52517147418` (✓) | `52517147753` (✓) | 63.36 MB |
@@ -20,7 +20,8 @@
 | `v12.0.0-studio` | 1200 | Modular `StudioPhotoRenderer` extraction, `Auto Enhance` 1-tap, Text Layer `Dup` | `52587040615` (✓) | `52587040710` (✓) | 70.79 MB |
 | `v12.1.0-studio` | 1210 | Vivo T2 Pro 5G Live QA Fixes: `BackHandler` nav, Settings Back+Cyan chips, Friendly Draft Names, Timeline Ruler & Clip Badge overlap fix | `52591567494` (✓) | `52591568207` (✓) | 70.79 MB |
 | `v12.2.0-studio` | 1220 | AI SUSHANT multi-turn memory + persistent history + masked key + Share, Creator Toolkit persistent checklist + Edit/Share Idea, Templates aspect-tight frame, Voice saved audio library, Home hero single-line polish | `52594806360` (✓) | `52594807705` (✓) | 70.80 MB |
-| `v12.3.0-studio` | 1230 | **OTA Toggle Fix** (`autoUpdateCheck` respected), **Auto Stale APK Cleanup** (frees ~68–70 MB after update), **Auth `imePadding()`** | *pending* | *pending* | *pending* |
+| `v12.3.0-studio` | 1230 | OTA Toggle Fix (`autoUpdateCheck` respected), Auto Stale APK Cleanup (~70 MB), Auth `imePadding()` | `52652581667` (✓) | `52652582237` (✓) | 70.80 MB |
+| `v12.4.0-studio` | 1240 | **Photo Custom Image BG Replacement**, **Saved Custom Color Recipes (`+ Save Look`)**, **3-Channel RGB Histogram**, `StudioV12PhotoProTest` | *pending* | *pending* | *pending* |
 
 ## Honest Remaining Items (Not Claimed Fixed / External)
 - **Physical Device QA (`Vivo T2 Pro 5G`):** `VERIFIED` on `v12.0.0-studio` (Android 15 / API 35, `V2321`, PID `3065`, 0 crashes, `TOTAL PSS: 125.8 MB`; 4 visual/navigation bugs found & fixed in `v12.1.0-studio` — re-verify after OTA install).
