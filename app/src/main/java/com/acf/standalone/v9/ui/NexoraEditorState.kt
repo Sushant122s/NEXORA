@@ -296,7 +296,8 @@ data class EditorSnapshot(
     val audioTrackMuted: Boolean,
     val audioTrackSolo: Boolean,
     val aspect: PreviewAspect,
-    val canvasBg: CanvasBackgroundState
+    val canvasBg: CanvasBackgroundState,
+    val proFxByClipId: Map<String, String> = emptyMap()
 )
 
 class NexoraEditorHistory(private val maxSteps: Int = 50) {

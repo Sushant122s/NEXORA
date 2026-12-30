@@ -237,6 +237,55 @@ fun NexoraLiveFxPreviewOverlay(
             val pulse = kotlin.math.abs(kotlin.math.sin(tSec * 10f))
             drawRect(Color.White.copy(alpha = (0.38f * pulse).coerceIn(0f, 0.42f)))
         }
+        if (fx.filmGrain > 0.04f) {
+            val gAlpha = (fx.filmGrain * 0.24f).coerceIn(0.05f, 0.26f)
+            val cols = 12
+            val rows = 18
+            for (i in 0 until 42) {
+                val h = ((i * 73 + tick * 31) % (cols * rows))
+                val cx = ((h % cols) + 0.5f) / cols * size.width
+                val cy = ((h / cols) + 0.5f) / rows * size.height
+                drawCircle(
+                    color = if (i % 2 == 0) Color.White.copy(alpha = gAlpha) else Color.Black.copy(alpha = gAlpha),
+                    radius = if (i % 3 == 0) 2.2f else 1.4f,
+                    center = Offset(cx, cy)
+                )
+            }
+        }
+        if (fx.pixelate > 0.08f) {
+            val step = (size.minDimension / (16f - fx.pixelate.coerceIn(0f, 0.9f) * 8f)).coerceIn(14f, 42f)
+            var gx = 0f
+            while (gx < size.width) {
+                drawLine(Color(0x22000000), Offset(gx, 0f), Offset(gx, size.height), strokeWidth = 1f)
+                gx += step
+            }
+            var gy = 0f
+            while (gy < size.height) {
+                drawLine(Color(0x22000000), Offset(0f, gy), Offset(size.width, gy), strokeWidth = 1f)
+                gy += step
+            }
+        }
+        if (fx.comicMode) {
+            drawRect(
+                color = Color.Black.copy(alpha = 0.72f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 8f)
+            )
+            var dy = 12f
+            while (dy < size.height) {
+                var dx = 12f
+                while (dx < size.width) {
+                    drawCircle(Color(0x18000000), radius = 1.6f, center = Offset(dx, dy))
+                    dx += 24f
+                }
+                dy += 24f
+            }
+        }
+        if (fx.kaleidoscope) {
+            drawLine(Color(0x44FFFFFF), Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), strokeWidth = 1.5f)
+            drawLine(Color(0x44FFFFFF), Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), strokeWidth = 1.5f)
+            drawLine(Color(0x2A22D3EE), Offset(0f, 0f), Offset(size.width, size.height), strokeWidth = 1.2f)
+            drawLine(Color(0x2A22D3EE), Offset(size.width, 0f), Offset(0f, size.height), strokeWidth = 1.2f)
+        }
         if (fx.vignette > 0.05f) {
             drawRect(
                 brush = Brush.radialGradient(

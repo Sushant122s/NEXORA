@@ -17,9 +17,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ElectricBolt
+import androidx.compose.material.icons.rounded.FlashOn
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.PhotoFilter
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.Vignette
+import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -743,13 +753,25 @@ fun NexoraStep3SubSheets(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                // Live Timeline FX Track Presets (mutually exclusive highlight with Pro FX)
+                // Live Timeline FX Track Presets (vector icons + tap active to toggle off!)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()).padding(end = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     EffectPreset.values().forEach { preset ->
                         val sel = activeProFxId.isBlank() && selectedEffect?.preset == preset
+                        val presetIcon = when (preset) {
+                            EffectPreset.SHAKE -> Icons.Rounded.Vibration
+                            EffectPreset.GLITCH -> Icons.Rounded.ElectricBolt
+                            EffectPreset.VHS_RETRO -> Icons.Rounded.Tv
+                            EffectPreset.NEON_GLOW -> Icons.Rounded.AutoAwesome
+                            EffectPreset.VIGNETTE -> Icons.Rounded.Vignette
+                            EffectPreset.BLUR_SOFT -> Icons.Rounded.BlurOn
+                            EffectPreset.FLASH_PULSE -> Icons.Rounded.FlashOn
+                            EffectPreset.CINEMA_BARS -> Icons.Rounded.Movie
+                            EffectPreset.SEPIA_FILM -> Icons.Rounded.PhotoFilter
+                            EffectPreset.COOL_CYBER -> Icons.Rounded.WbTwilight
+                        }
                         Column(
                             modifier = Modifier.width(68.dp).clip(RoundedCornerShape(10.dp))
                                 .background(if (sel) purple else Color(0xFF1E2433))
@@ -757,10 +779,15 @@ fun NexoraStep3SubSheets(
                                 .clickable { onAddOrReplaceEffect(preset) }
                                 .padding(vertical = 7.dp, horizontal = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Text(preset.icon, fontSize = 14.sp)
-                            Text(preset.label, color = Color.White, fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Icon(
+                                imageVector = presetIcon,
+                                contentDescription = preset.label,
+                                tint = if (sel) Color.White else cyan,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(preset.label, color = Color.White, fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -782,8 +809,15 @@ fun NexoraStep3SubSheets(
                         }
                     }
                 }
-                // Merged 150 Pro FX Unified Strip (1-tap apply, single active highlight!)
-                Row(
+                // Merged 150 Pro FX Unified Strip (1-tap apply / tap active to toggle off + empty state!)
+                if (filteredProFx.isEmpty()) {
+                    Text(
+                        "No effects matching \"$fxQuery\"",
+                        color = Color(0xFF94A3B8),
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
+                    )
+                } else Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()).padding(end = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -795,7 +829,13 @@ fun NexoraStep3SubSheets(
                                 .clip(RoundedCornerShape(9.dp))
                                 .background(if (isActive) Color(0xFF0E3A47) else Color(0xFF192030))
                                 .border(if (isActive) 1.5.dp else 0.75.dp, if (isActive) cyan else Color(0xFF334155), RoundedCornerShape(9.dp))
-                                .clickable { onApplyProFx(fx) }
+                                .clickable {
+                                    if (isActive) {
+                                        onApplyProFx(V9ProFxPreset50(id = "fx_reset", label = "Reset", category = "All"))
+                                    } else {
+                                        onApplyProFx(fx)
+                                    }
+                                }
                                 .padding(horizontal = 10.dp, vertical = 7.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -807,6 +847,7 @@ fun NexoraStep3SubSheets(
                                 lineHeight = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
@@ -814,7 +855,8 @@ fun NexoraStep3SubSheets(
                                 color = Color(0xFF94A3B8),
                                 fontSize = 8.sp,
                                 lineHeight = 10.sp,
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }

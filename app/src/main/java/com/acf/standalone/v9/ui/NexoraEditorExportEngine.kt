@@ -106,12 +106,12 @@ object NexoraEditorExportEngine {
         val adj = primary.adjust
         val proGradeId = mapProGradeId(primary.filter)
 
-        val hasVhs = effectItems.any { it.preset == EffectPreset.VHS_RETRO }
-        val hasGlitch = effectItems.any { it.preset == EffectPreset.GLITCH }
+        val vhsFx = effectItems.firstOrNull { it.preset == EffectPreset.VHS_RETRO }
+        val glitchFx = effectItems.firstOrNull { it.preset == EffectPreset.GLITCH }
         val hasShake = effectItems.firstOrNull { it.preset == EffectPreset.SHAKE }
         val hasCinemaBars = effectItems.any { it.preset == EffectPreset.CINEMA_BARS }
         val hasFlash = effectItems.any { it.preset == EffectPreset.FLASH_PULSE }
-        val hasGlow = effectItems.any { it.preset == EffectPreset.NEON_GLOW }
+        val glowFx = effectItems.firstOrNull { it.preset == EffectPreset.NEON_GLOW }
         val hasVignetteFx = effectItems.firstOrNull { it.preset == EffectPreset.VIGNETTE }
 
         fun mapTextAnim(anim: TextAnimType): String = when (anim) {
@@ -154,8 +154,8 @@ object NexoraEditorExportEngine {
             contrast = (1f + adj.contrast + if (adj.autoEnhance) 0.22f else 0f).coerceIn(0.2f, 2.5f),
             saturation = (1f + adj.saturation + if (adj.autoEnhance) 0.15f else 0f).coerceIn(0f, 2.5f),
             warmth = adj.warmth.coerceIn(-1f, 1f),
-            rgbSplit = if (hasGlitch) 0.7f else 0f,
-            vhsAmount = if (hasVhs) 0.75f else 0f,
+            rgbSplit = (glitchFx?.intensity ?: 0f).coerceIn(0f, 1f),
+            vhsAmount = (vhsFx?.intensity ?: 0f).coerceIn(0f, 1f),
             vignette = maxOf(adj.vignette, hasVignetteFx?.intensity ?: 0f).coerceIn(0f, 1f),
             chromaKey = if (primaryExtras.chromaEnabled) primaryExtras.chromaStrength.coerceIn(0f, 1f) else 0f,
             sharpness = (adj.clarity + if (adj.autoEnhance) 0.2f else 0f).coerceIn(0f, 1f),
@@ -359,8 +359,8 @@ object NexoraEditorExportEngine {
                 contrast = proFx?.contrast ?: (1f + cAdj.contrast + if (cAdj.autoEnhance) 0.22f else 0f).coerceIn(0.2f, 2.5f),
                 saturation = proFx?.saturation ?: (1f + cAdj.saturation + if (cAdj.autoEnhance) 0.15f else 0f).coerceIn(0f, 2.5f),
                 warmth = proFx?.warmth ?: cAdj.warmth.coerceIn(-1f, 1f),
-                rgbSplit = maxOf(if (hasGlitch) 0.7f else 0f, proFx?.rgbSplit ?: 0f),
-                vhsAmount = maxOf(if (hasVhs) 0.75f else 0f, proFx?.vhsAmount ?: 0f),
+                rgbSplit = maxOf((glitchFx?.intensity ?: 0f).coerceIn(0f, 1f), proFx?.rgbSplit ?: 0f),
+                vhsAmount = maxOf((vhsFx?.intensity ?: 0f).coerceIn(0f, 1f), proFx?.vhsAmount ?: 0f),
                 vignette = proFx?.vignette ?: maxOf(cAdj.vignette, hasVignetteFx?.intensity ?: 0f).coerceIn(0f, 1f),
                 chromaKey = if (ex.chromaEnabled) ex.chromaStrength.coerceIn(0f, 1f) else 0f,
                 sharpness = proFx?.sharpness ?: (cAdj.clarity + if (cAdj.autoEnhance) 0.2f else 0f).coerceIn(0f, 1f),
@@ -448,7 +448,7 @@ object NexoraEditorExportEngine {
                     "3:4" -> 3f / 4f
                     else -> aspect.ratio ?: 0f
                 },
-                dreamyGlow = if (hasGlow) 0.55f else 0f,
+                dreamyGlow = (glowFx?.intensity ?: 0f).coerceIn(0f, 1f),
                 cinemaBars = hasCinemaBars,
                 beatFlash = hasFlash,
                 proGradeId = proGradeId,
