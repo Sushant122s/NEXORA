@@ -245,6 +245,11 @@ fun NexoraProToolsPanel(
                         Text("Strength ${(extras.chromaStrength * 100).toInt()}%", color = Color(0xFFCBD5E1), fontSize = 10.sp, modifier = Modifier.width(82.dp))
                         Slider(value = extras.chromaStrength, onValueChange = { onUpdate(extras.copy(chromaStrength = it)) }, valueRange = 0.05f..1f, modifier = Modifier.weight(1f))
                     }
+                    Text(
+                        "Preview approx — full GL chroma key renders on export.",
+                        color = Color(0xFF94A3B8),
+                        fontSize = 9.sp
+                    )
                 }
             }
 
@@ -355,7 +360,7 @@ fun NexoraProToolsPanel(
             }
 
             "Crop" -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Free", "9:16", "16:9", "1:1", "4:5", "3:4").forEach { cr ->
                         val sel = extras.cropRatio == cr
                         Box(

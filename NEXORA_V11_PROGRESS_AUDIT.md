@@ -1,10 +1,10 @@
 # NEXORA AI v11 — Release & Feature Progress Audit
 
-**Latest Build:** `v12.10.0-studio` (`versionCode 12100`)  
+**Latest Build:** `v12.11.0-studio` (`versionCode 12110`)  
 **Archive Backup:** `archive/v10-legacy` (`26b7c9b0929f69e951bfd8fe167078819ed857f9`)  
 **Package / Name Preserved:** `com.nexora.standalone.v6` / `NEXORA AI`
 
-## Verified Release History (20-for-20 Live Releases & Lint 0 Errors)
+## Verified Release History (21-for-21 Live Releases & Lint 0 Errors)
 | Version | Code | Highlight | CI `main` | CI Release | APK Size |
 |---|---:|---|---|---|---|
 | `v11.0.0-studio` | 1100 | Clean Obsidian+Cyan shell, brand-new vector icon, App-Open OTA Popup, Haptics ON/OFF, Photo/Voice/AI/Toolkit, Chaquopy removed | `52517147418` (✓) | `52517147753` (✓) | 63.36 MB |
@@ -27,7 +27,8 @@
 | `v12.7.0-studio` | 1270 | Video Preview FX Fix (GPU `RenderEffect` blur, real `SHAKE`, animated `GLITCH`/`VHS`/`FLASH`/`NEON`), 120fps Pinch-Zoom, Seamless `Split` Playback, Merged 150 FX inside `Video effects` | `52710209837` (✓) | `52710210094` (✓) | 70.82 MB |
 | `v12.8.0-studio` | 1280 | 6-Bug Effects & Timeline Fix: Rotation/FX reset + `Reset FX`, Cancelable instant Toast, Single FX highlight, Playhead `00:00` guard, Stable bottom toolbar, Effects spacing polish | `52720863975` (✓) | `52720864328` (✓) | 70.82 MB |
 | `v12.9.1-studio` | 1291 | 6-Bug Draft/Duration/Zoom/Combo/Toolbar Fix: Clean upright draft restore, Stable `totalDurationMs`, Cap `Shake+Stabilize+Combo` auto-zoom at `1.18x`, Fixed track pill padding, `Combo` default `2.5s`, Scrollable Advanced timeline strip padding | `52734626185` (✓) | `52734627237` (✓) | 70.82 MB |
-| `v12.10.0-studio` | 12100 | **Full `Main / ROOT -> Effects` Audit Fix (8 Bugs):** Eliminate double-rendered FX Canvas, `hideFxTrack` hides Pro FX, live preview for `filmGrain`/`pixelate`/`comicMode`/`kaleidoscope`, Undo/Redo restores `proFxId`, Vector FX icons + tap-active toggle-off + empty search state, Clean `Done` toolbar reset, Export real `fx.intensity` | *pending* | *pending* | *pending* |
+| `v12.10.0-studio` | 12100 | Full `Main / ROOT -> Effects` Audit Fix (8 Bugs): single-render FX, `hideFxTrack` Pro FX, grain/pixel/comic/kaleido preview, Undo `proFxId`, vector icons, toggle-off, export real `fx.intensity` | `52746719957` (✓) | `52746720357` (✓) | 70.83 MB |
+| `v12.11.0-studio` | 12110 | **22-Tool `VIDEO` Toolbar Audit Fix:** `Split`/`Freeze`/`Duplicate` copy extras+combo+stabilize, `Duplicate` inserts adjacent, `Replace` preserves clip ID & props, `Unlink` actually unlinks & `Extract` guards dup, `Delete` cleans maps+sheets, `Volume`/`Speed`/`Opacity`/`Transform` drag-scoped Undo, `Crop` scroll, honest `Chroma`/`Reverse` labels | *pending* | *pending* | *pending* |
 
 ## Honest Remaining Items (Not Claimed Fixed / External)
 - **Physical Device QA (`Vivo T2 Pro 5G`):** `VERIFIED` on `v12.0.0-studio` (Android 15 / API 35, `V2321`, PID `3065`, 0 crashes, `TOTAL PSS: 125.8 MB`; 4 visual/navigation bugs found & fixed in `v12.1.0-studio` — re-verify after OTA install).

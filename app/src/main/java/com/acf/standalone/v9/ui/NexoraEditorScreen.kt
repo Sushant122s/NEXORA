@@ -834,7 +834,21 @@ fun NexoraEditorScreen(
             NexoraBugDetector.crumb("EDITOR:pickMain replace=$replaceMode isImage=$isImg ${NexoraMediaSourceRouter.safeUriBreadcrumb(uri, mime)}")
             pushUndo()
             if (replaceMode && selectedClipId != null) {
-                clips = clips.map { if (it.id == selectedClipId) EditorClip(uri = uri, label = name, sourceDurationMs = dur, isImage = isImg, mimeType = mime) else it }
+                clips = clips.map { prev ->
+                    if (prev.id == selectedClipId) {
+                        prev.copy(
+                            uri = uri,
+                            label = name,
+                            sourceDurationMs = dur,
+                            trimStartMs = 0L,
+                            trimEndMs = dur,
+                            isImage = isImg,
+                            isFreezeFrame = false,
+                            mimeType = mime,
+                            keyframes = emptyList()
+                        )
+                    } else prev
+                }
             } else {
                 val added = EditorClip(uri = uri, label = name, sourceDurationMs = dur, isImage = isImg, mimeType = mime)
                 clips = clips + added; clearAllSelection(); selectedClipId = added.id
@@ -1000,6 +1014,9 @@ fun NexoraEditorScreen(
         }
         val left = target.copy(trimEndMs = exactSrc)
         val right = target.copy(id = UUID.randomUUID().toString(), trimStartMs = exactSrc, keyframes = emptyList())
+        clipProExtrasMap[target.id]?.let { clipProExtrasMap[right.id] = it }
+        clipComboAnimMap[target.id]?.let { clipComboAnimMap[right.id] = it }
+        clipStabilizeMap[target.id]?.let { clipStabilizeMap[right.id] = it }
         val m = clips.toMutableList(); m[idx] = left; m.add(idx + 1, right)
         val totalAfter = m.sumOf { it.timelineDurationMs }
         val rawBoundary = clipStart + ((exactSrc - target.trimStartMs) / target.speed.coerceAtLeast(0.1f)).toLong()
@@ -1021,11 +1038,19 @@ fun NexoraEditorScreen(
     fun freezeCurrentFrame() {
         val (idx, srcPos) = clipAtTimelineMs(playheadMs)
         val target = clips.getOrNull(idx) ?: return
+        if (target.isImage) {
+            Toast.makeText(context, "Image clip is already a still frame", Toast.LENGTH_SHORT).show()
+            return
+        }
         pushUndo()
         val freezeClip = target.copy(id = UUID.randomUUID().toString(), label = "Freeze", isFreezeFrame = true, freezeAtMs = srcPos, freezeDurationMs = 3000L, muted = true, keyframes = emptyList())
         val m = clips.toMutableList()
         if (!target.isFreezeFrame && srcPos - target.trimStartMs > 250L && target.trimEndMs - srcPos > 250L) {
-            m[idx] = target.copy(trimEndMs = srcPos); m.add(idx + 1, freezeClip); m.add(idx + 2, target.copy(id = UUID.randomUUID().toString(), trimStartMs = srcPos))
+            val rightClip = target.copy(id = UUID.randomUUID().toString(), trimStartMs = srcPos, keyframes = emptyList())
+            clipProExtrasMap[target.id]?.let { clipProExtrasMap[rightClip.id] = it }
+            clipComboAnimMap[target.id]?.let { clipComboAnimMap[rightClip.id] = it }
+            clipStabilizeMap[target.id]?.let { clipStabilizeMap[rightClip.id] = it }
+            m[idx] = target.copy(trimEndMs = srcPos); m.add(idx + 1, freezeClip); m.add(idx + 2, rightClip)
         } else m.add(idx + 1, freezeClip)
         clips = m; selectedClipId = freezeClip.id
     }
@@ -1035,6 +1060,20 @@ fun NexoraEditorScreen(
         val c = clips.getOrNull(idx) ?: return
         if (c.isImage || c.isFreezeFrame) {
             Toast.makeText(context, "Image/freeze clip me audio track nahi hota", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val existingLinked = audioClips.filter { it.linkedVideoClipId == c.id }
+        if (unlink) {
+            if (existingLinked.isNotEmpty()) {
+                pushUndo()
+                audioClips = audioClips.map { if (it.linkedVideoClipId == c.id) it.copy(linkedVideoClipId = null) else it }
+                Toast.makeText(context, "Audio unlinked from video clip", Toast.LENGTH_SHORT).show()
+                return
+            }
+        } else if (existingLinked.isNotEmpty()) {
+            clearAllSelection()
+            selectedAudioClipId = existingLinked.first().id
+            Toast.makeText(context, "Audio already extracted — selected existing track", Toast.LENGTH_SHORT).show()
             return
         }
         val startMs = clips.take(idx).sumOf { it.timelineDurationMs }
@@ -1747,8 +1786,15 @@ fun NexoraEditorScreen(
                                 selectedTextId != null -> { pushUndo(); textItems = textItems.filterNot { it.id == selectedTextId }; selectedTextId = null }
                                 else -> {
                                     if (selectedClipId != null) {
+                                        val delId = selectedClipId!!
                                         pushUndo()
-                                        clips = clips.filterNot { it.id == selectedClipId }
+                                        clips = clips.filterNot { it.id == delId }
+                                        clipProExtrasMap.remove(delId)
+                                        clipComboAnimMap.remove(delId)
+                                        clipStabilizeMap.remove(delId)
+                                        activeSheet = EditorSubSheet.NONE
+                                        activeProToolTab = null
+                                        activeParitySheet = null
                                         selectedClipId = clips.firstOrNull()?.id
                                         if (clips.isEmpty()) {
                                             exoPlayer.stop()
@@ -1789,7 +1835,16 @@ fun NexoraEditorScreen(
                                 }
                                 else -> (selectedClip ?: activeClip)?.let { c ->
                                     pushUndo()
-                                    clips = clips + c.copy(id = java.util.UUID.randomUUID().toString())
+                                    val copy = c.copy(id = java.util.UUID.randomUUID().toString())
+                                    clipProExtrasMap[c.id]?.let { clipProExtrasMap[copy.id] = it }
+                                    clipComboAnimMap[c.id]?.let { clipComboAnimMap[copy.id] = it }
+                                    clipStabilizeMap[c.id]?.let { clipStabilizeMap[copy.id] = it }
+                                    val idx = clips.indexOfFirst { it.id == c.id }
+                                    val m = clips.toMutableList()
+                                    if (idx >= 0) m.add(idx + 1, copy) else m.add(copy)
+                                    clips = m
+                                    selectedClipId = copy.id
+                                    showInstantToast("Clip duplicated")
                                 }
                             }
                         }
@@ -1803,10 +1858,11 @@ fun NexoraEditorScreen(
                             if (targetId != null) {
                                 pushUndo()
                                 val cur = clipProExtrasMap[targetId] ?: ClipProExtras()
-                                clipProExtrasMap[targetId] = cur.copy(reversed = !cur.reversed)
-                                Toast.makeText(context, if (!cur.reversed) "Reverse ON" else "Reverse OFF", Toast.LENGTH_SHORT).show()
+                                val nextRev = !cur.reversed
+                                clipProExtrasMap[targetId] = cur.copy(reversed = nextRev)
+                                showInstantToast(if (nextRev) "Reverse ON (applies on export)" else "Reverse OFF")
                             } else {
-                                Toast.makeText(context, "Select a video clip first", Toast.LENGTH_SHORT).show()
+                                showInstantToast("Select a video clip first")
                             }
                         }
                         "Extract", "Unlink" -> extractAudioFromSelectedVideo(unlink = label == "Unlink")
@@ -2355,7 +2411,16 @@ private fun NexoraEditorInlineSheets(
                                 Text("Done", color = cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onActiveSheet(EditorSubSheet.NONE) })
                             }
                         }
-                        Slider(value = c.volume, onValueChange = { v -> onClips(clips.map { if (it.id == c.id) it.copy(volume = v, muted = v == 0f) else it }) }, valueRange = 0f..1f)
+                        var volUndoPushed by remember(c.id) { mutableStateOf(false) }
+                        Slider(
+                            value = c.volume,
+                            onValueChange = { v ->
+                                if (!volUndoPushed) { onPushUndo(); volUndoPushed = true }
+                                onClips(clips.map { if (it.id == c.id) it.copy(volume = v, muted = v == 0f) else it })
+                            },
+                            onValueChangeFinished = { volUndoPushed = false },
+                            valueRange = 0f..1f
+                        )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column {
                                 Text("Reduce noise", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
@@ -2380,7 +2445,21 @@ private fun NexoraEditorInlineSheets(
                                 Text("Done", color = cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onActiveSheet(EditorSubSheet.NONE) })
                             }
                         }
-                        Slider(value = c.speed, onValueChange = { sp -> onClips(clips.map { if (it.id == c.id) it.copy(speed = sp) else it }) }, valueRange = 0.25f..4f)
+                        var speedUndoPushed by remember(c.id) { mutableStateOf(false) }
+                        Slider(
+                            value = c.speed,
+                            onValueChange = { sp ->
+                                if (!speedUndoPushed) { onPushUndo(); speedUndoPushed = true }
+                                // Reset Speed Curve preset to NORMAL when setting a manual constant speed
+                                val curEx = clipProExtrasMap[c.id]
+                                if (curEx != null && curEx.speedCurve != SpeedCurvePreset.NORMAL) {
+                                    clipProExtrasMap[c.id] = curEx.copy(speedCurve = SpeedCurvePreset.NORMAL)
+                                }
+                                onClips(clips.map { if (it.id == c.id) it.copy(speed = sp) else it })
+                            },
+                            onValueChangeFinished = { speedUndoPushed = false },
+                            valueRange = 0.25f..4f
+                        )
                     }
                 }
                 EditorSubSheet.OPACITY -> selectedClip?.let { c ->
@@ -2389,7 +2468,23 @@ private fun NexoraEditorInlineSheets(
                             Text("Opacity: ${(c.opacity * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Text("Done", color = cyan, fontSize = 12.sp, modifier = Modifier.clickable { onActiveSheet(EditorSubSheet.NONE) })
                         }
-                        Slider(value = c.opacity, onValueChange = { o -> onClips(clips.map { if (it.id == c.id) it.copy(opacity = o) else it }) }, valueRange = 0.05f..1f)
+                        var opUndoPushed by remember(c.id) { mutableStateOf(false) }
+                        Slider(
+                            value = c.opacity,
+                            onValueChange = { o ->
+                                if (!opUndoPushed) { onPushUndo(); opUndoPushed = true }
+                                onClips(clips.map {
+                                    if (it.id != c.id) it
+                                    else if (it.keyframes.isNotEmpty()) {
+                                        val cur = NexoraKeyframeEngine.evaluate(it, activeLocalClipMs)
+                                        val kfs = NexoraKeyframeEngine.upsertKeyframe(it, activeLocalClipMs, cur.scale, cur.offsetX, cur.offsetY, cur.rotationDeg, o)
+                                        it.copy(opacity = o, keyframes = kfs)
+                                    } else it.copy(opacity = o)
+                                })
+                            },
+                            onValueChangeFinished = { opUndoPushed = false },
+                            valueRange = 0.05f..1f
+                        )
                     }
                 }
                 EditorSubSheet.RATIO -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
@@ -2589,21 +2684,22 @@ private fun NexoraEditorInlineSheets(
                         Text("✓ Done", color = cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onActiveProToolTab(null) })
                     }
                 }
+                var transformUndoPushed by remember(target.id) { mutableStateOf(false) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("X ${cur.offsetX.toInt()}", color = Color(0xFFCBD5E1), fontSize = 10.sp, modifier = Modifier.width(52.dp))
-                    Slider(value = cur.offsetX, onValueChange = { updateTransform(ox = it) }, valueRange = -400f..400f, modifier = Modifier.weight(1f))
+                    Slider(value = cur.offsetX, onValueChange = { if (!transformUndoPushed) { onPushUndo(); transformUndoPushed = true }; updateTransform(ox = it) }, onValueChangeFinished = { transformUndoPushed = false }, valueRange = -400f..400f, modifier = Modifier.weight(1f))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Y ${cur.offsetY.toInt()}", color = Color(0xFFCBD5E1), fontSize = 10.sp, modifier = Modifier.width(52.dp))
-                    Slider(value = cur.offsetY, onValueChange = { updateTransform(oy = it) }, valueRange = -400f..400f, modifier = Modifier.weight(1f))
+                    Slider(value = cur.offsetY, onValueChange = { if (!transformUndoPushed) { onPushUndo(); transformUndoPushed = true }; updateTransform(oy = it) }, onValueChangeFinished = { transformUndoPushed = false }, valueRange = -400f..400f, modifier = Modifier.weight(1f))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Zoom ${(cur.scale * 100).toInt()}%", color = Color(0xFFCBD5E1), fontSize = 10.sp, modifier = Modifier.width(68.dp))
-                    Slider(value = cur.scale, onValueChange = { updateTransform(scale = it) }, valueRange = 0.25f..3.5f, modifier = Modifier.weight(1f))
+                    Slider(value = cur.scale, onValueChange = { if (!transformUndoPushed) { onPushUndo(); transformUndoPushed = true }; updateTransform(scale = it) }, onValueChangeFinished = { transformUndoPushed = false }, valueRange = 0.25f..3.5f, modifier = Modifier.weight(1f))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Rot ${cur.rotationDeg.toInt()}°", color = Color(0xFFCBD5E1), fontSize = 10.sp, modifier = Modifier.width(56.dp))
-                    Slider(value = cur.rotationDeg, onValueChange = { updateTransform(rot = it) }, valueRange = -180f..180f, modifier = Modifier.weight(1f))
+                    Slider(value = cur.rotationDeg, onValueChange = { if (!transformUndoPushed) { onPushUndo(); transformUndoPushed = true }; updateTransform(rot = it) }, onValueChangeFinished = { transformUndoPushed = false }, valueRange = -180f..180f, modifier = Modifier.weight(1f))
                 }
             }
         } else if (tabName == "Layer") {
