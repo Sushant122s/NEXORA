@@ -101,6 +101,7 @@ fun StudioCreatorToolkitScreen(
     var generatedPack by remember { mutableStateOf("") }
     var showAddDialog by remember { mutableStateOf(false) }
     var editingIdea by remember { mutableStateOf<ToolkitIdea?>(null) }
+    var pendingDeleteIdea by remember { mutableStateOf<ToolkitIdea?>(null) }
 
     val initialChecks = remember { loadChecklistState(context) }
     val checklistItems = remember {
@@ -147,9 +148,17 @@ fun StudioCreatorToolkitScreen(
             OutlinedTextField(
                 value = topic,
                 onValueChange = { topic = it },
-                placeholder = { Text("Enter video topic (e.g. Budget phone review)", fontSize = 12.sp) },
+                placeholder = { Text("Enter video topic (e.g. Budget phone review)", fontSize = 12.sp, color = StudioColors.TextMuted) },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = StudioColors.TextPrimary,
+                    unfocusedTextColor = StudioColors.TextPrimary,
+                    focusedBorderColor = StudioColors.Cyan,
+                    unfocusedBorderColor = StudioColors.BorderHairline,
+                    focusedContainerColor = StudioColors.BgObsidian,
+                    unfocusedContainerColor = StudioColors.BgObsidian
+                ),
                 modifier = Modifier.fillMaxWidth()
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -274,10 +283,8 @@ fun StudioCreatorToolkitScreen(
                             StudioShare.shareText(context, "${idea.title}\n\n${idea.script}")
                         })
                         Text("Delete", color = StudioColors.Danger, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
-                            val updated = ideas.filterNot { it.id == idea.id }
-                            ideas = updated
-                            saveIdeas(context, updated)
-                            StudioHaptics.heavy(context)
+                            StudioHaptics.tap(context)
+                            pendingDeleteIdea = idea
                         })
                     }
                 }
@@ -341,6 +348,30 @@ fun StudioCreatorToolkitScreen(
         Spacer(Modifier.height(12.dp))
     }
 
+    pendingDeleteIdea?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteIdea = null },
+            containerColor = StudioColors.SurfaceCard,
+            title = { Text("Delete Idea?", color = StudioColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            text = { Text("Remove \"${target.title}\" and its script notes?", color = StudioColors.TextSecondary, fontSize = 13.sp) },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Danger, contentColor = StudioColors.TextPrimary),
+                    onClick = {
+                        val updated = ideas.filterNot { it.id == target.id }
+                        ideas = updated
+                        saveIdeas(context, updated)
+                        pendingDeleteIdea = null
+                        StudioHaptics.heavy(context)
+                    }
+                ) { Text("Delete", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteIdea = null }) { Text("Cancel", color = StudioColors.TextMuted) }
+            }
+        )
+    }
+
     if (showAddDialog || editingIdea != null) {
         val editing = editingIdea
         var title by remember(editing) { mutableStateOf(editing?.title.orEmpty()) }
@@ -351,8 +382,30 @@ fun StudioCreatorToolkitScreen(
             title = { Text(if (editing != null) "Edit Video Idea" else "New Video Idea", color = StudioColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title / Hook") }, singleLine = true)
-                    OutlinedTextField(value = script, onValueChange = { script = it }, label = { Text("Script / Notes") }, minLines = 3)
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = { Text("Title / Hook") },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = StudioColors.TextPrimary,
+                            unfocusedTextColor = StudioColors.TextPrimary,
+                            focusedBorderColor = StudioColors.Cyan,
+                            unfocusedBorderColor = StudioColors.BorderHairline
+                        )
+                    )
+                    OutlinedTextField(
+                        value = script,
+                        onValueChange = { script = it },
+                        label = { Text("Script / Notes") },
+                        minLines = 3,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = StudioColors.TextPrimary,
+                            unfocusedTextColor = StudioColors.TextPrimary,
+                            focusedBorderColor = StudioColors.Cyan,
+                            unfocusedBorderColor = StudioColors.BorderHairline
+                        )
+                    )
                 }
             },
             confirmButton = {
