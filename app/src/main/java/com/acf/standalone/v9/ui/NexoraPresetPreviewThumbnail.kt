@@ -190,29 +190,57 @@ fun NexoraTransitionThumbnail(tr: NexoraTransitionPreset) {
  * reflecting the exact 20-channel FX preset without extra decoders or OOM overhead.
  */
 @Composable
-fun NexoraLiveFxPreviewOverlay(fxId: String, modifier: Modifier = Modifier) {
+fun NexoraLiveFxPreviewOverlay(
+    fxId: String,
+    playheadMs: Long = 0L,
+    modifier: Modifier = Modifier
+) {
     val fx = remember(fxId) { NexoraProCatalogEngineBridge.resolveFxShaderParams(fxId) } ?: return
     if (fx.fxId == "fx_reset") return
     Canvas(modifier = modifier.fillMaxSize()) {
+        val tSec = playheadMs / 1000f
+        val tick = (playheadMs / 55L).toInt()
         if (fx.dreamyGlow > 0.02f) {
-            drawRect(Color.White.copy(alpha = (fx.dreamyGlow * 0.14f).coerceIn(0f, 0.22f)))
+            drawRect(Color.White.copy(alpha = (fx.dreamyGlow * 0.20f).coerceIn(0f, 0.28f)))
         }
         if (fx.vhsAmount > 0.05f) {
-            var y = 0f
+            var y = (tick % 4) * 2f
             while (y < size.height) {
-                drawLine(Color(0x28000000), Offset(0f, y), Offset(size.width, y), strokeWidth = 1.5f)
-                y += 8f
+                drawLine(Color(0x38000000), Offset(0f, y), Offset(size.width, y), strokeWidth = 1.8f)
+                y += 9f
+            }
+            val rollY = ((tSec * 90f) % size.height).coerceIn(0f, size.height)
+            drawRect(Color.White.copy(alpha = (0.14f * fx.vhsAmount).coerceIn(0f, 0.22f)), Offset(0f, rollY), Size(size.width, 10f))
+        }
+        if (fx.rgbSplit > 0.05f) {
+            val k = fx.rgbSplit.coerceIn(0.1f, 1f)
+            val w = (k * 14f).coerceIn(2f, 14f)
+            val shift = ((tick % 5) - 2) * 8f * k
+            drawRect(Color(0x33FF2244), Offset(0f, 0f), Size(w, size.height))
+            drawRect(Color(0x3300EEFF), Offset(size.width - w, 0f), Size(w, size.height))
+            drawRect(Color(0x2200F0FF), Offset(shift, 0f), size)
+            drawRect(Color(0x22FF006E), Offset(-shift, 0f), size)
+            for (i in 0..2) {
+                val bandY = (((tick * 37 + i * 73) % 100) / 100f) * size.height
+                drawRect(
+                    color = if (i % 2 == 0) Color(0x5500EEFF) else Color(0x44FF006E),
+                    topLeft = Offset(0f, bandY),
+                    size = Size(size.width, 6f + (i * 4f * k))
+                )
             }
         }
-        if (fx.rgbSplit > 0.08f) {
-            val w = (fx.rgbSplit * 8f).coerceIn(1f, 8f)
-            drawRect(Color(0x28FF2244), Offset.Zero, Size(w, size.height))
-            drawRect(Color(0x2800EEFF), Offset(size.width - w, 0f), Size(w, size.height))
+        if (fx.filmScratches) {
+            val sx = (((tick * 43) % 100) / 100f) * size.width
+            drawLine(Color.White.copy(alpha = 0.28f), Offset(sx, 0f), Offset(sx + 2f, size.height), strokeWidth = 1.2f)
+        }
+        if (fx.beatFlash) {
+            val pulse = kotlin.math.abs(kotlin.math.sin(tSec * 10f))
+            drawRect(Color.White.copy(alpha = (0.38f * pulse).coerceIn(0f, 0.42f)))
         }
         if (fx.vignette > 0.05f) {
             drawRect(
                 brush = Brush.radialGradient(
-                    listOf(Color.Transparent, Color.Black.copy(alpha = (fx.vignette * 0.75f).coerceIn(0f, 0.85f))),
+                    listOf(Color.Transparent, Color.Black.copy(alpha = (fx.vignette * 0.78f).coerceIn(0f, 0.85f))),
                     center = center,
                     radius = size.maxDimension * 0.65f
                 )

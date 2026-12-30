@@ -22,9 +22,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -592,18 +595,38 @@ fun NexoraEditorScreen(
         }
     }
 
-    LaunchedEffect(isPlaying, clips, audioClips, loopPlayback, loopRangeEnabled, inPointMs, outPointMs, audioTrackMuted) {
+    val latestClipsForPlay by rememberUpdatedState(clips)
+    val latestAudioForPlay by rememberUpdatedState(audioClips)
+    val latestActiveClipForPlay by rememberUpdatedState(activeClip)
+    val latestActiveIdxForPlay by rememberUpdatedState(activeClipIndex)
+    val latestPlayheadForPlay by rememberUpdatedState(playheadMs)
+    val latestTotalDurForPlay by rememberUpdatedState(totalDurationMs)
+    val latestAudioMutedForPlay by rememberUpdatedState(audioTrackMuted)
+    val latestHideAudioForPlay by rememberUpdatedState(hideAudioTrack)
+    val latestLoopPlay by rememberUpdatedState(loopPlayback)
+    val latestLoopRange by rememberUpdatedState(loopRangeEnabled)
+    val latestInMs by rememberUpdatedState(inPointMs)
+    val latestOutMs by rememberUpdatedState(outPointMs)
+
+    LaunchedEffect(isPlaying) {
         while (isPlaying) {
-            val c = activeClip
-            val a = audioClips.firstOrNull { playheadMs in it.startTimelineMs..it.endTimelineMs }
-            if (loopRangeEnabled && inPointMs != null && outPointMs != null && outPointMs!! > inPointMs!! && playheadMs >= outPointMs!!) {
-                seekTimelineTo(inPointMs!!)
+            val curClips = latestClipsForPlay
+            val curAudio = latestAudioForPlay
+            val curPlayhead = latestPlayheadForPlay
+            val curIdx = latestActiveIdxForPlay
+            val c = latestActiveClipForPlay
+            val curTotal = latestTotalDurForPlay
+            val a = curAudio.firstOrNull { curPlayhead in it.startTimelineMs..it.endTimelineMs }
+            val inP = latestInMs
+            val outP = latestOutMs
+            if (latestLoopRange && inP != null && outP != null && outP > inP && curPlayhead >= outP) {
+                seekTimelineTo(inP)
                 delay(33L)
                 continue
             }
 
-            if (a != null && !audioTrackMuted && !hideAudioTrack && !a.muted) {
-                val localA = (playheadMs - a.startTimelineMs).coerceAtLeast(0L)
+            if (a != null && !latestAudioMutedForPlay && !latestHideAudioForPlay && !a.muted) {
+                val localA = (curPlayhead - a.startTimelineMs).coerceAtLeast(0L)
                 audioPlayer.volume = NexoraAudioTrackEngine.computeEnvelopeVolume(a, localA)
                 if (!audioPlayer.isPlaying) {
                     val srcA = (a.trimStartMs + (localA * a.speed).toLong()).coerceIn(a.trimStartMs, a.trimEndMs)
@@ -617,16 +640,16 @@ fun NexoraEditorScreen(
             if (c != null) {
                 if (c.isGap || !NexoraMediaSourceRouter.shouldRouteToExoPlayer(c.isImage, c.isFreezeFrame)) {
                     if (exoPlayer.isPlaying) exoPlayer.pause()
-                    val nextMs = playheadMs + 33L
-                    val clipEnd = clips.take(activeClipIndex + 1).sumOf { it.timelineDurationMs }
+                    val nextMs = curPlayhead + 33L
+                    val clipEnd = curClips.take(curIdx + 1).sumOf { it.timelineDurationMs }
                     if (nextMs >= clipEnd) {
-                        val nextIdx = activeClipIndex + 1
-                        if (nextIdx < clips.size) {
+                        val nextIdx = curIdx + 1
+                        if (nextIdx < curClips.size) {
                             seekTimelineTo(clipEnd)
-                            if (NexoraMediaSourceRouter.shouldRouteToExoPlayer(clips[nextIdx].isImage, clips[nextIdx].isFreezeFrame)) exoPlayer.play()
-                        } else if (loopPlayback) {
+                            if (NexoraMediaSourceRouter.shouldRouteToExoPlayer(curClips[nextIdx].isImage, curClips[nextIdx].isFreezeFrame)) exoPlayer.play()
+                        } else if (latestLoopPlay) {
                             seekTimelineTo(0L)
-                            if (NexoraMediaSourceRouter.shouldRouteToExoPlayer(clips.first().isImage, clips.first().isFreezeFrame)) exoPlayer.play()
+                            if (NexoraMediaSourceRouter.shouldRouteToExoPlayer(curClips.first().isImage, curClips.first().isFreezeFrame)) exoPlayer.play()
                         } else {
                             isPlaying = false; audioPlayer.pause(); seekTimelineTo(0L)
                         }
@@ -635,28 +658,38 @@ fun NexoraEditorScreen(
                     if (!exoPlayer.isPlaying) exoPlayer.play()
                     val srcPos = exoPlayer.currentPosition
                     if (srcPos >= c.trimEndMs - 35L) {
-                        val nextIdx = activeClipIndex + 1
-                        if (nextIdx < clips.size) {
-                            val nextStart = clips.take(nextIdx).sumOf { it.timelineDurationMs }
-                            seekTimelineTo(nextStart)
-                            if (NexoraMediaSourceRouter.shouldRouteToExoPlayer(clips[nextIdx].isImage, clips[nextIdx].isFreezeFrame)) exoPlayer.play()
-                        } else if (loopPlayback) {
+                        val nextIdx = curIdx + 1
+                        if (nextIdx < curClips.size) {
+                            val nextStart = curClips.take(nextIdx).sumOf { it.timelineDurationMs }
+                            // If next clip shares the exact same source URI & starts where we already are (e.g. post-Split), glide seamlessly!
+                            val nextClip = curClips[nextIdx]
+                            val seamlessSplit = nextClip.uri == c.uri &&
+                                !nextClip.isImage && !nextClip.isFreezeFrame &&
+                                kotlin.math.abs(nextClip.trimStartMs - srcPos) <= 120L &&
+                                kotlin.math.abs(nextClip.speed - c.speed) < 0.01f
+                            if (seamlessSplit) {
+                                playheadMs = (nextStart + 1L).coerceIn(0L, curTotal)
+                            } else {
+                                seekTimelineTo(nextStart)
+                                if (NexoraMediaSourceRouter.shouldRouteToExoPlayer(nextClip.isImage, nextClip.isFreezeFrame)) exoPlayer.play()
+                            }
+                        } else if (latestLoopPlay) {
                             seekTimelineTo(0L)
-                            if (NexoraMediaSourceRouter.shouldRouteToExoPlayer(clips.first().isImage, clips.first().isFreezeFrame)) exoPlayer.play()
+                            if (NexoraMediaSourceRouter.shouldRouteToExoPlayer(curClips.first().isImage, curClips.first().isFreezeFrame)) exoPlayer.play()
                         } else {
                             exoPlayer.pause(); audioPlayer.pause(); isPlaying = false; seekTimelineTo(0L)
                         }
                     } else {
-                        val clipStart = clips.take(activeClipIndex).sumOf { it.timelineDurationMs }
+                        val clipStart = curClips.take(curIdx).sumOf { it.timelineDurationMs }
                         val localMs = ((srcPos - c.trimStartMs).coerceAtLeast(0L) / c.speed).toLong()
-                        playheadMs = (clipStart + localMs).coerceIn(0L, totalDurationMs)
+                        playheadMs = (clipStart + localMs).coerceIn(0L, curTotal)
                     }
                 }
             } else {
                 if (exoPlayer.isPlaying) exoPlayer.pause()
-                val nextMs = playheadMs + 33L
-                if (nextMs >= totalDurationMs) {
-                    if (loopPlayback) {
+                val nextMs = curPlayhead + 33L
+                if (nextMs >= curTotal) {
+                    if (latestLoopPlay) {
                         seekTimelineTo(0L)
                     } else {
                         isPlaying = false
@@ -922,8 +955,9 @@ fun NexoraEditorScreen(
             return@guard
         }
         pushUndo()
+        val wasPlaying = isPlaying
         val clipStart = clips.take(idx).sumOf { it.timelineDurationMs }
-        val exactSrc = if (!isPlaying && NexoraMediaSourceRouter.shouldRouteToExoPlayer(target.isImage, target.isFreezeFrame) &&
+        val exactSrc = if (!wasPlaying && NexoraMediaSourceRouter.shouldRouteToExoPlayer(target.isImage, target.isFreezeFrame) &&
             exoPlayer.currentPosition in (target.trimStartMs + 250L)..(target.trimEndMs - 250L)
         ) {
             exoPlayer.currentPosition
@@ -933,12 +967,20 @@ fun NexoraEditorScreen(
         val left = target.copy(trimEndMs = exactSrc)
         val right = target.copy(id = UUID.randomUUID().toString(), trimStartMs = exactSrc, keyframes = emptyList())
         val m = clips.toMutableList(); m[idx] = left; m.add(idx + 1, right)
-        clips = m; selectedClipId = right.id
-        val newPlayhead = (clipStart + ((exactSrc - target.trimStartMs) / target.speed.coerceAtLeast(0.1f)).toLong()).coerceIn(0L, m.sumOf { it.timelineDurationMs })
-        playheadMs = newPlayhead
+        val totalAfter = m.sumOf { it.timelineDurationMs }
+        val rawBoundary = clipStart + ((exactSrc - target.trimStartMs) / target.speed.coerceAtLeast(0.1f)).toLong()
+        val newPlayhead = (if (wasPlaying) rawBoundary + 2L else rawBoundary).coerceIn(0L, totalAfter)
+        clips = m; selectedClipId = right.id; playheadMs = newPlayhead
         if (NexoraMediaSourceRouter.shouldRouteToExoPlayer(target.isImage, target.isFreezeFrame)) {
-            exoPlayer.setSeekParameters(SeekParameters.EXACT)
-            exoPlayer.seekTo(exactSrc)
+            if (wasPlaying) {
+                // Keep playing seamlessly across the split point without flushing ExoPlayer
+                isPlaying = true
+                exoPlayer.playWhenReady = true
+                if (!exoPlayer.isPlaying) exoPlayer.play()
+            } else {
+                exoPlayer.setSeekParameters(SeekParameters.EXACT)
+                exoPlayer.seekTo(exactSrc)
+            }
         }
     }
 
@@ -1404,6 +1446,24 @@ fun NexoraEditorScreen(
                         }
                     }
                 },
+                activeProFxId = (selectedClip ?: activeClip)?.let { clipProExtrasMap[it.id]?.proFxId }.orEmpty(),
+                onApplyProFx = { fx ->
+                    val idx = clips.indexOfFirst { it.id == selectedClipId }.takeIf { it >= 0 } ?: activeClipIndex
+                    val target = clips.getOrNull(idx)
+                    if (target != null) {
+                        pushUndo()
+                        val cur = clipProExtrasMap[target.id] ?: ClipProExtras()
+                        if (fx.id == "fx_reset") {
+                            clipProExtrasMap[target.id] = cur.copy(proFxId = "")
+                            Toast.makeText(context, "FX reset", Toast.LENGTH_SHORT).show()
+                        } else {
+                            clipProExtrasMap[target.id] = cur.copy(proFxId = fx.id)
+                            Toast.makeText(context, "FX: ${fx.label}", Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        Toast.makeText(context, "Select a clip first", Toast.LENGTH_SHORT).show()
+                    }
+                },
                 onOpenProCatalog = { showProCatalogDialog = true }
             )
 
@@ -1454,13 +1514,8 @@ fun NexoraEditorScreen(
                             }
                         }
                         "Effects", "Video effects" -> {
-                            if (label == "Effects" && selectedClipId == null && selectedOverlayId == null) {
-                                manualToolbarTab = CapCutToolbarTab.EFFECTS
-                            } else {
-                                activeSheet = EditorSubSheet.EFFECT_PICKER
-                            }
+                            activeSheet = EditorSubSheet.EFFECT_PICKER
                         }
-                        "Browse 150 FX" -> { showProCatalogDialog = true }
                         "Overlay", "Add overlay" -> overlayPicker.launch(arrayOf("image/*", "video/*"))
                         "Captions", "Transcript" -> manualToolbarTab = CapCutToolbarTab.CAPTIONS
                         "Import" -> srtImportLauncher.launch(arrayOf("*/*"))
@@ -2232,6 +2287,8 @@ private fun NexoraEditorInlineSheets(
     onToggleRecordVoice: () -> Unit,
     onExtractAudio: (Boolean) -> Unit,
     onRunAutoBeats: (EditorClip, Long) -> Unit,
+    activeProFxId: String = "",
+    onApplyProFx: (com.acf.standalone.v9.engine.V9ProFxPreset50) -> Unit = {},
     onOpenProCatalog: () -> Unit = {}
 ) {
     if (activeSheet != EditorSubSheet.NONE) {
@@ -2406,6 +2463,7 @@ private fun NexoraEditorInlineSheets(
                     selectedEffect = selectedEffect,
                     selectedOverlay = selectedOverlay,
                     activeTransitionClip = clips.getOrNull(transitionClipIndex),
+                    activeProFxId = activeProFxId,
                     onCloseSheet = { onActiveSheet(EditorSubSheet.NONE) },
                     onUpdateText = { u -> onTextItems(textItems.map { if (it.id == u.id) u else it }) },
                     onAddOrReplaceEffect = { preset ->
@@ -2427,6 +2485,7 @@ private fun NexoraEditorInlineSheets(
                         )
                         if (applyAll) Toast.makeText(context, "Transition applied to all cuts", Toast.LENGTH_SHORT).show()
                     },
+                    onApplyProFx = onApplyProFx,
                     onOpenProCatalog = onOpenProCatalog
                 )
             }
@@ -2779,42 +2838,76 @@ private fun ColumnScope.NexoraPreviewSection(
         val sampleThumb = activeClip?.let { thumbCache[it.uri.toString()]?.firstOrNull() }
 
         val latestClips by rememberUpdatedState(clips)
+        val latestActiveClip by rememberUpdatedState(activeClip)
         val latestActiveLocalMs by rememberUpdatedState(activeLocalClipMs)
         var isTransformingPreview by remember { mutableStateOf(false) }
-        var transformGestureTick by remember { mutableIntStateOf(0) }
+        var liveScaleMul by remember { mutableFloatStateOf(1f) }
+        var livePanX by remember { mutableFloatStateOf(0f) }
+        var livePanY by remember { mutableFloatStateOf(0f) }
+        var liveRotDelta by remember { mutableFloatStateOf(0f) }
         var liveRotationLabel by remember { mutableStateOf("0°") }
-        LaunchedEffect(transformGestureTick) {
-            if (transformGestureTick > 0) {
-                kotlinx.coroutines.delay(550L)
-                isTransformingPreview = false
-            }
-        }
+        val activeTargetId = selectedClipId ?: activeClip?.id
         Box(
             modifier = previewMod
                 .clip(RoundedCornerShape(4.dp))
                 .border(if (selectedClipId != null) 1.5.dp else 0.dp, if (selectedClipId != null) cyan else Color.Transparent, RoundedCornerShape(4.dp))
-                .pointerInput(selectedClipId) {
-                    if (selectedClipId != null) {
-                        detectTransformGestures { _, pan, zoom, rotation ->
-                            isTransformingPreview = true
-                            transformGestureTick++
-                            val id = selectedClipId
+                .pointerInput(activeTargetId) {
+                    val targetId = activeTargetId ?: return@pointerInput
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        var didTransform = false
+                        var accZoom = 1f
+                        var accPanX = 0f
+                        var accPanY = 0f
+                        var accRot = 0f
+                        val baseClip = latestClips.firstOrNull { it.id == targetId } ?: latestActiveClip
+                        val baseEval = baseClip?.let { NexoraKeyframeEngine.evaluate(it, latestActiveLocalMs) }
+                        do {
+                            val event = awaitPointerEvent()
+                            val zoomChange = event.calculateZoom()
+                            val panChange = event.calculatePan()
+                            val rotChange = event.calculateRotation()
+                            if (zoomChange != 1f || panChange.x != 0f || panChange.y != 0f || rotChange != 0f) {
+                                // Only hijack single-finger pan when already zoomed in or multi-touching
+                                val pointerCount = event.changes.count { it.pressed }
+                                val allowDrag = pointerCount >= 2 || ((baseEval?.scale ?: 1f) * accZoom) > 1.03f
+                                if (allowDrag) {
+                                    didTransform = true
+                                    isTransformingPreview = true
+                                    accZoom = (accZoom * zoomChange).coerceIn(0.3f, 4.0f)
+                                    accPanX = (accPanX + panChange.x).coerceIn(-600f, 600f)
+                                    accPanY = (accPanY + panChange.y).coerceIn(-600f, 600f)
+                                    accRot += rotChange
+                                    liveScaleMul = accZoom
+                                    livePanX = accPanX
+                                    livePanY = accPanY
+                                    liveRotDelta = accRot
+                                    var nr = (((baseEval?.rotationDeg ?: 0f) + accRot) % 360f)
+                                    if (nr > 180f) nr -= 360f
+                                    if (nr < -180f) nr += 360f
+                                    liveRotationLabel = "${nr.toInt()}°"
+                                    event.changes.forEach { it.consume() }
+                                }
+                            }
+                        } while (event.changes.any { it.pressed })
+
+                        // Commit final transform cleanly ONCE on finger lift (zero 60fps list reallocation!)
+                        if (didTransform) {
                             val curClips = latestClips
                             val curLocalMs = latestActiveLocalMs
                             onClips(curClips.map { c ->
-                                if (c.id != id) c
+                                if (c.id != targetId) c
                                 else {
                                     val cur = NexoraKeyframeEngine.evaluate(c, curLocalMs)
-                                    val ns = (cur.scale * zoom).coerceIn(0.3f, 3.5f)
-                                    val rawX = (cur.offsetX + pan.x).coerceIn(-450f, 450f)
-                                    val rawY = (cur.offsetY + pan.y).coerceIn(-450f, 450f)
+                                    val ns = (cur.scale * accZoom).coerceIn(0.3f, 3.5f)
+                                    val rawX = (cur.offsetX + accPanX).coerceIn(-450f, 450f)
+                                    val rawY = (cur.offsetY + accPanY).coerceIn(-450f, 450f)
                                     val nx = if (kotlin.math.abs(rawX) < 10f) 0f else rawX
                                     val ny = if (kotlin.math.abs(rawY) < 10f) 0f else rawY
-                                    var nr = (cur.rotationDeg + rotation) % 360f
+                                    var nr = (cur.rotationDeg + accRot) % 360f
                                     if (nr > 180f) nr -= 360f
                                     if (nr < -180f) nr += 360f
                                     val snappedR = listOf(-180f, -90f, 0f, 90f, 180f).firstOrNull { kotlin.math.abs(nr - it) < 2.5f } ?: nr
-                                    liveRotationLabel = "${snappedR.toInt()}°"
                                     if (c.keyframes.isNotEmpty()) {
                                         val updatedKfs = NexoraKeyframeEngine.upsertKeyframe(
                                             c, curLocalMs, ns, nx, ny, snappedR, cur.opacity
@@ -2826,6 +2919,11 @@ private fun ColumnScope.NexoraPreviewSection(
                                 }
                             })
                         }
+                        liveScaleMul = 1f
+                        livePanX = 0f
+                        livePanY = 0f
+                        liveRotDelta = 0f
+                        isTransformingPreview = false
                     }
                 }
         ) {
@@ -2868,6 +2966,15 @@ private fun ColumnScope.NexoraPreviewSection(
                 outEval?.frame ?: inEval?.frame
             }
 
+            val activeFxItemsOuter = if (hideFxTrack || activeClip?.isGap == true) emptyList()
+            else effectItems.filter { playheadMs in it.startTimelineMs..it.endTimelineMs }
+            val shakeFxIntensity = activeFxItemsOuter.firstOrNull { it.preset == EffectPreset.SHAKE }?.intensity ?: 0f
+            val blurFxIntensity = activeFxItemsOuter.firstOrNull { it.preset == EffectPreset.BLUR_SOFT }?.intensity ?: 0f
+            val shakeSec = playheadMs / 1000f
+            val shakeOffsetX = if (shakeFxIntensity > 0.02f) kotlin.math.sin(shakeSec * 48f) * 14f * shakeFxIntensity else 0f
+            val shakeOffsetY = if (shakeFxIntensity > 0.02f) kotlin.math.cos(shakeSec * 41f) * 9f * shakeFxIntensity else 0f
+            val shakeZoom = if (shakeFxIntensity > 0.02f) 1f + 0.05f * shakeFxIntensity else 1f
+
             Box(
                 modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(4.dp)).graphicsLayer {
                     clip = true
@@ -2888,11 +2995,12 @@ private fun ColumnScope.NexoraPreviewSection(
                     val tAlpha = proTransitionFrame?.alpha ?: 1f
                     val tFlipX = if (proTransitionFrame?.flipX == true) -1f else 1f
                     val tFlipY = if (proTransitionFrame?.flipY == true) -1f else 1f
-                    scaleX = evaluatedTransform.scale * liveAnim.scaleMul * pZoom * tScale * stabZoom * (if (activeClip?.flipH == true) -1f else 1f) * tFlipX
-                    scaleY = evaluatedTransform.scale * liveAnim.scaleMul * pZoom * tScale * stabZoom * tFlipY
-                    translationX = evaluatedTransform.offsetX + liveAnim.offsetXPx + pTx + tShiftPx
-                    translationY = evaluatedTransform.offsetY + pTy
-                    rotationZ = evaluatedTransform.rotationDeg + liveAnim.rotationDeg + pRot + tRot
+                    val finalScale = (evaluatedTransform.scale * liveScaleMul).coerceIn(0.3f, 4.0f)
+                    scaleX = finalScale * liveAnim.scaleMul * pZoom * tScale * stabZoom * shakeZoom * (if (activeClip?.flipH == true) -1f else 1f) * tFlipX
+                    scaleY = finalScale * liveAnim.scaleMul * pZoom * tScale * stabZoom * shakeZoom * tFlipY
+                    translationX = evaluatedTransform.offsetX + livePanX + liveAnim.offsetXPx + pTx + tShiftPx + shakeOffsetX
+                    translationY = evaluatedTransform.offsetY + livePanY + pTy + shakeOffsetY
+                    rotationZ = evaluatedTransform.rotationDeg + liveRotDelta + liveAnim.rotationDeg + pRot + tRot
                     alpha = if (hideVideoTrack || activeClip == null || activeClip?.isGap == true) 0f else if (activeClip?.disabled == true) 0.15f else (evaluatedTransform.opacity * liveAnim.alphaMul * pAlpha * tAlpha).coerceIn(0.05f, 1f)
                 }
             ) {
@@ -2925,13 +3033,23 @@ private fun ColumnScope.NexoraPreviewSection(
                     factory = { ctx -> TextureView(ctx).also { tv -> exoPlayer.setVideoTextureView(tv) } },
                     update = { tv ->
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                            tv.setRenderEffect(
-                                activeFxMatrix?.let { m ->
-                                    android.graphics.RenderEffect.createColorFilterEffect(
-                                        android.graphics.ColorMatrixColorFilter(m)
-                                    )
-                                }
-                            )
+                            val colorEff = activeFxMatrix?.let { m ->
+                                android.graphics.RenderEffect.createColorFilterEffect(
+                                    android.graphics.ColorMatrixColorFilter(m)
+                                )
+                            }
+                            val blurPx = (blurFxIntensity * 24f).coerceIn(0f, 28f)
+                            val blurEff = if (blurPx > 0.5f) {
+                                android.graphics.RenderEffect.createBlurEffect(
+                                    blurPx, blurPx, android.graphics.Shader.TileMode.CLAMP
+                                )
+                            } else null
+                            val finalEff = when {
+                                blurEff != null && colorEff != null -> android.graphics.RenderEffect.createChainEffect(blurEff, colorEff)
+                                blurEff != null -> blurEff
+                                else -> colorEff
+                            }
+                            tv.setRenderEffect(finalEff)
                         }
                     },
                     onRelease = { tv -> exoPlayer.clearVideoTextureView(tv) },
@@ -2988,20 +3106,75 @@ private fun ColumnScope.NexoraPreviewSection(
                             )
                     )
                 }
-                activeFxItems.forEach { fx ->
-                    when (fx.preset) {
-                        EffectPreset.CINEMA_BARS -> {
-                            val barFrac = (0.12f * fx.intensity.coerceIn(0.3f, 1f))
-                            Box(Modifier.fillMaxWidth().fillMaxHeight(barFrac).align(Alignment.TopCenter).background(Color.Black))
-                            Box(Modifier.fillMaxWidth().fillMaxHeight(barFrac).align(Alignment.BottomCenter).background(Color.Black))
+                if (activeFxItems.isNotEmpty()) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val tSec = playheadMs / 1000f
+                        val tick = (playheadMs / 55L).toInt()
+                        activeFxItems.forEach { fx ->
+                            val k = fx.intensity.coerceIn(0.1f, 1f)
+                            when (fx.preset) {
+                                EffectPreset.CINEMA_BARS -> {
+                                    val barH = size.height * 0.13f * k
+                                    drawRect(Color.Black, androidx.compose.ui.geometry.Offset.Zero, androidx.compose.ui.geometry.Size(size.width, barH))
+                                    drawRect(Color.Black, androidx.compose.ui.geometry.Offset(0f, size.height - barH), androidx.compose.ui.geometry.Size(size.width, barH))
+                                }
+                                EffectPreset.SEPIA_FILM -> drawRect(Color(0xFF92400E).copy(alpha = 0.34f * k))
+                                EffectPreset.COOL_CYBER -> drawRect(
+                                    Brush.linearGradient(listOf(Color(0xFF06B6D4).copy(alpha = 0.28f * k), Color(0xFF8B5CF6).copy(alpha = 0.30f * k)))
+                                )
+                                EffectPreset.FLASH_PULSE -> {
+                                    val pulse = kotlin.math.abs(kotlin.math.sin(tSec * 12f)) * k
+                                    drawRect(Color.White.copy(alpha = (0.55f * pulse).coerceIn(0f, 0.58f)))
+                                }
+                                EffectPreset.NEON_GLOW -> {
+                                    drawRect(
+                                        brush = Brush.linearGradient(listOf(Color(0xFF8B5CF6).copy(alpha = 0.24f * k), Color(0xFF22D3EE).copy(alpha = 0.24f * k)))
+                                    )
+                                    drawRect(
+                                        color = Color(0xFF22D3EE).copy(alpha = 0.78f * k),
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 6f * k)
+                                    )
+                                }
+                                EffectPreset.GLITCH -> {
+                                    val shift = ((tick % 5) - 2) * 14f * k
+                                    drawRect(Color(0xFF00F0FF).copy(alpha = 0.22f * k), androidx.compose.ui.geometry.Offset(shift, 0f), size)
+                                    drawRect(Color(0xFFFF006E).copy(alpha = 0.20f * k), androidx.compose.ui.geometry.Offset(-shift, 0f), size)
+                                    for (i in 0..4) {
+                                        val bandY = (((tick * 37 + i * 73) % 100) / 100f) * size.height
+                                        val bandH = (8f + ((tick + i * 13) % 24)) * k
+                                        val bandX = (((tick * 19 + i * 41) % 60) - 30) * k
+                                        val bandCol = when (i % 3) {
+                                            0 -> Color(0xFF06B6D4).copy(alpha = 0.55f * k)
+                                            1 -> Color(0xFFEC4899).copy(alpha = 0.50f * k)
+                                            else -> Color.White.copy(alpha = 0.34f * k)
+                                        }
+                                        drawRect(bandCol, androidx.compose.ui.geometry.Offset(bandX, bandY), androidx.compose.ui.geometry.Size(size.width, bandH))
+                                    }
+                                    var sy = (tick % 6) * 2f
+                                    while (sy < size.height) {
+                                        drawLine(Color.Black.copy(alpha = 0.25f * k), androidx.compose.ui.geometry.Offset(0f, sy), androidx.compose.ui.geometry.Offset(size.width, sy), strokeWidth = 1.5f)
+                                        sy += 11f
+                                    }
+                                }
+                                EffectPreset.VHS_RETRO -> {
+                                    var y = (tick % 4) * 2f
+                                    while (y < size.height) {
+                                        drawLine(Color.Black.copy(alpha = 0.26f * k), androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), strokeWidth = 2f)
+                                        y += 9f
+                                    }
+                                    val rollY = ((tSec * 85f) % size.height).coerceIn(0f, size.height)
+                                    drawRect(Color.White.copy(alpha = 0.16f * k), androidx.compose.ui.geometry.Offset(0f, rollY), androidx.compose.ui.geometry.Size(size.width, 12f))
+                                    drawRect(Color(0xFF7C3AED).copy(alpha = 0.14f * k))
+                                }
+                                EffectPreset.BLUR_SOFT -> {
+                                    // Software fallback haze on pre-API 31 devices; real GPU blur runs via RenderEffect on API 31+
+                                    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) {
+                                        drawRect(Color.White.copy(alpha = 0.22f * k))
+                                    }
+                                }
+                                else -> Unit
+                            }
                         }
-                        EffectPreset.SEPIA_FILM -> Box(Modifier.fillMaxSize().background(Color(0xFF704214).copy(alpha = 0.28f * fx.intensity)))
-                        EffectPreset.COOL_CYBER -> Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF06B6D4).copy(alpha = 0.20f * fx.intensity), Color(0xFF8B5CF6).copy(alpha = 0.22f * fx.intensity)))))
-                        EffectPreset.FLASH_PULSE -> Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.24f * fx.intensity)))
-                        EffectPreset.NEON_GLOW -> Box(Modifier.fillMaxSize().border((3f * fx.intensity).dp, Color(0xFF22D3EE).copy(alpha = 0.72f), RoundedCornerShape(4.dp)))
-                        EffectPreset.GLITCH -> Box(Modifier.fillMaxWidth().height(12.dp).align(Alignment.Center).offset(y = (-18).dp).background(Color(0xFF22D3EE).copy(alpha = 0.22f * fx.intensity)))
-                        EffectPreset.VHS_RETRO -> Box(Modifier.fillMaxSize().background(Color(0xFF1F2937).copy(alpha = 0.18f * fx.intensity)))
-                        else -> Unit
                     }
                 }
                 if (playerErrorBanner != null) {
@@ -3021,7 +3194,7 @@ private fun ColumnScope.NexoraPreviewSection(
                 activeClip?.let { ac ->
                     clipProExtrasMap[ac.id]?.let { ex ->
                         if (ex.proFxId.isNotBlank()) {
-                            NexoraLiveFxPreviewOverlay(fxId = ex.proFxId)
+                            NexoraLiveFxPreviewOverlay(fxId = ex.proFxId, playheadMs = playheadMs)
                         }
                         NexoraMaskPreviewOverlay(mask = ex.mask, showGuide = showMaskGuide)
                         NexoraChromaPreviewOverlay(
